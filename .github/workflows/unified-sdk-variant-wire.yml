@@ -1,0 +1,42 @@
+name: Unified C TCP SDK variants
+on:
+  push:
+    branches: [main, 'feat/legacy-c-core-reconciliation']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  wire:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build production C TCP service
+        run: |
+          s=firmware/botbase/sys-botbase/source
+          cc -O2 -std=c11 -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200809L -I firmware/botbase/tests/tcp_host -I "$s" firmware/botbase/tests/tcp_host/legacy_tcp_service.c "$s/transport_tcp.c" "$s/legacy_tcp_reader.c" "$s/wire.c" "$s/response.c" "$s/performance_metrics.c" "$s/freeze.c" -o "$RUNNER_TEMP/legacy-tcp-service"
+          echo "BOTBASE_NATIVE_TCP_SERVICE=$RUNNER_TEMP/legacy-tcp-service" >> "$GITHUB_ENV"
+      - name: Build isolated SDKs and verify exact wire responses
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/sdk-variants"
+          mkdir -p "$d"/{modern,rc3,rc4,rc4modern} artifacts/variant-wire
+          dotnet build src/SysBot.Base/SysBot.Base.csproj -c Release -o "$d/modern" -p:CopyLocalLockFileAssemblies=true
+          dotnet build sdk-variants/legacy-v252/src/SysBot.Base/SysBot.Base.csproj -c Release -o "$d/rc3" -p:CopyLocalLockFileAssemblies=true
+          dotnet build sdk-variants/acnh-rc4/src/SysBot.Base/SysBot.Base.csproj -c Release -o "$d/rc4" -p:CopyLocalLockFileAssemblies=true -p:AcnhLegacy=true
+          dotnet clean sdk-variants/acnh-rc4/src/SysBot.Base/SysBot.Base.csproj -c Release -p:AcnhLegacy=true
+          dotnet build sdk-variants/acnh-rc4/src/SysBot.Base/SysBot.Base.csproj -c Release -o "$d/rc4modern" -p:CopyLocalLockFileAssemblies=true
+          git rev-parse HEAD > artifacts/variant-wire/commit.txt
+          dotnet run --project benchmarks/LegacyAssemblyBench -c Release -- --variant-wire artifacts/variant-wire/tcp-fast.json "$d/modern/SysBot.Base.dll" "$d/rc3/SysBot.Base.dll" "$d/rc4/SysBot.Base.dll" "$d/rc4modern/SysBot.Base.dll"
+          python3 -c 'import json; r=json.load(open("artifacts/variant-wire/tcp-fast.json")); assert not r["hardware_verified"] and len(r["rows"])==28 and len(r["mutations"])==4 and all(x["verified"] for x in r["rows"]) and all(x["commands"]==20 and x["write_readback"] and x["freeze_counts"] and x["hid_wire"] and x["no_ack_barrier"] for x in r["mutations"])'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: unified-sdk-variant-wire-${{ github.sha }}
+          path: artifacts/variant-wire/
+          if-no-files-found: warn

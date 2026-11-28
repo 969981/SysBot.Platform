@@ -84,9 +84,11 @@ internal static class TcpLoopbackBench
     }
     private static ulong Address(string s)
         =>ulong.Parse(s[2..],NumberStyles.HexNumber,CultureInfo.InvariantCulture);
-    public static async Task RunAsync(string[] paths,string output,string? nativeMode=null)
+    public static async Task RunAsync(string[] paths,string output,string? nativeMode=null,string[]? variantLabels=null)
     {
-        string[] labels={"acnh2026","platform-v25","platform-rc2"};var rows=new List<object>();var mutations=new List<object>();
+        string[] labels=variantLabels??new[]{"acnh2026","platform-v25","platform-rc2"};
+        if(labels.Length!=paths.Length || labels.Distinct().Count()!=labels.Length)throw new ArgumentException("Invalid assembly labels.");
+        var rows=new List<object>();var mutations=new List<object>();
         for(int index=0;index<paths.Length;index++){
             string path=Path.GetFullPath(paths[index]),label=labels[index],dir=Path.GetDirectoryName(path)!;
             var alc=new AssemblyLoadContext("tcp-"+label,false);
