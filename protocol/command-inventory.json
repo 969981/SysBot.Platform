@@ -1,0 +1,593 @@
+{
+  "schema_version": "0.1.0",
+  "status": "inventory_only",
+  "evidence": {
+    "tcp": "https://github.com/olliz0r/sys-botbase/blob/ae13548c587b75abf54f32032ad8d52f51eda05e/sys-botbase/source/main.c",
+    "usb": "https://github.com/Koi-3088/usb-botbase/blob/73a0e75f3537b3280e464ce811c8804121a7db5c/sys-botbase/source/main.c"
+  },
+  "commands": [
+    {
+      "name": "peek",
+      "category": "Memory",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "present",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "peekAbsolute",
+      "category": "Memory",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "present",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "peekMain",
+      "category": "Memory",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "present",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "peekMulti",
+      "category": "Memory",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "present",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "peekAbsoluteMulti",
+      "category": "Memory",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "present",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "peekMainMulti",
+      "category": "Memory",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "present",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "poke",
+      "category": "Memory",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "present",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "pokeAbsolute",
+      "category": "Memory",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "present",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "pokeMain",
+      "category": "Memory",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "present",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "pointer",
+      "category": "Pointer",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "not_found",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "pointerAll",
+      "category": "Pointer",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "present",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "pointerRelative",
+      "category": "Pointer",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "present",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "pointerPeek",
+      "category": "Pointer",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "present",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "pointerPeekMulti",
+      "category": "Pointer",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "not_found",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "pointerPoke",
+      "category": "Pointer",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "present",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "click",
+      "category": "Controller",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "present",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "press",
+      "category": "Controller",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "present",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "release",
+      "category": "Controller",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "present",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "setStick",
+      "category": "Controller",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "present",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "detachController",
+      "category": "Controller",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "present",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "clickSeq",
+      "category": "Controller",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "not_found",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "clickCancel",
+      "category": "Controller",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "not_found",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "key",
+      "category": "Keyboard",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "present",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "keyMod",
+      "category": "Keyboard",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "not_found",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "keyMulti",
+      "category": "Keyboard",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "not_found",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "touch",
+      "category": "Touch",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "not_found",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "touchHold",
+      "category": "Touch",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "not_found",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "touchDraw",
+      "category": "Touch",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "not_found",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "touchCancel",
+      "category": "Touch",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "not_found",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "freeze",
+      "category": "Freeze",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "not_found",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "unFreeze",
+      "category": "Freeze",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "not_found",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "freezeCount",
+      "category": "Freeze",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "not_found",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "freezeClear",
+      "category": "Freeze",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "not_found",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "freezePause",
+      "category": "Freeze",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "not_found",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "freezeUnpause",
+      "category": "Freeze",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "not_found",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "pixelPeek",
+      "category": "Screen",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "present",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "screenOn",
+      "category": "Screen",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "present",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "screenOff",
+      "category": "Screen",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "present",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "getVersion",
+      "category": "DeviceInfo",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "present",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "getTitleID",
+      "category": "DeviceInfo",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "present",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "getTitleVersion",
+      "category": "DeviceInfo",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "not_found",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "getSystemLanguage",
+      "category": "DeviceInfo",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "not_found",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "getBuildID",
+      "category": "DeviceInfo",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "present",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "getHeapBase",
+      "category": "DeviceInfo",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "present",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "getMainNsoBase",
+      "category": "DeviceInfo",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "present",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "isProgramRunning",
+      "category": "DeviceInfo",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "present",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "game",
+      "category": "DeviceInfo",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "present",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "charge",
+      "category": "DeviceInfo",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "not_found",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "fdCount",
+      "category": "DeviceInfo",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "not_found",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "configure",
+      "category": "Configuration",
+      "profiles": {
+        "sys-botbase-2.5": "dispatcher_present",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "present",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "getSwitchTime",
+      "category": "Time",
+      "profiles": {
+        "sys-botbase-2.5": "absent",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "not_found",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "setSwitchTime",
+      "category": "Time",
+      "profiles": {
+        "sys-botbase-2.5": "absent",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "not_found",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    },
+    {
+      "name": "resetSwitchTime",
+      "category": "Time",
+      "profiles": {
+        "sys-botbase-2.5": "absent",
+        "koi-usb-botbase-2.5": "dispatcher_present"
+      },
+      "sdk_encoder_baseline": "not_found",
+      "wire_contract": "pending",
+      "hardware_verification": "not_run"
+    }
+  ]
+}

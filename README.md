@@ -1,0 +1,15 @@
+# SysBot.Platform
+
+面向 Nintendo Switch 自有设备的统一通讯、诊断与自动化基础设施。计划在同一仓库内维护 TCP/USB 固件、C# SDK、机器可读协议与中英文接口文档。
+
+**状态：初始化与静态审计阶段，尚无可用 SDK 或固件发布。**
+
+- [AI 开发规范](AGENTS.md)
+- [上游来源与导入状态](UPSTREAM.md)
+- [开发路线图](docs/ROADMAP.md)
+- [原生命令兼容性清单](docs/protocol/command-matrix.md)
+- [机器可读命令清单](protocol/command-inventory.json)
+
+目标为兼容原版 sys-botbase 与 Koi USB-Botbase，保留两种传输的独立分帧规则。C# SDK 保留 SysBot.Base 命名空间。游戏业务、资源、存档事务和订单系统留在下游应用。
+
+初期先固定来源、验证再分发权限、导入源码、迁移测试、构建 CI。未通过实机验证的能力不宣称已支持。仅用于授权设备；原版无认证端口不得暴露公网。
