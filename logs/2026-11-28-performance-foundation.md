@@ -131,3 +131,6 @@ User requested merge and cleanup. 26cb51f baseline 46141812730 and million-comma
 
 ## C# SDK variants
 Imported exact RC3 ad548168 and RC4 37caff25 src/test/solution/license snapshots under sdk-variants, preserving Modern V2.6 and unified C firmware. Independent four-profile CI; separate package IDs and artifact folders, same CLR identity. No publication or hardware claim. Original branch non-C# work retained.
+
+## RC3/RC4 C core reconciliation
+Audited identical historical C trees; existing planner/pool/TCP reader supersede older modules. Migrated checked decimal/hex/signed/payload parsing and bounded heap arrays for Legacy multi-read; restored per-read active PID guard and one-session pointerRelative, ported historical native access tests against production unified session/backend with fake libnx boundary. No SBP/2 read-policy changes, no old firmware tree import. CI pending, hardware_verified=false. Historical branches remain until remaining non-C# evidence reviewed.

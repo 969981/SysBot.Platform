@@ -1,6 +1,7 @@
 #include "process_session.h"
 #include "runtime.h"
 #include "performance_metrics.h"
+#include <stdio.h>
 bool debug_handle_open(Handle* handle,u64 pid)
 {
     if(!handle || *handle || !pid) return false;
@@ -61,9 +62,18 @@ bool process_session_read(void* context,uint64_t address,void* out,size_t length
     return R_SUCCEEDED(debug_handle_read(s->handle,out,address,length));
 }
 
+/* Legacy RC3 policy: stop before the next native read if the active PID
+ * changed. The handle is still request-local; binary paths retain their
+ * separately validated read policy. */
+bool process_session_read_checked(void* context,uint64_t address,void* out,size_t length)
+{
+    return process_session_current(context) && process_session_read(context,address,out,length);
+}
 bool process_session_write(void* context,uint64_t address,const uint8_t* data,size_t length)
 {
     ProcessSession* s=context;
     if(!data || !length || length-1>UINT64_MAX-address || !process_session_current(s)) return false;
-    return R_SUCCEEDED(debug_handle_write(s->handle,data,address,length));
+    Result rc=debug_handle_write(s->handle,data,address,length);
+    if(R_FAILED(rc) && debugResultCodes)printf("svcWriteDebugProcessMemory: %d\n",rc);
+    return R_SUCCEEDED(rc);
 }
