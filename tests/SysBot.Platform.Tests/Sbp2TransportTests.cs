@@ -458,7 +458,7 @@ public sealed class Sbp2TransportTests
         var transport=new Sbp2SwitchTransport(usb,true,true);
         try{
         await transport.ConnectAsync();
-        Assert.That((transport.Negotiated!.Capabilities&Sbp2Capability.FreezeOwnership)!=0,Is.True);
+        Assert.That((transport.Negotiated!.Value.Capabilities&Sbp2Capability.FreezeOwnership)!=0,Is.True);
         usb.DropFreezeAck=true;
         Assert.ThrowsAsync<Sbp2FreezeOutcomeUnknownException>(async()=>await transport.FreezeOwnershipAsync(acquire));
         Assert.That(transport.Connected,Is.False);
