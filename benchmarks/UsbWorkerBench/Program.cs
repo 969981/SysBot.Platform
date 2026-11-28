@@ -14,7 +14,15 @@ foreach(int concurrency in new[]{1,8})
 foreach(int delay in new[]{0,1})
 foreach(bool dedicated in new[]{false,true}){
     var endpoint=new SyntheticEndpoint(size);
-    var usb=new SwitchUSBAsync(1,endpoint,dedicated){InitialReadDelayMilliseconds=delay};
+    var usb=new SwitchUSBAsync(1,endpoint,dedicated);
+    var setting=usb.GetType().GetProperty("InitialReadDelayMilliseconds");
+    if(setting!=null)setting.SetValue(usb,delay);
+    else{
+        var method=usb.GetType().GetMethod("ConfigureReadPerformance")??throw new InvalidOperationException("SDK pacing option missing.");
+        var platform=Enum.Parse(method.GetParameters()[0].ParameterType,"PlatformUsb1");
+        method.Invoke(usb,new object[]{platform,delay==0,false});
+    }
+    if(usb.DedicatedIoEnabled!=dedicated)throw new InvalidDataException("Incorrect worker configuration.");
     using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(60));
     usb.Connect();
     try{

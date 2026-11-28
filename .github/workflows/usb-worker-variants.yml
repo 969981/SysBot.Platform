@@ -1,0 +1,50 @@
+name: Cross SDK USB worker benchmark
+on:
+  push:
+    branches: [main, 'feat/legacy-usb-fast-v2.6']
+    paths: ['src/**','sdk-variants/**','benchmarks/UsbWorkerBench/**','.github/workflows/usb-worker-variants.yml']
+  pull_request:
+    branches: [main]
+    paths: ['src/**','sdk-variants/**','benchmarks/UsbWorkerBench/**','.github/workflows/usb-worker-variants.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  worker:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        profile: [modern-v26, legacy-v252, acnh-legacy-rc4, rc4-modern-diagnostic]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: 10.0.x
+      - name: Benchmark actual SDK worker variants
+        shell: bash
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          set -euo pipefail
+          flags=()
+          case "$PROFILE" in
+            modern-v26) root=src/SysBot.Base ;;
+            legacy-v252) root=sdk-variants/legacy-v252/src/SysBot.Base ;;
+            acnh-legacy-rc4) root=sdk-variants/acnh-rc4/src/SysBot.Base; flags+=(-p:AcnhLegacy=true) ;;
+            rc4-modern-diagnostic) root=sdk-variants/acnh-rc4/src/SysBot.Base ;;
+            *) exit 2 ;;
+          esac
+          mkdir -p artifacts/worker-variant
+          dotnet run --project benchmarks/UsbWorkerBench -c Release -p:SdkProject="$PWD/$root/SysBot.Base.csproj" "${flags[@]}" -- artifacts/worker-variant/report.json
+          git rev-parse HEAD > artifacts/worker-variant/commit.txt
+          printf '%s\n' "$PROFILE" > artifacts/worker-variant/profile.txt
+          python -c 'import hashlib,itertools,json,pathlib; r=json.load(open("artifacts/worker-variant/report.json")); assert r["hardware_verified"] is False and r["assembly_sha256"]==hashlib.sha256(pathlib.Path("benchmarks/UsbWorkerBench/bin/Release/net10.0/SysBot.Base.dll").read_bytes()).hexdigest().upper(); assert len(r["rows"])==24 and {(x["payload_bytes"],x["concurrency"],x["delay_ms"],x["mode"]) for x in r["rows"]}==set(itertools.product((8,256,4096),(1,8),(0,1),("threadpool","dedicated"))); assert all(x["verified"] and (x["mode"]!="dedicated" or x["endpoint_thread_count"]==1) for x in r["rows"])'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: usb-worker-${{ matrix.profile }}-${{ matrix.os }}-${{ github.sha }}
+          path: artifacts/worker-variant/
+          if-no-files-found: warn

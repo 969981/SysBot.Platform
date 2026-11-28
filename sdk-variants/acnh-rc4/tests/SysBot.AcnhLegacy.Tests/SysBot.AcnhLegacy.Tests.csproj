@@ -12,5 +12,7 @@
     <PackageReference Include="NUnit3TestAdapter" Version="4.5.0" />
     <ProjectReference Include="../../src/SysBot.Base/SysBot.Base.csproj" />
     <Compile Include="../SysBot.Platform.Tests/LegacyScreenshotTests.cs" Link="LegacyScreenshotTests.cs" />
+    <Compile Include="../SysBot.Platform.Tests/FakeUsbEndpoint.cs" Link="FakeUsbEndpoint.cs" />
+    <Compile Include="../SysBot.Platform.Tests/UsbDedicatedWorkerTests.cs" Link="UsbDedicatedWorkerTests.cs" />
   </ItemGroup>
 </Project>

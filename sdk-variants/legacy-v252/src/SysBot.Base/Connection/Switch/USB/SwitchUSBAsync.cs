@@ -19,16 +19,20 @@ public sealed class SwitchUSBAsync : SwitchUSB, ISwitchConnectionAsync
     public SwitchUSBAsync(int Port) : base(Port) { }
     public SwitchUSBAsync(int port, IUsbEndpointChannel endpoint) : base(port, endpoint) { }
 
+    private readonly UsbIoWorker? worker;
+    public SwitchUSBAsync(int port, bool dedicatedIo) : base(port) { if (dedicatedIo) worker = new(); }
+    public SwitchUSBAsync(int port, IUsbEndpointChannel endpoint, bool dedicatedIo) : base(port, endpoint) { if (dedicatedIo) worker = new(); }
+    public bool DedicatedIoEnabled => worker != null;
+
     private Task<T> RunSession<T>(Func<T> action, CancellationToken token)
     {
         long generation = CaptureSession();
-        return Task.Run(() => InSession(generation, token, action), token);
+        return worker == null
+            ? Task.Run(() => InSession(generation, token, action), token)
+            : worker.Submit(() => InSession(generation, token, action), token);
     }
     private Task RunSession(Action action, CancellationToken token)
-    {
-        long generation = CaptureSession();
-        return Task.Run(() => InSession(generation, token, action), token);
-    }
+        => RunSession(() => { action(); return true; }, token);
 
     internal Task<byte[]> QueryFixedBytesAsync(byte[] command, int length, CancellationToken token)
         => RunSession(() => Exchange(command, token, length), token);
