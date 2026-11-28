@@ -19,7 +19,7 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
     private readonly IUsbEndpointChannel? usb;
     private TcpClient? tcp;
     private NetworkStream? stream;
-    private Sbp2ClientSession? session;
+    private volatile Sbp2ClientSession? session;
     private volatile bool connected;
     private readonly TimeSpan timeout=TimeSpan.FromSeconds(5);
     public BotbaseCapabilities Capabilities { get; }
@@ -142,38 +142,50 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
             throw new InvalidDataException("Unmatched or oversized SBP/2 response.");
         return reply;
     }
+    // The session object itself is the local connection-generation token,
+    // independent of a remote epoch which may repeat after a firmware reboot.
+    private sealed record RequestContext(Sbp2ClientSession Owner,Sbp2Command Command,byte[] Payload,bool Metadata);
+    private Sbp2ClientSession CaptureOwner()
+    {
+        var owner=session;
+        if(!connected || owner is null)throw new IOException("SBP/2 not connected.");
+        return owner;
+    }
     public async Task<byte[]> ReadAsync(Sbp2Command command,byte[] payload,CancellationToken token=default)
     {
         ArgumentNullException.ThrowIfNull(payload);
         if(payload.Length>8+Sbp2PayloadCodec.MaxBatch*(8+8*Sbp2PayloadCodec.MaxJumps))
             throw new ArgumentOutOfRangeException(nameof(payload));
-        byte[] stable=(byte[])payload.Clone();
-        await gate.WaitAsync(token).ConfigureAwait(false);
-        try
-        {
-            if(!connected || session is null)throw new IOException("SBP/2 not connected.");
-            token.ThrowIfCancellationRequested();
-            var header=session.BeginRead(command,stable);
-            using var deadline=CancellationTokenSource.CreateLinkedTokenSource(token);
-            deadline.CancelAfter(timeout);
-            try {return await Exchange(header,stable,deadline.Token).ConfigureAwait(false);}
-            catch(Sbp2CommandException) when(session.Active){throw;}
-            catch {CloseCore();throw;}
-        }
-        finally {gate.Release();}
+        token.ThrowIfCancellationRequested();
+        var owner=CaptureOwner();
+        return await ExecuteAsync(new(owner,command,(byte[])payload.Clone(),false),token).ConfigureAwait(false);
     }
     public async Task<byte[]> MetadataAsync(Sbp2Command command,CancellationToken token=default)
     {
-        await gate.WaitAsync(token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        return await ExecuteAsync(new(CaptureOwner(),command,Array.Empty<byte>(),true),token).ConfigureAwait(false);
+    }
+    private async Task<byte[]> ExecuteAsync(RequestContext request,CancellationToken token)
+    {
+        // The same deadline covers the queue and transfer. Cancellation
+        // before Begin sends nothing and must not fault another request.
+        using var deadline=CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(timeout);
+        await gate.WaitAsync(deadline.Token).ConfigureAwait(false);
         try
         {
-            if(!connected || session is null)throw new IOException("SBP/2 not connected.");
-            token.ThrowIfCancellationRequested();
-            var header=session.BeginMetadata(command);
-            using var deadline=CancellationTokenSource.CreateLinkedTokenSource(token);
-            deadline.CancelAfter(timeout);
-            try {return await Exchange(header,Array.Empty<byte>(),deadline.Token).ConfigureAwait(false);}
-            catch(Sbp2CommandException) when(session.Active){throw;}
+            if(!connected || !ReferenceEquals(session,request.Owner) || !request.Owner.Active)
+                throw new IOException("Request belongs to a closed SBP/2 connection generation.");
+            deadline.Token.ThrowIfCancellationRequested();
+            Sbp2Header header;
+            try
+            {
+                header=request.Metadata?request.Owner.BeginMetadata(request.Command):
+                    request.Owner.BeginRead(request.Command,request.Payload);
+            }
+            catch when(request.Owner.Faulted){CloseCore();throw;}
+            try {return await Exchange(header,request.Payload,deadline.Token).ConfigureAwait(false);}
+            catch(Sbp2CommandException) when(request.Owner.Active){throw;}
             catch {CloseCore();throw;}
         }
         finally {gate.Release();}

@@ -72,6 +72,7 @@ public sealed class Sbp2TransportTests
         public bool IsOpen{get;private set;}
         public bool FailRead, WrongEpoch, ShortWrite;
         public int Requests;
+        public Action? BeforeRead;
         public void Open(){IsOpen=true;pending=null;response.Clear();}
         public void Close(){IsOpen=false;pending=null;response.Clear();}
         public int Write(byte[] data,int timeoutMs)
@@ -99,6 +100,7 @@ public sealed class Sbp2TransportTests
         }
         public int Read(byte[] data,int offset,int count,int timeoutMs)
         {
+            BeforeRead?.Invoke();
             int n=Math.Min(3,Math.Min(count,response.Count));
             for(int i=0;i<n;i++)data[offset+i]=response.Dequeue();
             return n;
@@ -132,5 +134,60 @@ public sealed class Sbp2TransportTests
         Assert.ThrowsAsync<IOException>(async()=>await c.Memory.ReadMainAsync(0x100,4));
         Assert.That(c.Connected,Is.False);
         Assert.Throws<ArgumentException>(()=>new SwitchTransport(new SwitchConnectionConfig{Protocol=SwitchProtocol.WiFi,IP="127.0.0.1"},BotbaseProfile.PlatformTcp2));
+    }
+    [Test]
+    public async Task QueuedCancellationDoesNotSendOrFaultActiveRequest()
+    {
+        var usb=new BinaryUsb();
+        var transport=new Sbp2SwitchTransport(usb);
+        transport.Connect();
+        using var entered=new ManualResetEventSlim();
+        using var release=new ManualResetEventSlim();
+        using var cancel=new CancellationTokenSource();
+        var body=Sbp2PayloadCodec.EncodeRead(Sbp2MemoryBase.Main,new(256,4));
+        usb.BeforeRead=()=>{entered.Set();if(!release.Wait(TimeSpan.FromSeconds(3)))throw new TimeoutException("Test gate");};
+        var active=transport.ReadAsync(Sbp2Command.ReadMain,body);
+        try
+        {
+            Assert.That(entered.Wait(TimeSpan.FromSeconds(2)),Is.True);
+            var queued=transport.ReadAsync(Sbp2Command.ReadMain,body,cancel.Token);
+            cancel.Cancel();
+            try {await queued;Assert.Fail("Queued request must cancel.");}
+            catch(OperationCanceledException){}
+            Assert.That(usb.Requests,Is.EqualTo(2));
+        }
+        finally {release.Set();}
+        try
+        {
+            Assert.That(await active,Is.EqualTo(new byte[]{0,1,2,3}));
+            Assert.That(transport.Connected,Is.True);
+        }
+        finally {transport.Disconnect();}
+    }
+    [Test]
+    public async Task QueuedRequestCannotContinueAfterFaultedGeneration()
+    {
+        var usb=new BinaryUsb();
+        var transport=new Sbp2SwitchTransport(usb);
+        transport.Connect();usb.WrongEpoch=true;
+        using var entered=new ManualResetEventSlim();
+        using var release=new ManualResetEventSlim();
+        var body=Sbp2PayloadCodec.EncodeRead(Sbp2MemoryBase.Main,new(256,4));
+        usb.BeforeRead=()=>{entered.Set();if(!release.Wait(TimeSpan.FromSeconds(3)))throw new TimeoutException("Test gate");};
+        var active=transport.ReadAsync(Sbp2Command.ReadMain,body);
+        Task<byte[]>? queued=null;
+        try
+        {
+            Assert.That(entered.Wait(TimeSpan.FromSeconds(2)),Is.True);
+            queued=transport.ReadAsync(Sbp2Command.ReadMain,body);
+        }
+        finally {release.Set();}
+        Assert.ThrowsAsync<InvalidDataException>(async()=>await active);
+        Assert.ThrowsAsync<IOException>(async()=>await queued!);
+        Assert.That(usb.Requests,Is.EqualTo(2));
+        usb.BeforeRead=null;usb.WrongEpoch=false;
+        transport.Connect();
+        try {Assert.That(await transport.ReadAsync(Sbp2Command.ReadMain,body),Has.Length.EqualTo(4));}
+        finally {transport.Disconnect();}
     }
 }
