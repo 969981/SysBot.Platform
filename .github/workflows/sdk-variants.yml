@@ -1,0 +1,57 @@
+name: CSharp SDK variants
+on:
+  push:
+    branches: [main, 'feat/sdk-variants-integration']
+    paths: ['sdk-variants/**','src/**','tests/**','.github/workflows/sdk-variants.yml']
+  pull_request:
+    branches: [main]
+    paths: ['sdk-variants/**','src/**','tests/**','.github/workflows/sdk-variants.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sdk:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        profile: [modern-v26, legacy-v252, acnh-legacy-rc4, rc4-modern-diagnostic]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: 10.0.x
+      - name: Test and package isolated SDK
+        shell: bash
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          set -euo pipefail
+          out="$PWD/artifacts/sdk/$PROFILE"
+          mkdir -p "$out"/{dll,nuget,tests}
+          flags=()
+          case "$PROFILE" in
+            modern-v26) root=.; test=tests/SysBot.Platform.Tests/SysBot.Platform.Tests.csproj; package=SysBot.Platform.Sdk ;;
+            legacy-v252) root=sdk-variants/legacy-v252; test=tests/SysBot.Platform.Tests/SysBot.Platform.Tests.csproj; package=SysBot.Platform.Sdk.Legacy ;;
+            acnh-legacy-rc4) root=sdk-variants/acnh-rc4; test=tests/SysBot.AcnhLegacy.Tests/SysBot.AcnhLegacy.Tests.csproj; package=SysBot.Platform.Sdk.AcnhLegacy; flags+=(-p:AcnhLegacy=true) ;;
+            rc4-modern-diagnostic) root=sdk-variants/acnh-rc4; test=tests/SysBot.Platform.Tests/SysBot.Platform.Tests.csproj; package=SysBot.Platform.Sdk.Rc4ModernDiagnostic ;;
+            *) exit 2 ;;
+          esac
+          project="$root/src/SysBot.Base/SysBot.Base.csproj"
+          dotnet test "$root/$test" -c Release "${flags[@]}" --logger "trx;LogFileName=tests.trx" --results-directory "$out/tests"
+          dotnet build "$project" -c Release --no-restore "${flags[@]}" -p:CopyLocalLockFileAssemblies=true
+          cp "$root/src/SysBot.Base/bin/Release/net10.0/"*.dll "$out/dll/"
+          dotnet pack "$project" -c Release --no-build "${flags[@]}" -p:PackageId="$package" -o "$out/nuget"
+          cp "$root/LICENSE" "$out/LICENSE"
+          printf '%s\n' "$PROFILE" > "$out/profile.txt"
+          git rev-parse HEAD > "$out/commit.txt"
+          python -c 'import pathlib,zipfile; p=pathlib.Path("artifacts/sdk")/__import__("os").environ["PROFILE"]; n=list((p/"nuget").glob("*.nupkg")); assert len(n)==1; z=zipfile.ZipFile(n[0]); assert z.read("lib/net10.0/SysBot.Base.dll")== (p/"dll/SysBot.Base.dll").read_bytes()'
+          (cd "$out" && find dll nuget -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: sdk-${{ matrix.profile }}-${{ matrix.os }}-${{ github.sha }}
+          path: artifacts/sdk/${{ matrix.profile }}/
+          if-no-files-found: warn

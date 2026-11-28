@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="NLog" Version="5.4.0" />
+    <PackageReference Include="LibUsbDotNet" Version="2.2.75" />
+    <PackageReference Include="SixLabors.ImageSharp" Version="2.1.12" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|AnyCPU'">
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <!-- Enable nullable annotations for the existing mixed legacy codebase; flow analysis is a separate migration. -->
+    <Nullable>annotations</Nullable>
+  </PropertyGroup>
+  <PropertyGroup>
+    <PackageId>SysBot.Platform.Sdk</PackageId>
+    <Version>2.5.2-rc.3</Version>
+    <!-- Preserve CLR identity for existing compiled consumers. -->
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <Authors>SysBot.Platform contributors</Authors>
+    <Description>Typed TCP/USB Botbase SDK for authorized Nintendo Switch device automation.</Description>
+    <PackageLicenseFile>LICENSE</PackageLicenseFile>
+    <RepositoryUrl>https://github.com/969981/SysBot.Platform</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>switch;botbase;tcp;usb</PackageTags>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(AcnhLegacy)' == 'true'">
+    <DefineConstants>$(DefineConstants);ACNH_LEGACY</DefineConstants>
+    <PackageId>SysBot.Platform.Sdk.AcnhLegacy</PackageId>
+    <Version>2.5.2-rc.4</Version>
+    <Description>ACNH legacy ABI compatibility candidate; mutually exclusive with the Modern SDK.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="../../LICENSE" Pack="true" PackagePath="/" />
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>

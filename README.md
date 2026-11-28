@@ -36,3 +36,7 @@
 - [SDK、CLI 与预览发布指南](docs/development/RELEASE.md)
 
 - [Docker 本地构建、发布与文档生成](docs/development/DOCKER.md)
+
+## C# SDK variants
+
+Modern SDK stays in `src/SysBot.Base`. Separate RC3 Legacy and ACNH RC4 SDKs and tests live in [`sdk-variants/`](sdk-variants/README.md). Select one `SysBot.Base.dll` flavor per consumer. Unified C firmware remains unchanged.
