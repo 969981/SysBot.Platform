@@ -1,7 +1,5 @@
 using SysBot.Base.Protocol;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
-using SixLabors.ImageSharp.Formats.Jpeg;
+using SkiaSharp;
 using SysBot.ACNH.Adapter;
 
 static class NativeAirportSessionScenarios
@@ -16,8 +14,10 @@ static class NativeAirportSessionScenarios
     static async Task<object> Run(uint mode){
         Check(Native.Init()==1,"init");Native.Airport(mode);
         static byte[] Frame(byte value){
-            using var img=new Image<Rgb24>(1280,720,new Rgb24(value,value,value));
-            using var stream=new MemoryStream();img.Save(stream,new JpegEncoder{Quality=95});return stream.ToArray();
+            using var img=new SKBitmap(1280,720);
+            img.Erase(new SKColor(value,value,value));
+            using var encoded=img.Encode(SKEncodedImageFormat.Jpeg,95)??throw new InvalidDataException("Fixture JPEG encoding failed.");
+            return encoded.ToArray();
         }
         var classifier=new AcnhLoadingScreenClassifier(1280,720);
         byte[] normal=Frame(180),loading=Frame(2);

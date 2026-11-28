@@ -53,12 +53,12 @@ static bool airport_backend(const Sbp2ReadPlan* p,uint8_t* out,size_t n){
             assert(n==72);memset(out,0,n);fo_put64(out,pid);fo_put64(out+8,title);
             fo_put64(out+16,1);fo_put64(out+24,0x2000);fo_put64(out+32,0x1000);memset(out+40,0xAB,32);return true;
         case SBP2_CMD_READ_HEAP:{
-            Sbp2Range q;if(!dodo_case||!sbp2_plan_range(p,0,&q)||q.size!=n)return false;
+            Sbp2Range q;if(!dodo_case||!sbp2_plan_range(p,0,&q)||q.length!=n)return false;
             /* Pinned upstream offsets, synthetic bytes; no physical game read. */
-            if(q.address==UINT64_C(0x949A748)&&n==1){
+            if(q.offset==UINT64_C(0x949A748)&&n==1){
                 online_reads++;out[0]=dodo_case==4?0:(dodo_case==5&&online_reads==3?0:1);return true;
             }
-            if(q.address==UINT64_C(0xAC1B164)&&n==5){
+            if(q.offset==UINT64_C(0xAC1B164)&&n==5){
                 code_reads++;memcpy(out,dodo_case==3&&code_reads==2?"B2345":"A2345",5);return true;
             }
             return false;

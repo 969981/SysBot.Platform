@@ -1,7 +1,5 @@
 using NUnit.Framework;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
-using SixLabors.ImageSharp.Formats.Jpeg;
+using SkiaSharp;
 using SysBot.ACNH.Adapter;
 
 namespace SysBot.Platform.Tests;
@@ -9,8 +7,10 @@ namespace SysBot.Platform.Tests;
 public sealed class AcnhLoadingScreenClassifierTests
 {
     private static byte[] Frame(byte value,int width=1280,int height=720){
-        using var image=new Image<Rgb24>(width,height,new Rgb24(value,value,value));
-        using var stream=new MemoryStream();image.Save(stream,new JpegEncoder{Quality=100});return stream.ToArray();
+        using var image=new SKBitmap(width,height);
+        image.Erase(new SKColor(value,value,value));
+        using var encoded=image.Encode(SKEncodedImageFormat.Jpeg,100)??throw new InvalidDataException("Fixture JPEG encoding failed.");
+        return encoded.ToArray();
     }
     [TestCase(0,true)]
     [TestCase(2,true)]
