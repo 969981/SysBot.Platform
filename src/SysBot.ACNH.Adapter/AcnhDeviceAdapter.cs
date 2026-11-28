@@ -57,6 +57,17 @@ public sealed class AcnhDeviceAdapter(SwitchClient client,IJpegDecoder decoder)
         var frame=decoder.Decode(jpeg);
         return RegionAnalysis.AllRegionsMatch(new(frame.Width,frame.Height,frame.Pixels),snapshot);
     }
+    public async Task<bool> MatchScreenColorsLegacy2026Async(IReadOnlyList<ColorRegionRule> rules,CancellationToken token=default)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        if(rules.Count is <1 or >64)throw new ArgumentException("Expected 1..64 regions.");
+        var snapshot=rules.ToArray();
+        if(snapshot.Any(r=>r.Tolerance is <0 or >255))throw new ArgumentException("Invalid tolerance.");
+        var jpeg=await client.Screen.CaptureAsync(token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        var frame=decoder.Decode(jpeg);
+        return RegionAnalysis.AllRegionsMatchLegacy2026(new(frame.Width,frame.Height,frame.Pixels),snapshot);
+    }
     public async Task<RegionMatch> CompareScreenAsync(RgbFrame reference,PixelRegion region,int tolerance,CancellationToken token=default)
     {
         var jpeg=await client.Screen.CaptureAsync(token).ConfigureAwait(false);

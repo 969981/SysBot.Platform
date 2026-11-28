@@ -329,11 +329,7 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
             await SendCommandCoreAsync(SwitchCommand.PixelPeek(), token).ConfigureAwait(false);
             await Task.Delay((Connection.ReceiveBufferSize / DelayFactor) + BaseDelay, token)
                 .ConfigureAwait(false);
-            byte[] data = await FlexRead(token).ConfigureAwait(false);
-            if (data.Length == 0 || data[^1] != (byte)'\n')
-                throw new IOException("Incomplete sys-botbase PixelPeek response.");
-            if ((data.Length - 1) % 2 != 0) throw new InvalidDataException("Odd-length screenshot HEX frame.");
-            return TcpFrameCodec.DecodeHex(data, (data.Length - 1) / 2);
+            return await FlexRead(token).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -564,21 +560,17 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(_responseTimeout);
-        using var response = new MemoryStream();
-        byte[] chunk = new byte[8192];
+        var response = new StreamingHexFrame(MaxPixelResponseBytes);
+        byte[] chunk = ArrayPool<byte>.Shared.Rent(8192);
         try
         {
-            while (response.Length < MaxPixelResponseBytes)
+            while (response.WireBytes < MaxPixelResponseBytes)
             {
-                int limit = (int)Math.Min(chunk.Length, MaxPixelResponseBytes - response.Length);
+                int limit = Math.Min(8192, MaxPixelResponseBytes - response.WireBytes);
                 int received = await Connection.ReceiveAsync(chunk.AsMemory(0, limit),
                     SocketFlags.None, deadline.Token).ConfigureAwait(false);
                 if (received <= 0) throw new IOException("PixelPeek response terminated early.");
-                int lf = Array.IndexOf(chunk, (byte)'\n', 0, received);
-                if (lf >= 0 && lf != received - 1)
-                    throw new IOException("Unexpected trailing bytes after PixelPeek response.");
-                response.Write(chunk, 0, received);
-                if (lf >= 0) return response.ToArray();
+                if(response.Append(chunk.AsSpan(0,received)))return response.Finish();
             }
             throw new IOException("PixelPeek response exceeded its size limit.");
         }
@@ -586,6 +578,7 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
         {
             throw new TimeoutException("PixelPeek response timed out.", ex);
         }
+        finally { ArrayPool<byte>.Shared.Return(chunk,clearArray:true); }
     }
 
     private async Task<byte[]> Read(ICommandBuilder b, ulong offset, int length, CancellationToken token)
@@ -608,8 +601,7 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
                 len = delta;
 
             var cmd = b.Peek(offset + (uint)i, len);
-            var bytes = await ReadBytesFromCmdAsync(cmd, len, token).ConfigureAwait(false);
-            bytes.CopyTo(result, i);
+            await ReadBytesFromCmdAsync(cmd, len, token, result.AsMemory(i,len)).ConfigureAwait(false);
             await Task.Delay((MaximumTransferSize / DelayFactor) + BaseDelay, token).ConfigureAwait(false);
         }
         return result;
@@ -618,10 +610,11 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
     internal Task<byte[]> QueryFixedBytesAsync(byte[] command, int length, CancellationToken token)
         => ReadBytesFromCmdAsync(command, length, token);
 
-    private async Task<byte[]> ReadBytesFromCmdAsync(byte[] cmd, int length, CancellationToken token)
+    private async Task<byte[]> ReadBytesFromCmdAsync(byte[] cmd, int length, CancellationToken token, Memory<byte>? destination=null)
     {
         if (length < 0 || length > TransportBounds.MaxFrameBytes)
             throw new ArgumentOutOfRangeException(nameof(length));
+        if(destination.HasValue&&destination.Value.Length!=length)throw new ArgumentException("Destination length mismatch.",nameof(destination));
         if (cmd.Length >= TransportBounds.MaxCommandBytes)
             throw new ArgumentOutOfRangeException(nameof(cmd), "Command exceeds legacy input buffer.");
         if (length == 0)
@@ -680,6 +673,7 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
 
                         // The complete LF frame was consumed. DecodeHex validates every nibble;
                         // avoid a second full payload traversal.
+                        if(destination.HasValue){TcpFrameCodec.DecodeHexInto(buffer.AsSpan(0,size),destination.Value.Span);return Array.Empty<byte>();}
                         return DecodeResult(buffer.AsMemory(0, size), length);
                     }
 

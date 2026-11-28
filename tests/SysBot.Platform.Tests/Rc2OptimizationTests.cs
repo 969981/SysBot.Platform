@@ -33,4 +33,23 @@ public sealed class Rc2OptimizationTests
         Assert.That(RegionAnalysis.CompareColor(f,new(r,new(0,10,254),0)).Matches,Is.False);
         Assert.That(RegionAnalysis.AllRegionsMatchLegacy2026(f,new[]{rule,new ColorRegionRule(r,new(0,10,254),0)}),Is.True);
     }
+    [Test]
+    public void StreamingHexHandlesEveryFragmentBoundary()
+    {
+        byte[] frame="aB0123FF00\n"u8.ToArray();
+        for(int split=0;split<=frame.Length;split++){
+            var decoder=new StreamingHexFrame(frame.Length);
+            if(split!=0)decoder.Append(frame.AsSpan(0,split));
+            if(split!=frame.Length)decoder.Append(frame.AsSpan(split));
+            Assert.That(decoder.Finish(),Is.EqualTo(new byte[]{171,1,35,255,0}));
+        }
+        var single=new StreamingHexFrame(frame.Length);
+        foreach(byte b in frame)single.Append(new[]{b});
+        Assert.That(single.Finish(),Is.EqualTo(new byte[]{171,1,35,255,0}));
+        foreach(string invalid in new[]{"A\n","AZ\n","AB\nX","ABCD"}){
+            var d=new StreamingHexFrame(invalid.Length);
+            Assert.Throws<InvalidDataException>(()=>d.Append(Encoding.ASCII.GetBytes(invalid)));
+            Assert.Throws<InvalidOperationException>(()=>d.Finish());
+        }
+    }
 }
