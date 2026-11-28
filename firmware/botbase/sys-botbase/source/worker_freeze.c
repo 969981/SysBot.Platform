@@ -5,6 +5,7 @@
 #include "freeze_pause_policy.h"
 #include "freeze_worker_ownership.h"
 #include "freeze_identity.h"
+#include "freeze_wire_admission.h"
 #include <string.h>
 #include <stdint.h>
 #include <inttypes.h>
@@ -138,6 +139,44 @@ bool freeze_worker_ownership_execute(const FreezeRequest* q,FreezeAck* ack)
         ack->evidence=FO_UNKNOWN;
     }
     return true;
+}
+bool freeze_worker_wire_dispatch(uint16_t command,const uint8_t* p,size_t n,uint8_t* out,size_t cap)
+{
+    bool mutation=false;
+    if(!out||cap!=freeze_wire_size(command)||!freeze_wire_parse(command,p,n,&mutation)||atomic_load(&runtimeStopping))return false;
+    memset(out,0,cap);
+    if(command==SBP2_CMD_FREEZE_IDENTITY){
+        uint64_t pid=fo_get64(p+8),title=fo_get64(p+16);
+        if(mutation){
+            FreezeNonce boot;uint64_t incarnation;
+            if(!freeze_worker_ownership_bind_device(pid,title,&boot,&incarnation))return false;
+        }
+        ownership_sync();
+        if(!ownership_runtime.enabled||pid!=ownership_pid||title!=ownership_title||
+           !ownership_current()||ownership_runtime.ownership.mode==FO_MODE_QUARANTINE)return false;
+        const FreezeOwnership* o=&ownership_runtime.ownership;
+        fo_put64(out,o->boot.lo);fo_put64(out+8,o->boot.hi);fo_put64(out+16,o->process);
+        fo_put64(out+24,o->generation);fo_put64(out+32,pid);fo_put64(out+40,title);return true;
+    }
+    if(command==SBP2_CMD_FREEZE_OWNERSHIP){
+        FreezeRequest q;FreezeAck ack;
+        if(!fo_parse(p,n,&q)||!freeze_worker_ownership_execute(&q,&ack))return false;
+        fo_encode_ack(&ack,out);return true;
+    }
+    if(command==SBP2_CMD_FREEZE_MAP_V2)return freeze_worker_map_v2_dispatch(p,n,out,cap);
+    if(command==SBP2_CMD_GET_FREEZE_READBACK){
+        ownership_sync();
+        const FreezeOwnership* o=&ownership_runtime.ownership;
+        FreezeNonce boot={fo_get64(p),fo_get64(p+8)};
+        if(!ownership_runtime.enabled||!ownership_map.v2_live||!fo_equal(boot,o->boot)||fo_get64(p+16)!=o->process||
+           fo_get64(p+24)!=o->generation||o->mode!=FO_MODE_ACTIVE||!ownership_current())return false;
+        uint64_t bytes=0;for(size_t i=0;i<FREEZE_DIC_LENGTH;i++)if(freezes[i].state)bytes+=freezes[i].size;
+        fo_put64(out,o->boot.lo);fo_put64(out+8,o->boot.hi);fo_put64(out+16,o->process);
+        fo_put64(out+24,o->generation);fo_put64(out+32,freeze_worker_v2_readback_verified()?verified_generation:0);
+        fo_put32(out+40,(uint32_t)getFreezeCount(false));fo_put32(out+44,(uint32_t)bytes);
+        return true;
+    }
+    return false;
 }
 static u64 pause_pid,pause_title;
 static bool pause_identity_rejected;

@@ -12,6 +12,8 @@
 #include "sbp2_write.h"
 #include "controller_session.h"
 #include "sbp2_screen.h"
+#include "freeze_wire_admission.h"
+#include "freeze_worker_ownership.h"
 #include <fcntl.h>
 #include <arpa/inet.h>
 #include <netinet/tcp.h>
@@ -44,6 +46,15 @@ static bool sequence_wait(void* ignored,uint32_t ms)
 static bool runtime_backend(void* context,const Sbp2ReadPlan* plan,uint8_t* out,size_t n)
 {
     DeviceSession* device=context;
+    if(freeze_wire_size(plan->command)){
+        /* Current firmware deliberately does not advertise these capabilities.
+         * Future explicit opt-in must retain both write and negotiated gates. */
+        if(!write_enabled||!device||!(device->protocol.capabilities&freeze_wire_cap(plan->command)))return false;
+        mutexLock(&freezeMutex);
+        bool ok=freeze_worker_wire_dispatch(plan->command,plan->payload,plan->payload_length,out,n);
+        mutexUnlock(&freezeMutex);
+        return ok;
+    }
     if(plan->command==SBP2_CMD_GET_RUNTIME_METRICS){
         if(n!=SBP2_RUNTIME_METRICS_SIZE)return false;
         MemoryRuntimeStats m=memory_runtime_stats();

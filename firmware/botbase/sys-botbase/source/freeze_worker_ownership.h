@@ -12,4 +12,6 @@ bool freeze_worker_ownership_bind_device(uint64_t pid,uint64_t title,FreezeNonce
 bool freeze_worker_map_v2_dispatch(const uint8_t* p,size_t n,uint8_t* out,size_t cap);
 /* Readback evidence of the current active generation, not a continuous guarantee. */
 bool freeze_worker_v2_readback_verified(void);
+/* Wire backend adapter, caller holds freezeMutex. */
+bool freeze_worker_wire_dispatch(uint16_t command,const uint8_t* p,size_t n,uint8_t* out,size_t cap);
 #endif

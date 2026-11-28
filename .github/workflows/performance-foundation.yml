@@ -46,6 +46,13 @@ jobs:
             cc -std=c11 -Wall -Wextra -Werror "firmware/botbase/tests/$test.c" "$s/freeze_map_v2.c" "$s/freeze_map_v2_dispatch.c" -o "/tmp/$test"
             "/tmp/$test"
           done
+      - name: Native Freeze SBP2 admission and scheduler faults
+        if: runner.os == 'Linux'
+        run: |
+          s=firmware/botbase/sys-botbase/source
+          cc -O2 -std=c11 -Wall -Wextra -Werror -I "$s" firmware/botbase/tests/freeze_wire_admission_tests.c "$s"/{sbp2_frame,sbp2_session,request_runtime,request_scheduler,memory_plan,wire,performance_metrics}.c -o /tmp/freeze-wire-tests
+          /tmp/freeze-wire-tests > artifacts/performance/freeze-wire-admission.json
+          cat artifacts/performance/freeze-wire-admission.json
       - name: Actual Freeze Worker pause and fault lifecycle
         if: runner.os == 'Linux'
         run: |

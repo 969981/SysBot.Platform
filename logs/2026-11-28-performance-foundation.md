@@ -197,3 +197,6 @@ b83e28c portable import followed by internal device CSRNG bind, transaction disp
 
 ## Modern SDK native payload alignment
 Imported pinned ownership/MapV2 C# codecs and two NUnit suites, no transport or negotiated capability changes. Hardened successful COMMIT reindex to use operation/result rather than freed-pointer comparison. Historical SDKs unchanged. Exact-head CI pending. Live protocol admission and end-to-end verification still open.
+
+## Native Freeze SBP2 admission candidate
+0ace203 all 17 CI passed. Registered IDs 64/65/68/70 and capability dependencies, strict request parser, fixed ACK reservation, unknown mutation session close vs observation failure, device backend under freezeMutex and distinct readback receipt. Firmware still does not advertise new caps. Host TCP/USB channel-model request scheduler tests added. No physical transport or airport acceptance; pending CI.
