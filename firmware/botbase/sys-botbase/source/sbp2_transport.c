@@ -126,7 +126,8 @@ static void tcp_worker(void* ignored)
     while(!atomic_load(&runtimeStopping)){
         struct pollfd p={.fd=binary_listener,.events=POLLIN};
         int ready=poll(&p,1,250);
-        if(ready<=0 || !(p.revents&POLLIN))continue;
+        if(ready<0){runtime_sleep(1000000);continue;}
+        if(ready==0 || !(p.revents&POLLIN))continue;
         int fd=accept(binary_listener,NULL,NULL);
         if(fd<0)continue;
         struct timeval timeout={.tv_sec=5,.tv_usec=0};

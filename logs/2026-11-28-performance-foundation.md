@@ -29,3 +29,6 @@ Phase 4A follow-up: added TCP fragmented loopback and USB raw endpoint simulatio
 
 ## V2.6 Phase 5A
 090df1e passed push 9/9 and PR 11/11. Added portable RequestContext/ResponseContext/DeviceSession ownership, bounded per-request input, response leases, atomic nonwrapping epoch allocation, actual request-local ProcessSession handle and same runtime in C simulator. SDK captures local connection generation before queueing, rejects stale requests, includes queue time in request deadline and tests cancellation/fault isolation. Existing legacy globals/Freeze mutual exclusion retained. No dual mode, writes or physical results. New CI required.
+
+## V2.6 Phase 5B
+7f51f9e passed all 20 CI jobs including Docker. Added portable three-slot FIFO scheduler, reservation held until response release, separate TCP/USB workers and explicit dual2 config, atomic epoch reuse prevention, configured-mode capability and bounded SDK admission. Added scheduler state/budget and SDK saturation/cancellation tests. Hardware service initialization, dual concurrency, native USB shutdown and endurance remain pending. No new mutations or main changes. New CI required.

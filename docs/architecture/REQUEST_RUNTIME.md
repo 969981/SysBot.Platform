@@ -15,3 +15,5 @@ Capture the Sbp2ClientSession object before waiting for the single-flight gate; 
 
 ## Acceptance
 Portable C tests: distinct sessions and epoch exhaustion, one request per session, partial receive cancellation, independent response leases, idempotent release, oversized request rejection. Simulator uses same ownership layer and end-to-end CLI benchmark. SDK tests: queued cancellation and rejection after a fault, followed by explicit reconnect. CI and real-device validation required. Phase 5B: bounded global queue/bytes, per-channel sessions, fair serialized backend execution, transport lifecycle/shutdown and dual-mode physical validation. Phase 5C: explicit write acknowledgement and verification with separate application persistence status.
+
+Phase 5B: firmware uses a shared FIFO scheduler and separate channel workers. See [REQUEST_SCHEDULER.md](REQUEST_SCHEDULER.md) for admission budgets and ownership. SDK bounds local admission to 16 total operations per binary transport, including one executing. No writes yet.

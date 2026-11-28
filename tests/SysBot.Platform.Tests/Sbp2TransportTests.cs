@@ -190,4 +190,39 @@ public sealed class Sbp2TransportTests
         try {Assert.That(await transport.ReadAsync(Sbp2Command.ReadMain,body),Has.Length.EqualTo(4));}
         finally {transport.Disconnect();}
     }
+    [Test]
+    public async Task QueueAdmissionIsBoundedBeforePayloadClone()
+    {
+        var usb=new BinaryUsb();
+        var transport=new Sbp2SwitchTransport(usb);
+        transport.Connect();
+        using var entered=new ManualResetEventSlim();
+        using var release=new ManualResetEventSlim();
+        using var cancel=new CancellationTokenSource();
+        var body=Sbp2PayloadCodec.EncodeRead(Sbp2MemoryBase.Main,new(256,4));
+        usb.BeforeRead=()=>{entered.Set();if(!release.Wait(TimeSpan.FromSeconds(3)))throw new TimeoutException("Test gate");};
+        var active=transport.ReadAsync(Sbp2Command.ReadMain,body);
+        var queued=new List<Task<byte[]>>();
+        try
+        {
+            Assert.That(entered.Wait(TimeSpan.FromSeconds(2)),Is.True);
+            for(int i=0;i<15;i++)queued.Add(transport.ReadAsync(Sbp2Command.ReadMain,body,cancel.Token));
+            Assert.ThrowsAsync<InvalidOperationException>(async()=>await transport.ReadAsync(Sbp2Command.ReadMain,body));
+            cancel.Cancel();
+            foreach(var task in queued)
+            {
+                try{await task;Assert.Fail("Queued request must cancel.");}
+                catch(OperationCanceledException){}
+            }
+            Assert.That(usb.Requests,Is.EqualTo(2));
+        }
+        finally {cancel.Cancel();release.Set();}
+        try
+        {
+            Assert.That(await active,Has.Length.EqualTo(4));
+            usb.BeforeRead=null;
+            Assert.That(await transport.ReadAsync(Sbp2Command.ReadMain,body),Has.Length.EqualTo(4));
+        }
+        finally {transport.Disconnect();}
+    }
 }

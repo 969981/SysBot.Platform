@@ -14,6 +14,7 @@ namespace SysBot.Base.Protocol;
 public sealed class Sbp2SwitchTransport : ISwitchTransport
 {
     private readonly SemaphoreSlim gate=new(1,1);
+    private readonly SemaphoreSlim admission=new(16,16);
     private readonly IPAddress? ip;
     private readonly int port;
     private readonly IUsbEndpointChannel? usb;
@@ -61,7 +62,7 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
                 await tcp.ConnectAsync(ip!,port,deadline.Token).ConfigureAwait(false);stream=tcp.GetStream();
             }
             session=new();
-            var header=session.BeginHello(Sbp2PayloadCodec.ReadCapabilities|Sbp2Capability.DeviceIdentity|Sbp2Capability.Metrics,Sbp2FrameCodec.MaxPayload,out var payload);
+            var header=session.BeginHello(Sbp2PayloadCodec.ReadCapabilities|Sbp2Capability.DeviceIdentity|Sbp2Capability.Metrics|Sbp2Capability.DualTransport,Sbp2FrameCodec.MaxPayload,out var payload);
             await Exchange(header,payload,deadline.Token).ConfigureAwait(false);
             connected=session.Active;
             if(!connected)throw new IOException("SBP/2 handshake failed.");
@@ -158,12 +159,17 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
             throw new ArgumentOutOfRangeException(nameof(payload));
         token.ThrowIfCancellationRequested();
         var owner=CaptureOwner();
-        return await ExecuteAsync(new(owner,command,(byte[])payload.Clone(),false),token).ConfigureAwait(false);
+        if(!admission.Wait(0))throw new InvalidOperationException("SBP/2 local request queue full.");
+        try {return await ExecuteAsync(new(owner,command,(byte[])payload.Clone(),false),token).ConfigureAwait(false);}
+        finally {admission.Release();}
     }
     public async Task<byte[]> MetadataAsync(Sbp2Command command,CancellationToken token=default)
     {
         token.ThrowIfCancellationRequested();
-        return await ExecuteAsync(new(CaptureOwner(),command,Array.Empty<byte>(),true),token).ConfigureAwait(false);
+        var owner=CaptureOwner();
+        if(!admission.Wait(0))throw new InvalidOperationException("SBP/2 local request queue full.");
+        try {return await ExecuteAsync(new(owner,command,Array.Empty<byte>(),true),token).ConfigureAwait(false);}
+        finally {admission.Release();}
     }
     private async Task<byte[]> ExecuteAsync(RequestContext request,CancellationToken token)
     {

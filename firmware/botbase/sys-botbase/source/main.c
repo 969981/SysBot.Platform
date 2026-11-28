@@ -30,6 +30,7 @@ bool usb = false;
 static bool binary_v2 = false;
 static bool dual_v2 = false;
 static bool usb_initialized=false, socket_initialized=false;
+static Result transport_init_result;
 int fd_count = 0;
 
 // we aren't an applet
@@ -100,7 +101,7 @@ void __appInit(void)
 
     bool success = handle_connection();
     if (!success)
-        fatalThrow(rc);
+        fatalThrow(transport_init_result);
 
     rc = capsscInitialize();
     if (R_FAILED(rc))
@@ -164,7 +165,7 @@ bool handle_connection()
     }
     fsExit();
     fsdevUnmountAll();
-    if(!ok)handle_disconnect();
+    if(!ok){transport_init_result=rc;handle_disconnect();}
     return ok;
 }
 
