@@ -25,6 +25,7 @@ jobs:
           c++ -std=c++17 -O2 -Wall -Wextra -Werror -fno-exceptions -fno-rtti "$d/test_kernel_timing_core.cpp" -o /tmp/dhl-kernel-core
           /tmp/dhl-kernel-core
           c++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -fno-exceptions -fno-rtti "$d/test_kernel_timing_collector.cpp" -o /tmp/dhl-kernel-collector
+          python3 scripts/test_verify_mesosphere_profile.py
           /tmp/dhl-kernel-collector /tmp/dhl-collector-synthetic.bin
           python3 "$d/test_decode_kernel_collector.py" /tmp/dhl-collector-synthetic.bin
           python3 "$d/decode_kernel_collector.py" /tmp/dhl-collector-synthetic.bin --tick-hz 1000000 --operation read --output artifacts/debug-lifecycle/synthetic-kernel-collector.json
@@ -106,7 +107,7 @@ jobs:
           git -C research-atmosphere fetch --depth=1 origin 3e8915011e1de89f595462d929c1cc3294470896
           git -C research-atmosphere checkout --detach FETCH_HEAD
           mkdir -p artifacts/mesosphere-research
-          python3 scripts/apply_mesosphere_timing.py research-atmosphere > artifacts/mesosphere-research/overlay.json
+          python3 scripts/apply_mesosphere_timing.py research-atmosphere --profile "$PROFILE" > artifacts/mesosphere-research/overlay.json
           git -C research-atmosphere add -N libraries/libmesosphere/include/mesosphere/dhl*
           git -C research-atmosphere diff --check
           git -C research-atmosphere diff > artifacts/mesosphere-research/source.patch
@@ -116,15 +117,18 @@ jobs:
           PROFILE: ${{ matrix.profile }}
         run: |
           set -euxo pipefail
-          flags=""
-          if [ "$PROFILE" = enabled ]; then flags="-DDHL_KERNEL_TIMING=1"; fi
-          docker run --rm -v "$PWD:/workspace" -w /workspace/research-atmosphere devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282 make -C mesosphere nx_release -j2 ATMOSPHERE_BUILD_SETTINGS="$flags"
+          docker run --rm -v "$PWD:/workspace" -w /workspace/research-atmosphere devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282 make -C mesosphere nx_release -j2
           sudo chown -R "$(id -u):$(id -g)" research-atmosphere
           find research-atmosphere/mesosphere -name mesosphere.bin -type f -print
           mapfile -t images < <(find research-atmosphere/mesosphere -name mesosphere.bin -type f)
           test "${#images[@]}" -eq 1
           sha256sum "${images[0]}" > artifacts/mesosphere-research/kernel-sha256.txt
           printf '%s\n' "$PROFILE" > artifacts/mesosphere-research/profile.txt
+          mapfile -t elfs < <(find research-atmosphere/mesosphere/kernel -name kernel.elf -type f)
+          test "${#elfs[@]}" -eq 1
+          docker run --rm -v "$PWD:/workspace:ro" -w /workspace devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282 aarch64-none-elf-nm -S -C --defined-only "${elfs[0]}" > /tmp/dhl-kernel-symbols.txt
+          python3 scripts/verify_mesosphere_profile.py --profile "$PROFILE" --symbols /tmp/dhl-kernel-symbols.txt --elf "${elfs[0]}" --image "${images[0]}" --overlay artifacts/mesosphere-research/overlay.json > artifacts/mesosphere-research/profile-proof.json
+          cat artifacts/mesosphere-research/profile-proof.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
