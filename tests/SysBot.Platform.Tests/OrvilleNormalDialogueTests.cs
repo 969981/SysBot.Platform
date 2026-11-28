@@ -119,6 +119,54 @@ public sealed class OrvilleNormalDialogueTests
         Assert.Throws<System.Text.Json.JsonException>(()=>orders.Advance(r.OrderId,r.DeviceIdentity,r.Revision,DeliveryCheckpoint.DeliveryInProgress,"bypass"));
         Assert.ThrowsAsync<System.Text.Json.JsonException>(async()=>{await Driver().ExecuteNextAsync(Sequence(),Never);});
     }
+    private async Task FinishDialogue(){
+        await Driver().ExecuteNextAsync(Sequence(At("ui.orville"),At("ui.fixture-menu")),(b,id,t)=>Task.CompletedTask);
+        await Driver().ExecuteNextAsync(Sequence(At("ui.fixture-menu"),At("ui.gate-active")),(b,id,t)=>Task.CompletedTask);
+    }
+    [Test] public async Task DiscoveryPublicationPersistsIntentBeforeSendAndNeverLogsCode(){
+        await FinishDialogue();var recipient=Guid.NewGuid();int calls=0;
+        var result=await Driver().PublishDiscoveredCodeAsync(Sequence(At("ui.gate-active")),Verifier(),recipient,(intent,code,t)=>{
+            calls++;Assert.That(code,Is.EqualTo("AB123"));
+            var data=File.ReadAllText(Directory.GetFiles(Path.Combine(root,"orders"),"*.dialogue").Single());
+            Assert.That(data,Does.Contain(intent.OperationId.ToString()).IgnoreCase);
+            Assert.That(data,Does.Not.Contain(code));
+            return Task.FromResult<DodoPublicationReceipt?>(new(intent,true));
+        });
+        Assert.That(result.Confirmed,Is.True);Assert.That(calls,Is.EqualTo(1));
+        Assert.That(System.Text.Json.JsonSerializer.Serialize(result),Does.Not.Contain("AB123"));
+        Assert.ThrowsAsync<InvalidOperationException>(async()=>{await Driver().PublishDiscoveredCodeAsync(Sequence(),Verifier(),recipient,(i,c,t)=>throw new AssertionException("Replay"));});
+    }
+    [Test] public async Task PublicationAckLossBlocksReplayAndKnownCodeBypass(){
+        await FinishDialogue();var recipient=Guid.NewGuid();DodoPublicationIntent? saved=null;int calls=0;
+        Assert.ThrowsAsync<IOException>(async()=>{await Driver().PublishDiscoveredCodeAsync(Sequence(At("ui.gate-active")),Verifier(),recipient,(i,c,t)=>{
+            saved=i;calls++;throw new IOException("ACK lost");});});
+        var r=orders.Load("order")!;
+        Assert.Throws<InvalidOperationException>(()=>orders.Advance(r.OrderId,r.DeviceIdentity,r.Revision,DeliveryCheckpoint.DeliveryInProgress,"bypass"));
+        Assert.ThrowsAsync<InvalidOperationException>(async()=>{await Driver().VerifyCompletionAsync(Sequence(),Verifier(),"AB123");});
+        Assert.ThrowsAsync<InvalidOperationException>(async()=>{await Driver().PublishDiscoveredCodeAsync(Sequence(),Verifier(),recipient,(i,c,t)=>throw new AssertionException("Replay"));});
+        Assert.ThrowsAsync<InvalidOperationException>(async()=>{await Driver().ReconcilePublicationAsync(Sequence(),Verifier(),Guid.NewGuid(),(i,c,t)=>throw new AssertionException("Wrong recipient"));});
+        var unknown=await Driver().ReconcilePublicationAsync(Sequence(At("ui.gate-active")),Verifier(),recipient,(i,c,t)=>Task.FromResult<DodoPublicationReceipt?>(null));
+        Assert.That(unknown.Confirmed,Is.False);
+        var ok=await Driver().ReconcilePublicationAsync(Sequence(At("ui.gate-active")),Verifier(),recipient,(i,c,t)=>{
+            Assert.That(i,Is.EqualTo(saved));Assert.That(c,Is.EqualTo("AB123"));
+            return Task.FromResult<DodoPublicationReceipt?>(new(i,true));
+        });
+        Assert.That(ok.Confirmed,Is.True);Assert.That(calls,Is.EqualTo(1));
+    }
+    [Test] public async Task InactiveDiscoveryDoesNotCreatePublicationIntent(){
+        await FinishDialogue();var recipient=Guid.NewGuid();
+        var r=await Driver().PublishDiscoveredCodeAsync(Sequence(At("ui.gate-active")),Verifier(0),recipient,(i,c,t)=>throw new AssertionException("Inactive send"));
+        Assert.That(r.Confirmed,Is.False);Assert.That(r.OperationId,Is.Null);
+    }
+    [Test] public async Task CodeChangeAfterNotificationRetainsGuard(){
+        await FinishDialogue();int reads=0;var recipient=Guid.NewGuid();
+        var v=new DodoSessionVerifier(_=>Task.FromResult<string?>("device"),_=>Task.FromResult(new byte[]{1}),
+            _=>Task.FromResult(System.Text.Encoding.ASCII.GetBytes(++reads<=2?"AB123":"ZZ999")));
+        var r=await Driver().PublishDiscoveredCodeAsync(Sequence(At("ui.gate-active")),v,recipient,(i,c,t)=>Task.FromResult<DodoPublicationReceipt?>(new(i,true)));
+        Assert.That(r.Confirmed,Is.False);Assert.That(r.Evidence.Code,Is.EqualTo(DodoCodeEvidence.Mismatch));
+        var order=orders.Load("order")!;
+        Assert.Throws<InvalidOperationException>(()=>orders.Advance(order.OrderId,order.DeviceIdentity,order.Revision,DeliveryCheckpoint.DeliveryInProgress,"bypass"));
+    }
     [Test] public void RejectsCyclicOrUnboundedPlan(){
         Assert.Throws<ArgumentException>(()=>Driver([new("ui.orville",OrvilleNormalInput.A,"ui.orville"),Plan[0],Plan[1]]));
         Assert.Throws<ArgumentException>(()=>Driver(Enumerable.Repeat(Plan[0],65).ToArray()));

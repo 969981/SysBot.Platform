@@ -56,6 +56,25 @@ public sealed class DodoSessionVerifierTests
         Assert.That((await v.VerifyAsync("device",null)).Verified,Is.False);
     }
     [Test]
+    public async Task DiscoverStableCodeWithoutExpectedValueDoesNotExposeSecretInDiagnostics()
+    {
+        var v=Create(new[]{new byte[]{1},new byte[]{1},new byte[]{1}},new[]{"AB123","AB123"});
+        var result=await v.DiscoverAsync("device");
+        Assert.That(result.Available,Is.True);
+        Assert.That(result.Evidence.Code,Is.EqualTo(DodoCodeEvidence.Stable));
+        Assert.That(result.Evidence.Verified,Is.False);
+        Assert.That(result.ToString(),Does.Not.Contain("AB123"));
+        Assert.That(System.Text.Json.JsonSerializer.Serialize(result),Does.Not.Contain("AB123"));
+    }
+    [TestCase("AB123","CD456",DodoCodeEvidence.Changed)]
+    [TestCase("ab123","ab123",DodoCodeEvidence.Invalid)]
+    public async Task UnstableOrInvalidDiscoveryUnavailable(string first,string second,DodoCodeEvidence expected)
+    {
+        var v=Create(new[]{new byte[]{1},new byte[]{1},new byte[]{1}},new[]{first,second});
+        var result=await v.DiscoverAsync("device");
+        Assert.That(result.Available,Is.False);Assert.That(result.Evidence.Code,Is.EqualTo(expected));
+    }
+    [Test]
     public async Task WrongStableCodeCannotVerify()
     {
         var v=Create(new[]{new byte[]{1},new byte[]{1},new byte[]{1}},new[]{"CD456","CD456"});

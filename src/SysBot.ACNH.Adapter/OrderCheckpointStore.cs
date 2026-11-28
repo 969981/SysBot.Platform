@@ -22,7 +22,11 @@ public sealed class OrderCheckpointStore
     private sealed record DialogueGuard([property:JsonRequired] int Schema,[property:JsonRequired] string OrderId,
         [property:JsonRequired] string DeviceIdentity,[property:JsonRequired] long OrderRevision,
         [property:JsonRequired] string PlanHash,[property:JsonRequired] string JournalPath,
-        [property:JsonRequired] bool Completed);
+        [property:JsonRequired] bool Completed)
+    {
+        public DodoPublicationIntent? Publication{get;init;}
+        public bool PublicationConfirmed{get;init;}
+    }
     private static DialogueGuard? ReadGuard(string key,OrderCheckpointRecord order)
     {
         try{
@@ -32,7 +36,12 @@ public sealed class OrderCheckpointStore
             if(g.Schema!=1||g.OrderId!=order.OrderId||g.DeviceIdentity!=order.DeviceIdentity||
                 g.OrderRevision<0||g.OrderRevision>order.Revision||(!g.Completed&&g.OrderRevision!=order.Revision)||
                 g.PlanHash is not {Length:64}||!g.PlanHash.All(Uri.IsHexDigit)||
-                string.IsNullOrWhiteSpace(g.JournalPath)||!Path.IsPathFullyQualified(g.JournalPath))
+                string.IsNullOrWhiteSpace(g.JournalPath)||!Path.IsPathFullyQualified(g.JournalPath)||
+                (g.Publication is not null&&(g.Publication.OperationId==Guid.Empty||g.Publication.RecipientId==Guid.Empty||
+                    g.Publication.OrderId!=order.OrderId||g.Publication.DeviceIdentity!=order.DeviceIdentity||
+                    g.Publication.OrderRevision!=g.OrderRevision||g.Publication.PlanHash!=g.PlanHash||
+                    g.PublicationConfirmed!=g.Completed))||
+                (g.Publication is null&&g.PublicationConfirmed))
                 throw new InvalidDataException("Invalid dialogue guard identity or revision.");
             return g;
         }catch(FileNotFoundException){return null;}
@@ -83,7 +92,40 @@ public sealed class OrderCheckpointStore
         RequireDialogueOrder(current,expected);
         var g=ReadGuard(key,current)??throw new InvalidOperationException("Dialogue guard missing.");
         CheckGuard(g,current,hash,journalPath);
+        if(g.Publication is not null)throw new InvalidOperationException("Pending publication cannot be bypassed by known-code verification.");
         SaveGuard(key,g with{Completed=true},true);
+    }
+    internal DodoPublicationIntent? GetPublication(OrderCheckpointRecord expected,string hash,string journalPath)
+    {
+        string key=Key(expected.OrderId);using var l=Lock(key);
+        var current=Read(key,expected.OrderId)??throw new InvalidOperationException("Order missing.");
+        RequireDialogueOrder(current,expected);
+        var g=ReadGuard(key,current)??throw new InvalidOperationException("Dialogue guard missing.");
+        CheckGuard(g,current,hash,journalPath);return g.Publication;
+    }
+    internal DodoPublicationIntent BeginPublication(OrderCheckpointRecord expected,string hash,string journalPath,Guid recipientId)
+    {
+        if(recipientId==Guid.Empty)throw new ArgumentException("Explicit recipient identifier required.");
+        string key=Key(expected.OrderId);using var l=Lock(key);
+        var current=Read(key,expected.OrderId)??throw new InvalidOperationException("Order missing.");
+        RequireDialogueOrder(current,expected);
+        var g=ReadGuard(key,current)??throw new InvalidOperationException("Dialogue guard missing.");
+        CheckGuard(g,current,hash,journalPath);
+        if(g.Publication is not null)throw new InvalidOperationException("Publication pending; query receipt only.");
+        var intent=new DodoPublicationIntent(Guid.NewGuid(),recipientId,current.OrderId,current.DeviceIdentity,current.Revision,hash);
+        SaveGuard(key,g with{Publication=intent},true);return intent;
+    }
+    internal void ConfirmPublication(OrderCheckpointRecord expected,string hash,string journalPath,DodoPublicationIntent intent,DodoPublicationReceipt receipt)
+    {
+        if(receipt is null||receipt.Intent!=intent||!receipt.ConfirmedForCurrentCode)
+            throw new InvalidOperationException("Publication receipt not verified.");
+        string key=Key(expected.OrderId);using var l=Lock(key);
+        var current=Read(key,expected.OrderId)??throw new InvalidOperationException("Order missing.");
+        RequireDialogueOrder(current,expected);
+        var g=ReadGuard(key,current)??throw new InvalidOperationException("Dialogue guard missing.");
+        CheckGuard(g,current,hash,journalPath);
+        if(g.Publication!=intent)throw new InvalidOperationException("Publication intent changed.");
+        SaveGuard(key,g with{Completed=true,PublicationConfirmed=true},true);
     }
     private static readonly JsonSerializerOptions Json=new(){
         WriteIndented=true,UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow,

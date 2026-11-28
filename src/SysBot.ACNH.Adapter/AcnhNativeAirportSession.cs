@@ -166,6 +166,14 @@ public sealed class AcnhNativeAirportSession : IAsyncDisposable
     public Task<DodoSessionEvidence> VerifyOrvilleCompletionAsync(string journalDirectory,OrvilleNativeProfile profile,string expectedCode,CancellationToken ct=default)
         =>Run(async t=>{var c=await PrepareOrville(journalDirectory,profile,t).ConfigureAwait(false);
             return await c.Dialogue.VerifyCompletionAsync(c.Observe,c.Verifier,expectedCode,t).ConfigureAwait(false);},ct);
+    public Task<DodoPublicationResult> PublishOrvilleCodeAsync(string journalDirectory,OrvilleNativeProfile profile,
+        Guid recipientId,DodoPublicationAction publish,CancellationToken ct=default)
+        =>Run(async t=>{var c=await PrepareOrville(journalDirectory,profile,t).ConfigureAwait(false);
+            return await c.Dialogue.PublishDiscoveredCodeAsync(c.Observe,c.Verifier,recipientId,publish,t).ConfigureAwait(false);},ct);
+    public Task<DodoPublicationResult> ReconcileOrvillePublicationAsync(string journalDirectory,OrvilleNativeProfile profile,
+        Guid recipientId,DodoPublicationAction queryReceipt,CancellationToken ct=default)
+        =>Run(async t=>{var c=await PrepareOrville(journalDirectory,profile,t).ConfigureAwait(false);
+            return await c.Dialogue.ReconcilePublicationAsync(c.Observe,c.Verifier,recipientId,queryReceipt,t).ConfigureAwait(false);},ct);
     public async ValueTask DisposeAsync(){
         await gate.WaitAsync().ConfigureAwait(false);
         try{if(!closed){closed=true;transport.Disconnect();}}finally{gate.Release();}

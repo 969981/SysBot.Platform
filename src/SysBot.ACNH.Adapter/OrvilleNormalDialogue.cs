@@ -168,11 +168,57 @@ public sealed class OrvilleNormalDialogue
         using var lease=new FileStream(Key+".lock",FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
         var order=RequireOrder();var j=Read(order,orders.HasActiveDialogue(order,hash,Key+".json"));
         if(Pending(j)||j.Steps.Length!=plan.Length)throw new InvalidOperationException("Dialogue has unresolved or incomplete steps.");
+        if(orders.GetPublication(order,hash,Key+".json") is not null)
+            throw new InvalidOperationException("Publication pending; query receipt only.");
         _=await Observe(j,order,"ui.gate-active",observe,token).ConfigureAwait(false);
         var evidence=await verifier.VerifyAsync(order.DeviceIdentity,expectedCode,token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();RequireOrder(order);
         if(evidence.Verified)orders.CompleteDialogue(order,hash,Key+".json",evidence);
         return evidence;
+    }
+    /// <summary>Discover a stable code and send through an explicitly supplied downstream
+    /// publisher once. The publisher owns recipient authorization, idempotency and durable
+    /// receipt storage. On any ambiguous outcome the local guard remains active.
+    /// No raw code in the local intent or result; never retry a send automatically.</summary>
+    public Task<DodoPublicationResult> PublishDiscoveredCodeAsync(Func<CancellationToken,Task<OrvilleObservation>> observe,
+        DodoSessionVerifier verifier,Guid recipientId,DodoPublicationAction publish,CancellationToken token=default)
+        =>PublicationAsync(observe,verifier,recipientId,publish,false,token);
+    /// <summary>Read-only downstream receipt lookup. The callback must not send anything and
+    /// must establish that the original operation delivered the currently observed code
+    /// to the bound recipient. An unknown/negative receipt never authorizes a resend.</summary>
+    public Task<DodoPublicationResult> ReconcilePublicationAsync(Func<CancellationToken,Task<OrvilleObservation>> observe,
+        DodoSessionVerifier verifier,Guid recipientId,DodoPublicationAction queryReceipt,CancellationToken token=default)
+        =>PublicationAsync(observe,verifier,recipientId,queryReceipt,true,token);
+    private async Task<DodoPublicationResult> PublicationAsync(Func<CancellationToken,Task<OrvilleObservation>> observe,
+        DodoSessionVerifier verifier,Guid recipientId,DodoPublicationAction action,bool reconcile,CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(observe);ArgumentNullException.ThrowIfNull(verifier);ArgumentNullException.ThrowIfNull(action);
+        if(recipientId==Guid.Empty)throw new ArgumentException("Explicit recipient identifier required.");
+        token.ThrowIfCancellationRequested();
+        using var lease=new FileStream(Key+".lock",FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
+        var order=RequireOrder();var j=Read(order,orders.HasActiveDialogue(order,hash,Key+".json"));
+        if(Pending(j)||j.Steps.Length!=plan.Length)throw new InvalidOperationException("Dialogue unresolved.");
+        var intent=orders.GetPublication(order,hash,Key+".json");
+        if(reconcile?(intent is null||intent.RecipientId!=recipientId):intent is not null)
+            throw new InvalidOperationException("Publication intent missing, pending, or recipient mismatch.");
+        _=await Observe(j,order,"ui.gate-active",observe,token).ConfigureAwait(false);
+        var discovered=await verifier.DiscoverAsync(order.DeviceIdentity,token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();RequireOrder(order);
+        if(!discovered.Available)return new(discovered.Evidence,intent?.OperationId,false);
+        if(!reconcile)intent=orders.BeginPublication(order,hash,Key+".json",recipientId);
+        RequireOrder(order);token.ThrowIfCancellationRequested();
+        // Only this explicitly authorized downstream callback sees the secret.
+        var receipt=await action(intent!,discovered.RequireCode(),token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();RequireOrder(order);
+        if(receipt is null||receipt.Intent!=intent||!receipt.ConfirmedForCurrentCode)
+            return new(discovered.Evidence,intent!.OperationId,false);
+        // Fresh device observation after downstream receipt. Do not unlock if
+        // the active code changed during notification/lookup.
+        var current=await verifier.VerifyAsync(order.DeviceIdentity,discovered.RequireCode(),token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();RequireOrder(order);
+        if(!current.Verified)return new(current,intent!.OperationId,false);
+        orders.ConfirmPublication(order,hash,Key+".json",intent!,receipt);
+        return new(current,intent!.OperationId,true);
     }
     private async Task<OrvilleDialogueJournal> Confirm(OrvilleDialogueJournal j,OrderCheckpointRecord order,
         Func<CancellationToken,Task<OrvilleObservation>> observe,OrvilleStepOutcome outcome,CancellationToken token)
