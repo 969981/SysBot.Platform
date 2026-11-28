@@ -7,6 +7,8 @@
 #include "freeze_worker_ownership.h"
 #include "freeze_wire_admission.h"
 #include "freeze_identity.h"
+#include "controller_session.h"
+#include "sbp2_screen.h"
 #include "request_runtime.h"
 #include "request_scheduler.h"
 #include "memory_plan.h"
@@ -33,6 +35,60 @@ static uint32_t epoch,drop_command,drop_op;
 static uint64_t writes,reads,attaches,detaches,commits,acquires,releases,dropped,backend_calls;
 static uint8_t image[MAP_BYTES+32u];
 static uint64_t pid=1,title=7;
+static unsigned airport_case,scene_reads,screens,anchors,motions,hid_applies;
+static ControllerSession controller;
+static bool neutral=true,inside=false,loading=false;
+static bool apply_controller(void* ctx,const ControllerState* state){
+    (void)ctx;hid_applies++;
+    neutral=!(state->buttons||state->lx||state->ly||state->rx||state->ry);return true;
+}
+static bool wait_controller(void* ctx,uint32_t ms){(void)ctx;(void)ms;return true;}
+static bool airport_backend(const Sbp2ReadPlan* p,uint8_t* out,size_t n){
+    if(!airport_case)return false;
+    switch(p->command){
+        case SBP2_CMD_GET_DEVICE_IDENTITY:
+            assert(n==72);memset(out,0,n);fo_put64(out,pid);fo_put64(out+8,title);
+            fo_put64(out+16,1);fo_put64(out+24,0x2000);fo_put64(out+32,0x1000);memset(out+40,0xAB,32);return true;
+        case SBP2_CMD_READ_POINTER:{
+            Sbp2Pointer q;assert(sbp2_plan_pointer(p,0,&q)&&q.count==2&&q.jumps[0]==256&&q.length==n);
+            memset(out,0,n);
+            if(q.jumps[1]==32&&n==4){
+                scene_reads++;
+                if(motions){assert(freeze_thr_state==Pause);loading=!inside;
+                    /* First post-motion scene is loading; later observations stable. */
+                    if(inside)loading=false;
+                }
+                fo_put32(out,loading?0xC906u:0xC0066666u);
+                return true;
+            }
+            if(q.jumps[1]==0&&n==64){
+                anchors++;out[0]=(inside&&airport_case!=2)?2:1;out[60]=3;return true;
+            }
+            return false;
+        }
+        case SBP2_CMD_CAPTURE_SCREENSHOT:{
+            assert(n==SBP2_SCREEN_CAP);screens++;
+            /* Marker envelope only, not a decodable JPEG; classifier is fixture-only. */
+            fo_put32(out,5);out[4]=255;out[5]=216;out[6]=loading?1:0;out[7]=255;out[8]=217;
+            if(loading){inside=true;loading=false;}
+            return true;
+        }
+        case SBP2_CMD_HID_CONTROL:{
+            ControllerOperation op;ControllerState state;
+            assert(n==4&&controller_parse(p->payload,p->payload_length,&op,&state));
+            fo_put32(out,controller_execute(&controller,device.protocol.epoch,perf_now(),op,&state,apply_controller,NULL));return true;
+        }
+        case SBP2_CMD_HID_SEQUENCE:{
+            ControllerStep steps[HID_SEQUENCE_MAX];uint32_t count;
+            assert(n==4&&controller_sequence_parse(p->payload,p->payload_length,steps,&count));
+            assert(freeze_thr_state==Pause&&motions==0);
+            ControllerResult result=controller_sequence(&controller,device.protocol.epoch,perf_now(),steps,count,apply_controller,wait_controller,NULL);
+            if(result==HID_APPLIED)motions++;
+            fo_put32(out,result);return true;
+        }
+        default:return false;
+    }
+}
 
 void mutexLock(Mutex* m){assert(m==&freezeMutex);assert(!pthread_mutex_lock(&worker_lock));assert(!*m);*m=1;}
 void mutexUnlock(Mutex* m){assert(m==&freezeMutex&&*m);*m=0;assert(!pthread_mutex_unlock(&worker_lock));}
@@ -59,8 +115,8 @@ Result svcWriteDebugProcessMemory(Handle h,const void* p,u64 a,u64 n){
 static void* run_worker(void* arg){freeze_worker(arg);return NULL;}
 static bool backend(void* ignored,const Sbp2ReadPlan* p,uint8_t* out,size_t n){
     (void)ignored;
-    if(!freeze_wire_size(p->command))return false;
     mutexLock(&freezeMutex);
+    if(!freeze_wire_size(p->command)){bool ok=airport_backend(p,out,n);mutexUnlock(&freezeMutex);return ok;}
     backend_calls++;
     bool ok=freeze_worker_wire_dispatch(p->command,p->payload,p->payload_length,out,n);
     if(ok&&p->command==SBP2_CMD_FREEZE_MAP_V2&&fo_get32(p->payload)==F2_COMMIT&&fo_get32(out)==F2_OK)commits++;
@@ -76,15 +132,20 @@ int bridge_init(void){
     freeze_thr_state=Idle;atomic_store(&runtimeStopping,false);
     memset(image,0,sizeof(image));writes=reads=attaches=detaches=commits=acquires=releases=dropped=backend_calls=0;
     scheduler=(RequestScheduler){0};epoch=drop_command=drop_op=0;corrupt=false;opened=false;pid=1;title=7;
+    airport_case=scene_reads=screens=anchors=motions=hid_applies=0;controller=(ControllerSession){0};neutral=true;inside=loading=false;
     initFreezes();assert(freezes);freeze_worker_reset();
     assert(!pthread_create(&worker,NULL,run_worker,NULL));started=true;return 1;
 }
+void bridge_airport(unsigned scenario){
+    mutexLock(&freezeMutex);assert(started&&!opened&&scenario>=1&&scenario<=3);
+    airport_case=scenario;title=UINT64_C(0x01006F8002326000);mutexUnlock(&freezeMutex);
+}
 int bridge_open(int channel){
     if(!started||opened||(channel!=DEVICE_TCP&&channel!=DEVICE_USB)||epoch==UINT32_MAX)return 0;
-    opened=device_session_open(&device,(DeviceChannel)channel,++epoch,SBP2_FREEZE_CAPS|SBP2_CAP_WRITE_ACK|SBP2_CAP_DEVICE_IDENTITY,SBP2_MAX_PAYLOAD);
+    opened=device_session_open(&device,(DeviceChannel)channel,++epoch,SBP2_FREEZE_CAPS|SBP2_CAP_WRITE_ACK|SBP2_CAP_DEVICE_IDENTITY|(airport_case?(SBP2_CAP_READ_MEMORY|SBP2_CAP_READ_POINTER|SBP2_CAP_HID_CONTROL|SBP2_CAP_HID_SEQUENCE|SBP2_CAP_SCREENSHOT):0),SBP2_MAX_PAYLOAD);
     return opened;
 }
-void bridge_close(void){if(opened){device_session_close(&device);opened=false;}}
+void bridge_close(void){if(opened){mutexLock(&freezeMutex);controller_disconnect(&controller,device.protocol.epoch,apply_controller,NULL);mutexUnlock(&freezeMutex);device_session_close(&device);opened=false;}}
 void bridge_drop(uint32_t command,uint32_t op){mutexLock(&freezeMutex);drop_command=command;drop_op=op;mutexUnlock(&freezeMutex);}
 void bridge_corrupt(void){mutexLock(&freezeMutex);corrupt=true;mutexUnlock(&freezeMutex);}
 /* Returns complete reply length; zero is deliberate ACK loss; -1 fatal. */
@@ -125,6 +186,7 @@ uint64_t bridge_stat(int field){
         case 4:v=commits;break;case 5:v=acquires;break;case 6:v=releases;break;case 7:v=dropped;break;
         case 8:v=backend_calls;break;case 9:v=freeze_thr_state;break;case 10:v=getFreezeCount(false);break;
         case 11:v=1;for(size_t i=0;i<sizeof(image);i++){uint8_t expected=i>=MAP_OFFSET&&i<MAP_OFFSET+MAP_BYTES?(uint8_t)((i-MAP_OFFSET)*13u+7u):0;if(image[i]!=expected){v=0;break;}}break;
+        case 12:v=scene_reads;break;case 13:v=screens;break;case 14:v=anchors;break;case 15:v=motions;break;case 16:v=hid_applies;break;case 17:v=neutral&&!controller.owner;break;
         default:assert(!"bad stat");v=0;
     }
     mutexUnlock(&freezeMutex);return v;
