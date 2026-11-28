@@ -5,6 +5,8 @@ p.add_argument("--baseline",default="v2.5.1")
 p.add_argument("--candidate",default="HEAD")
 p.add_argument("--iterations",type=int,default=100)
 p.add_argument("--output",required=True)
+p.add_argument("--baseline-flavor",choices=["modern","legacy"],default="modern")
+p.add_argument("--candidate-flavor",choices=["modern","legacy"],default="modern")
 a=p.parse_args()
 if not 1<=a.iterations<=1000: p.error("iterations must be 1..1000")
 root=pathlib.Path(__file__).resolve().parents[1]
@@ -27,7 +29,8 @@ with tempfile.TemporaryDirectory(prefix="sysbot-bench-") as tmp,contextlib.ExitS
         (project/"Harness.csproj").write_text(f'<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><DefineConstants>COMMON_LEGACY_BENCHMARK</DefineConstants></PropertyGroup><ItemGroup><ProjectReference Include="{sdk}" /></ItemGroup></Project>',encoding="utf-8")
         (project/"BenchmarkCli.cs").write_text(harness,encoding="utf-8")
         (project/"Program.cs").write_text("return await BenchmarkCli.RunAsync(args);",encoding="utf-8")
-        subprocess.run(["dotnet","build","-c","Release",str(project/"Harness.csproj")],check=True)
+        flavor=a.baseline_flavor if name=="baseline" else a.candidate_flavor
+        subprocess.run(["dotnet","build","-c","Release",f"-p:AcnhLegacy={str(flavor=='legacy').lower()}",str(project/"Harness.csproj")],check=True)
         builds[name]=(sha,project/"bin/Release/net10.0/Harness.dll")
     order=["baseline","candidate","candidate","baseline"]
     paths=[]
@@ -61,5 +64,6 @@ with tempfile.TemporaryDirectory(prefix="sysbot-bench-") as tmp,contextlib.ExitS
         rows.append(row)
     summary=dict(schema=1,environment="offline_simulation",hardware_verified=False,order=order,
                  aggregation="median of two per-run summaries; not pooled percentiles",iterations_per_round=a.iterations,
-                 baseline_commit=builds["baseline"][0],candidate_commit=builds["candidate"][0],results=rows)
+                 baseline_commit=builds["baseline"][0],candidate_commit=builds["candidate"][0],
+                 baseline_flavor=a.baseline_flavor,candidate_flavor=a.candidate_flavor,results=rows)
     save(out/"compare.json",summary)

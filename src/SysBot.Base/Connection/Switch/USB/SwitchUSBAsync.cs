@@ -16,7 +16,11 @@ namespace SysBot.Base;
 /// </remarks>
 public sealed class SwitchUSBAsync : SwitchUSB, ISwitchConnectionAsync
 {
+#if ACNH_LEGACY
+    public SwitchUSBAsync(int port) : base(port) { }
+#else
     public SwitchUSBAsync(int Port) : base(Port) { }
+#endif
     public SwitchUSBAsync(int port, IUsbEndpointChannel endpoint) : base(port, endpoint) { }
 
     private Task<T> RunSession<T>(Func<T> action, CancellationToken token)

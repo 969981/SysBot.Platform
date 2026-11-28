@@ -11,7 +11,11 @@ namespace SysBot.Base;
 /// </remarks>
 public sealed class SwitchUSBSync : SwitchUSB, ISwitchConnectionSync
 {
+#if ACNH_LEGACY
+    public SwitchUSBSync(int port) : base(port) { }
+#else
     public SwitchUSBSync(int Port) : base(Port) { }
+#endif
     public SwitchUSBSync(int port, IUsbEndpointChannel endpoint) : base(port, endpoint) { }
 
     public ulong GetHeapBase()

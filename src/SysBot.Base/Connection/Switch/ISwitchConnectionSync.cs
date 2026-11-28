@@ -15,6 +15,12 @@ public interface ISwitchConnectionSync : IConsoleConnectionSync
 
     byte[] ReadBytesMain(ulong offset, int length);
 
+#if ACNH_LEGACY
+    void WriteBytesAbsolute(ReadOnlySpan<byte> data, ulong offset) => WriteBytesAbsolute(data.ToArray(), offset);
+    void WriteBytesMain(ReadOnlySpan<byte> data, ulong offset) => WriteBytesMain(data.ToArray(), offset);
+    void WriteBytesAbsolute(byte[] data, ulong offset);
+    void WriteBytesMain(byte[] data, ulong offset);
+#else
     void WriteBytesAbsolute(ReadOnlySpan<byte> data, ulong offset);
 
     void WriteBytesMain(ReadOnlySpan<byte> data, ulong offset);
@@ -31,4 +37,5 @@ public interface ISwitchConnectionSync : IConsoleConnectionSync
         ArgumentNullException.ThrowIfNull(data);
         WriteBytesMain((ReadOnlySpan<byte>)data, offset);
     }
+#endif
 }

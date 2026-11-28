@@ -146,6 +146,24 @@ public abstract class SwitchUSB : IConsoleConnection
         }
     }
 
+#if ACNH_LEGACY
+    // Compatibility for SDK-issued historical delegates only. Unknown delegates fail before I/O.
+    protected byte[] Read(ulong offset, int length, Func<ulong, int, byte[]> method)
+        => Read(SwitchOffsetTypeExtensions.RequireUsbBuilder(method), offset, length);
+    protected byte[] ReadMulti(IReadOnlyDictionary<ulong, int> offsetSizes, Func<IReadOnlyDictionary<ulong, int>, byte[]> method)
+        => ReadMulti(SwitchOffsetTypeExtensions.RequireUsbBuilder(method), offsetSizes);
+    protected void Write(byte[] data, ulong offset, Func<ulong, byte[], byte[]> method)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        Write(SwitchOffsetTypeExtensions.RequireUsbBuilder(method), data, offset);
+    }
+    public void WriteSmall(byte[] data, ulong offset, Func<ulong, byte[], byte[]> method)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        WriteSmall(SwitchOffsetTypeExtensions.RequireUsbBuilder(method), data, offset);
+    }
+#endif
+
     protected byte[] PixelPeekUSB() => ReadBulkUSB();
 
     // Every typed query sends and consumes the response under one lock.

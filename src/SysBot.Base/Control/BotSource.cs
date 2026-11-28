@@ -4,10 +4,17 @@ using System.Threading.Tasks;
 
 namespace SysBot.Base;
 
+#if ACNH_LEGACY
+public class BotSource<T>(RoutineExecutor<T> bot) : IDisposable
+    where T : class, IConsoleBotConfig
+{
+    public readonly RoutineExecutor<T> Bot = bot;
+#else
 public class BotSource<T>(RoutineExecutor<T> Bot) : IDisposable
     where T : class, IConsoleBotConfig
 {
     public readonly RoutineExecutor<T> Bot = Bot;
+#endif
 
     private CancellationTokenSource Source = new();
 
