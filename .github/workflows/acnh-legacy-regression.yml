@@ -65,7 +65,7 @@ jobs:
       - name: Candidate scene reader and structured SBP2 failure tests
         if: always()
         shell: bash
-        run: dotnet test tests/SysBot.Platform.Tests/SysBot.Platform.Tests.csproj -c Release --filter "FullyQualifiedName~UsbFragmentsReadErrorsAndFaultIsolation|FullyQualifiedName~SceneStateReader|FullyQualifiedName~AirportTransitionTests|FullyQualifiedName~DodoRestoreRecoveryPolicyTests|FullyQualifiedName~AirportAnchorVerifierTests|FullyQualifiedName~OrderCheckpointStoreTests|FullyQualifiedName~FreezePauseLeaseTests|FullyQualifiedName~DodoSessionVerifierTests|FullyQualifiedName~OrderRecoveryCoordinatorTests|FullyQualifiedName~Sbp2FreezeOwnershipCodecTests" --logger "trx;LogFileName=sbp2-read-failure.trx" --results-directory artifacts/acnh-regression
+        run: dotnet test tests/SysBot.Platform.Tests/SysBot.Platform.Tests.csproj -c Release --filter "FullyQualifiedName~UsbFragmentsReadErrorsAndFaultIsolation|FullyQualifiedName~SceneStateReader|FullyQualifiedName~AirportTransitionTests|FullyQualifiedName~DodoRestoreRecoveryPolicyTests|FullyQualifiedName~AirportAnchorVerifierTests|FullyQualifiedName~OrderCheckpointStoreTests|FullyQualifiedName~FreezePauseLeaseTests|FullyQualifiedName~DodoSessionVerifierTests|FullyQualifiedName~OrderRecoveryCoordinatorTests|FullyQualifiedName~Sbp2FreezeOwnershipCodecTests|FullyQualifiedName~Sbp2FreezeMapCodecTests" --logger "trx;LogFileName=sbp2-read-failure.trx" --results-directory artifacts/acnh-regression
       - name: Native freeze ownership candidate fault tests
         if: always() && runner.os == 'Linux'
         shell: bash

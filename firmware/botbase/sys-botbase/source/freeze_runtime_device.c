@@ -129,6 +129,7 @@ finish:
     a->generation=s->generation;
     if(s->mode==FO_MODE_QUARANTINE||!map_totals(&a->count,&a->bytes)){
         fo_quarantine(s);enforce_fence();a->result=FM_FAULT;a->evidence=FO_UNKNOWN;a->count=a->bytes=0;
-    }else a->evidence=fo_evidence(s,(FreezeNonce){0,0});
+    }else if(a->result==FM_FAULT){a->evidence=FO_UNKNOWN;a->count=a->bytes=0;}
+    else a->evidence=fo_evidence(s,(FreezeNonce){0,0});
     return true;
 }
