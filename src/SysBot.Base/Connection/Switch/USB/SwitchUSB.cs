@@ -122,7 +122,7 @@ public abstract class SwitchUSB : IConsoleConnection
         lock (_sync)
         {
             token.ThrowIfCancellationRequested();
-            SendInternal(command);
+            SendInternal(command, token);
             try
             {
                 byte[] data = ReadFrame(token, expectedBytes ?? UsbFrameCodec.MaxResponseBytes);
@@ -137,7 +137,7 @@ public abstract class SwitchUSB : IConsoleConnection
         lock (_sync)
         {
             token.ThrowIfCancellationRequested();
-            return SendInternal(command);
+            return SendInternal(command, token);
         }
     }
 
@@ -202,9 +202,13 @@ public abstract class SwitchUSB : IConsoleConnection
             {
                 token.ThrowIfCancellationRequested();
                 int length = Math.Min(chunkSize, data.Length - i);
-                SendInternal(b.Poke(offset + (ulong)i, data.Slice(i, length), false));
+                SendInternal(b.Poke(offset + (ulong)i, data.Slice(i, length), false), token);
                 if (i + length < data.Length)
-                    Thread.Sleep(chunkSize / DelayFactor + BaseDelay);
+                {
+                    int delay = chunkSize / DelayFactor + BaseDelay;
+                    if (token.CanBeCanceled) { if (token.WaitHandle.WaitOne(delay)) token.ThrowIfCancellationRequested(); }
+                    else Thread.Sleep(delay);
+                }
             }
         }
     }
@@ -220,7 +224,7 @@ public abstract class SwitchUSB : IConsoleConnection
         catch { Disconnect(); throw; }
     }
 
-    private int SendInternal(byte[] buffer)
+    private int SendInternal(byte[] buffer, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(buffer);
         UsbFrameCodec.WriteRequestHeader(requestHeader, buffer.Length);
@@ -228,12 +232,16 @@ public abstract class SwitchUSB : IConsoleConnection
         if (Array.IndexOf(buffer, (byte)'\n') >= 0 || Array.IndexOf(buffer, (byte)'\r') >= 0)
             throw new ArgumentException("USB commands must be one unterminated payload.", nameof(buffer));
         if (!Connected || !endpoint.IsOpen) throw new IOException("USB device not connected.");
+        token.ThrowIfCancellationRequested();
         try
         {
             int n = endpoint.Write(requestHeader, 2000);
             if (n != requestHeader.Length) throw new IOException("USB request header short write.");
+            // After any bytes are sent cancellation leaves the untagged stream uncertain.
+            token.ThrowIfCancellationRequested();
             n = endpoint.Write(buffer, 2000);
             if (n != buffer.Length) throw new IOException("USB request payload short write.");
+            token.ThrowIfCancellationRequested();
             return n;
         }
         catch { Disconnect(); throw; }
