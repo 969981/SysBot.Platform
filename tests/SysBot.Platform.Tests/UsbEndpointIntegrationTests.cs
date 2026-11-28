@@ -1,0 +1,189 @@
+using System;
+using System.Buffers.Binary;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using NUnit.Framework;
+using SysBot.Base;
+
+namespace SysBot.Platform.Tests;
+
+[TestFixture]
+public sealed class UsbEndpointIntegrationTests
+{
+    private static byte[] U64(ulong value)
+    {
+        byte[] b = new byte[8];
+        BinaryPrimitives.WriteUInt64LittleEndian(b, value);
+        return b;
+    }
+    private static FakeUsbEndpoint Device() => new()
+    {
+        Respond = cmd => cmd switch
+        {
+            "getVersion" => "2.5\0"u8.ToArray(),
+            "getTitleID" => U64(0x0100000000000001),
+            "getMainNsoBase" => U64(0x1000),
+            "getHeapBase" => U64(0x2000),
+            "getTitleVersion" => U64(7),
+            "charge" => new byte[] { 81, 0, 0, 0 },
+            "isProgramRunning 0x0000000000000001" => new byte[] { 1 },
+            "game name" => GameName(),
+            "pixelPeek" => new byte[] { 255, 216, 255, 217 },
+            _ when cmd.StartsWith("peekMain ") => new byte[] { 1, 2 },
+            _ when cmd.StartsWith("pokeMain ") => null,
+            _ => throw new InvalidDataException("Unexpected mock command: " + cmd)
+        }
+    };
+    private static byte[] GameName()
+    {
+        byte[] b = new byte[513];
+        Encoding.UTF8.GetBytes("测试游戏").CopyTo(b, 0);
+        return b;
+    }
+
+    [Test]
+    public async Task RealUsbEngineAndTypedClientShareEndpoint()
+    {
+        var endpoint = Device();
+        var usb = new SwitchUSBAsync(1, endpoint);
+        using var client = new SwitchClient(new SwitchTransport(usb));
+        client.Connect();
+        Assert.That(client.Connected, Is.True);
+        Assert.That(await client.Device.GetVersionAsync(), Is.EqualTo("2.5"));
+        Assert.That(await client.Device.GetTitleIdAsync(), Is.EqualTo(0x0100000000000001UL));
+        Assert.That(await client.Device.GetTitleVersionAsync(), Is.EqualTo(7UL));
+        Assert.That(await client.Device.GetBatteryPercentAsync(), Is.EqualTo(81));
+        Assert.That(await client.Device.IsProgramRunningAsync(1), Is.True);
+        Assert.That(await client.Device.GetGameNameAsync(), Is.EqualTo("测试游戏"));
+        Assert.That(await client.Memory.ReadMainAsync(0x10, 2), Is.EqualTo(new byte[] { 1, 2 }));
+        Assert.That(await client.Screen.CaptureAsync(), Is.EqualTo(new byte[] { 255, 216, 255, 217 }));
+        int sent = endpoint.Commands.Count;
+        Assert.ThrowsAsync<NotSupportedException>(async () => await client.Device.GetBuildIdAsync());
+        Assert.ThrowsAsync<NotSupportedException>(async () => await client.Device.GetGameIconAsync());
+        Assert.ThrowsAsync<NotSupportedException>(async () => await client.Freeze.CountAsync());
+        Assert.ThrowsAsync<InvalidOperationException>(async () => await client.Clock.GetAsync());
+        Assert.Throws<InvalidOperationException>(() => client.Memory.WriteMainAsync(0x10, new byte[] { 1 }));
+        Assert.That(endpoint.Commands.Count, Is.EqualTo(sent));
+    }
+
+    [Test]
+    public async Task ConcurrentUsbQueriesNeverInterleaveRequestAndReply()
+    {
+        var endpoint = Device();
+        var usb = new SwitchUSBAsync(1, endpoint);
+        usb.Connect();
+        try
+        {
+            var calls = Enumerable.Range(0, 12).Select(async _ =>
+            {
+                Assert.That(await usb.GetTitleID(default), Is.EqualTo("0100000000000001"));
+                Assert.That(await usb.GetHeapBaseAsync(default), Is.EqualTo(0x2000UL));
+                Assert.That(await usb.ReadBytesMainAsync(0x10, 2, default), Is.EqualTo(new byte[] { 1, 2 }));
+            });
+            await Task.WhenAll(calls);
+            Assert.That(endpoint.Commands.Count, Is.EqualTo(36));
+        }
+        finally { usb.Disconnect(); }
+    }
+
+    [TestCase(1)]
+    [TestCase(2)]
+    public void ShortHeaderOrPayloadWriteQuarantinesSession(int write)
+    {
+        var endpoint = Device();
+        endpoint.ShortWriteAt = write;
+        var usb = new SwitchUSBAsync(1, endpoint);
+        usb.Connect();
+        Assert.ThrowsAsync<IOException>(async () => await usb.GetTitleID(default));
+        Assert.That(usb.Connected, Is.False);
+        Assert.That(endpoint.IsOpen, Is.False);
+        Assert.That(endpoint.Commands, Is.Empty);
+        Assert.ThrowsAsync<IOException>(async () => await usb.GetTitleID(default));
+        endpoint.ShortWriteAt = -1;
+        usb.Connect();
+        Assert.That(usb.GetTitleID(default).GetAwaiter().GetResult(), Is.EqualTo("0100000000000001"));
+        Assert.That(endpoint.OpenCount, Is.EqualTo(2));
+        usb.Disconnect();
+    }
+
+    [TestCase("oversize")]
+    [TestCase("short")]
+    [TestCase("zero")]
+    [TestCase("timeout")]
+    public void BadResponseRequiresExplicitReconnect(string fault)
+    {
+        var endpoint = Device();
+        if (fault == "oversize") endpoint.TransformFrame = _ => new byte[] { 1, 0, 0, 2 };
+        if (fault == "short") endpoint.TransformFrame = data => data[..5];
+        if (fault == "zero") endpoint.ZeroRead = true;
+        if (fault == "timeout") endpoint.Respond = _ => null;
+        var usb = new SwitchUSBAsync(1, endpoint);
+        usb.Connect();
+        Assert.CatchAsync<Exception>(async () => await usb.GetTitleID(default));
+        Assert.That(usb.Connected, Is.False);
+        Assert.That(endpoint.IsOpen, Is.False);
+        Assert.That(endpoint.Commands.Count, Is.EqualTo(1));
+        Assert.CatchAsync<Exception>(async () => await usb.GetTitleID(default));
+        Assert.That(endpoint.Commands.Count, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void CancellationAfterPartialResponseDiscardsSession()
+    {
+        using var cts = new CancellationTokenSource();
+        var endpoint = Device();
+        endpoint.OnRead = () => cts.Cancel();
+        var usb = new SwitchUSBAsync(1, endpoint);
+        usb.Connect();
+        Assert.CatchAsync<OperationCanceledException>(async () => await usb.GetTitleID(cts.Token));
+        Assert.That(usb.Connected, Is.False);
+        Assert.That(endpoint.IsOpen, Is.False);
+    }
+
+    [Test]
+    public async Task CancellationBeforeSendDoesNotPoisonSession()
+    {
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        var endpoint = Device();
+        var usb = new SwitchUSBAsync(1, endpoint);
+        usb.Connect();
+        Assert.CatchAsync<OperationCanceledException>(async () => await usb.GetTitleID(cts.Token));
+        Assert.That(endpoint.Commands, Is.Empty);
+        Assert.That(usb.Connected, Is.True);
+        Assert.That(await usb.GetTitleID(default), Is.EqualTo("0100000000000001"));
+        usb.Disconnect();
+    }
+
+    [Test]
+    public async Task NoReplyMutationDoesNotTriggerReadOrRetry()
+    {
+        var endpoint = Device();
+        using var client = new SwitchClient(new SwitchTransport(new SwitchUSBAsync(1, endpoint)), allowMutation: true);
+        client.Connect();
+        await client.Memory.WriteMainAsync(0x10, new byte[] { 9 });
+        Assert.That(endpoint.Commands.Single(), Is.EqualTo("pokeMain 0x0000000000000010 0x09"));
+        Assert.That(await client.Memory.ReadMainAsync(0x10, 2), Is.EqualTo(new byte[] { 1, 2 }));
+    }
+
+    [Test]
+    public void SyncFacadeAndFailedOpenUseSameEngine()
+    {
+        var endpoint = Device();
+        endpoint.FailOpen = true;
+        var usb = new SwitchUSBSync(1, endpoint);
+        Assert.Throws<IOException>(() => usb.Connect());
+        Assert.That(usb.Connected, Is.False);
+        endpoint.FailOpen = false;
+        usb.Connect();
+        Assert.That(usb.GetMainNsoBase(), Is.EqualTo(0x1000UL));
+        Assert.That(usb.ReadBytesMain(0x10, 2), Is.EqualTo(new byte[] { 1, 2 }));
+        usb.Reset();
+        Assert.That(endpoint.OpenCount, Is.EqualTo(2));
+        usb.Disconnect();
+        Assert.That(usb.Connected, Is.False);
+    }
+}

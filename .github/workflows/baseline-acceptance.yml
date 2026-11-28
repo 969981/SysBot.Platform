@@ -39,9 +39,9 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          docker pull devkitpro/devkita64:latest
-          docker image inspect devkitpro/devkita64:latest --format '{{.Id}} {{json .RepoDigests}}'
-          docker run --rm -v "$PWD:/workspace" -w "/workspace/firmware/upstream/${{ matrix.firmware }}" devkitpro/devkita64:latest make
+          docker pull devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282
+          docker image inspect devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282 --format '{{.Id}} {{json .RepoDigests}}'
+          docker run --rm -v "$PWD:/workspace" -w "/workspace/firmware/upstream/${{ matrix.firmware }}" devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282 make
           find "firmware/upstream/${{ matrix.firmware }}" -name '*.nsp' -print
           test -s "firmware/upstream/${{ matrix.firmware }}/sys-botbase/sys-botbase.nsp"
   protocol:
@@ -51,3 +51,4 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - run: python3 scripts/validate_protocol.py
+      - run: python3 scripts/generate_protocol_docs.py --check

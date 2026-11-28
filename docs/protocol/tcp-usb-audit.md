@@ -95,3 +95,6 @@ Koi 来源：main.c 的 usbMainLoop、wifiMainLoop、isUSB；commands.c 的 send
 - [SDK TCP](../../src/SysBot.Base/Connection/Switch/Wireless/SwitchSocketAsync.cs)
 
 待补齐逐条异常路径、精确 native 类型宽度、各模式固件版本测试及可执行 golden fixtures；本报告仅标记静态证据。禁止宣称 53 条 USB 命令均已运行验证。
+
+## Koi USB game icon additional defect
+The game icon branch allocates outsize, fills outsize - sizeof(nacp), then sends outsize bytes. Typed SDK rejects USB game icon requests. This is a source-level finding, not a hardware observation.

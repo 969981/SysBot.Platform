@@ -15,7 +15,9 @@
       },
       "sdk_encoder_baseline": "present",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "peekAbsolute",
@@ -26,7 +28,9 @@
       },
       "sdk_encoder_baseline": "present",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "peekMain",
@@ -37,7 +41,9 @@
       },
       "sdk_encoder_baseline": "present",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "peekMulti",
@@ -48,7 +54,9 @@
       },
       "sdk_encoder_baseline": "present",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "peekAbsoluteMulti",
@@ -59,7 +67,9 @@
       },
       "sdk_encoder_baseline": "present",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "peekMainMulti",
@@ -70,7 +80,9 @@
       },
       "sdk_encoder_baseline": "present",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "poke",
@@ -81,7 +93,9 @@
       },
       "sdk_encoder_baseline": "present",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "pokeAbsolute",
@@ -92,7 +106,9 @@
       },
       "sdk_encoder_baseline": "present",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "pokeMain",
@@ -103,7 +119,9 @@
       },
       "sdk_encoder_baseline": "present",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "pointer",
@@ -114,7 +132,9 @@
       },
       "sdk_encoder_baseline": "not_found",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "pointerAll",
@@ -125,7 +145,9 @@
       },
       "sdk_encoder_baseline": "present",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "pointerRelative",
@@ -136,7 +158,9 @@
       },
       "sdk_encoder_baseline": "present",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "pointerPeek",
@@ -147,7 +171,9 @@
       },
       "sdk_encoder_baseline": "present",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "pointerPeekMulti",
@@ -158,7 +184,9 @@
       },
       "sdk_encoder_baseline": "not_found",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "pointerPoke",
@@ -169,7 +197,9 @@
       },
       "sdk_encoder_baseline": "present",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "click",
@@ -180,7 +210,9 @@
       },
       "sdk_encoder_baseline": "present",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "press",
@@ -191,7 +223,9 @@
       },
       "sdk_encoder_baseline": "present",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "release",
@@ -202,7 +236,9 @@
       },
       "sdk_encoder_baseline": "present",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "setStick",
@@ -213,7 +249,9 @@
       },
       "sdk_encoder_baseline": "present",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "detachController",
@@ -224,7 +262,9 @@
       },
       "sdk_encoder_baseline": "present",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "clickSeq",
@@ -235,7 +275,9 @@
       },
       "sdk_encoder_baseline": "not_found",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "clickCancel",
@@ -246,7 +288,9 @@
       },
       "sdk_encoder_baseline": "not_found",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "key",
@@ -257,7 +301,9 @@
       },
       "sdk_encoder_baseline": "present",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "keyMod",
@@ -268,7 +314,9 @@
       },
       "sdk_encoder_baseline": "not_found",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "keyMulti",
@@ -279,7 +327,9 @@
       },
       "sdk_encoder_baseline": "not_found",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "touch",
@@ -290,7 +340,9 @@
       },
       "sdk_encoder_baseline": "not_found",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "touchHold",
@@ -301,7 +353,9 @@
       },
       "sdk_encoder_baseline": "not_found",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "touchDraw",
@@ -312,7 +366,9 @@
       },
       "sdk_encoder_baseline": "not_found",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "touchCancel",
@@ -323,7 +379,9 @@
       },
       "sdk_encoder_baseline": "not_found",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "freeze",
@@ -334,7 +392,9 @@
       },
       "sdk_encoder_baseline": "not_found",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "unFreeze",
@@ -345,7 +405,9 @@
       },
       "sdk_encoder_baseline": "not_found",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "freezeCount",
@@ -356,7 +418,9 @@
       },
       "sdk_encoder_baseline": "not_found",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "freezeClear",
@@ -367,7 +431,9 @@
       },
       "sdk_encoder_baseline": "not_found",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "freezePause",
@@ -378,7 +444,9 @@
       },
       "sdk_encoder_baseline": "not_found",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "freezeUnpause",
@@ -389,7 +457,9 @@
       },
       "sdk_encoder_baseline": "not_found",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "pixelPeek",
@@ -400,7 +470,9 @@
       },
       "sdk_encoder_baseline": "present",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "screenOn",
@@ -411,7 +483,9 @@
       },
       "sdk_encoder_baseline": "present",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "screenOff",
@@ -422,7 +496,9 @@
       },
       "sdk_encoder_baseline": "present",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "getVersion",
@@ -433,7 +509,9 @@
       },
       "sdk_encoder_baseline": "present",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "getTitleID",
@@ -444,7 +522,9 @@
       },
       "sdk_encoder_baseline": "present",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "getTitleVersion",
@@ -455,7 +535,9 @@
       },
       "sdk_encoder_baseline": "not_found",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "getSystemLanguage",
@@ -466,7 +548,9 @@
       },
       "sdk_encoder_baseline": "not_found",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "getBuildID",
@@ -477,7 +561,9 @@
       },
       "sdk_encoder_baseline": "present",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "getHeapBase",
@@ -488,7 +574,9 @@
       },
       "sdk_encoder_baseline": "present",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "getMainNsoBase",
@@ -499,7 +587,9 @@
       },
       "sdk_encoder_baseline": "present",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "isProgramRunning",
@@ -510,7 +600,9 @@
       },
       "sdk_encoder_baseline": "present",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "game",
@@ -521,7 +613,9 @@
       },
       "sdk_encoder_baseline": "present",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "charge",
@@ -532,7 +626,9 @@
       },
       "sdk_encoder_baseline": "not_found",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "fdCount",
@@ -543,7 +639,9 @@
       },
       "sdk_encoder_baseline": "not_found",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "configure",
@@ -554,7 +652,9 @@
       },
       "sdk_encoder_baseline": "present",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "getSwitchTime",
@@ -565,7 +665,9 @@
       },
       "sdk_encoder_baseline": "not_found",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "setSwitchTime",
@@ -576,7 +678,9 @@
       },
       "sdk_encoder_baseline": "not_found",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     },
     {
       "name": "resetSwitchTime",
@@ -587,7 +691,9 @@
       },
       "sdk_encoder_baseline": "not_found",
       "wire_contract": "pending",
-      "hardware_verification": "not_run"
+      "hardware_verification": "not_run",
+      "sdk_encoder_current": "present",
+      "runtime_verification": "not_hardware_verified"
     }
   ]
 }

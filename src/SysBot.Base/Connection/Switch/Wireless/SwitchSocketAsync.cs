@@ -20,7 +20,7 @@ namespace SysBot.Base;
 /// <summary>A single sys-botbase absolute poke, not a contiguous or whole-slot write.</summary>
 public readonly record struct SwitchSparseAbsolutePoke(ulong Address, byte[] Data);
 
-public sealed class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
+public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
 {
     // sys-botbase uses one untagged request/response stream per Wi-Fi socket.
     // An overlapping peek and getTitleID can steal each other's responses.
@@ -166,7 +166,7 @@ public sealed class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
         }
     }
 
-    private SwitchSocketAsync(IWirelessConnectionConfig cfg, TimeSpan responseTimeout) : base(cfg)
+    protected SwitchSocketAsync(IWirelessConnectionConfig cfg, TimeSpan responseTimeout) : base(cfg)
     {
         ResponseTimeout = responseTimeout;
     }
@@ -331,7 +331,8 @@ public sealed class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
             byte[] data = await FlexRead(token).ConfigureAwait(false);
             if (data.Length == 0 || data[^1] != (byte)'\n')
                 throw new IOException("Incomplete sys-botbase PixelPeek response.");
-            return Decoder.ConvertHexByteStringToBytes(data);
+            if ((data.Length - 1) % 2 != 0) throw new InvalidDataException("Odd-length screenshot HEX frame.");
+            return TcpFrameCodec.DecodeHex(data, (data.Length - 1) / 2);
         }
         catch (Exception ex)
         {
@@ -383,6 +384,12 @@ public sealed class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
     // Explicit experimental-firmware diagnostic. Keep the ordinary text limit unchanged.
     public Task<byte[]> GetReadPerfLineAsync(CancellationToken token) =>
         ReadRawBounded(System.Text.Encoding.ASCII.GetBytes("getReadPerf\r\n"), 1024, 1024, token);
+
+    internal Task<byte[]> QueryBoundedLineAsync(byte[] command, int maxLength, CancellationToken token)
+    {
+        if (maxLength <= 0 || maxLength > 262145) throw new ArgumentOutOfRangeException(nameof(maxLength));
+        return ReadRawBounded(command, maxLength, maxLength, token);
+    }
 
     private async Task<byte[]> ReadRawBounded(byte[] command, int length, int maxLength, CancellationToken token)
     {
@@ -544,12 +551,7 @@ public sealed class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
     public Task WriteBytesMainAsync(byte[] data, ulong offset, CancellationToken token) => Write(Main, data, offset, token);
 
     private static byte[] DecodeResult(ReadOnlyMemory<byte> buffer, int length)
-    {
-        var result = new byte[length];
-        var span = buffer.Span[..^1]; // Last byte is always a terminator
-        Decoder.LoadHexBytesTo(span, result, 2);
-        return result;
-    }
+        => TcpFrameCodec.DecodeHex(buffer.Span, length);
 
     private static byte[] GetPoke(ICommandBuilder b, byte[] data, ulong offset, int i, int length)
     {
@@ -587,6 +589,9 @@ public sealed class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
 
     private async Task<byte[]> Read(ICommandBuilder b, ulong offset, int length, CancellationToken token)
     {
+        TransportBounds.ValidateMemoryRange(b.Type, offset, length);
+        if (MaximumTransferSize <= 0 || DelayFactor <= 0 || BaseDelay < 0)
+            throw new InvalidOperationException("Invalid TCP transfer settings.");
         if (length <= MaximumTransferSize)
         {
             var cmd = b.Peek(offset, length);
@@ -609,10 +614,15 @@ public sealed class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
         return result;
     }
 
+    internal Task<byte[]> QueryFixedBytesAsync(byte[] command, int length, CancellationToken token)
+        => ReadBytesFromCmdAsync(command, length, token);
+
     private async Task<byte[]> ReadBytesFromCmdAsync(byte[] cmd, int length, CancellationToken token)
     {
-        if (length < 0)
+        if (length < 0 || length > TransportBounds.MaxFrameBytes)
             throw new ArgumentOutOfRangeException(nameof(length));
+        if (cmd.Length >= TransportBounds.MaxCommandBytes)
+            throw new ArgumentOutOfRangeException(nameof(cmd), "Command exceeds legacy input buffer.");
         if (length == 0)
             return Array.Empty<byte>();
         int size = checked(length * 2 + 1); // ASCII hex + newline
@@ -730,7 +740,7 @@ public sealed class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
         IReadOnlyDictionary<ulong, int> offsetSizes,
         CancellationToken token)
     {
-        var totalSize = offsetSizes.Values.Sum();
+        var totalSize = TransportBounds.ValidateMulti(b.Type, offsetSizes);
         var cmd = b.PeekMulti(offsetSizes);
         return ReadBytesFromCmdAsync(cmd, totalSize, token);
     }
@@ -739,6 +749,8 @@ public sealed class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
     private async Task Write(ICommandBuilder b, byte[] data, ulong offset, CancellationToken token)
     {
         // MaximumTransferSize may be 0x5FA0 for reads; outgoing hex pokes must be smaller.
+        TransportBounds.ValidateMemoryRange(b.Type, offset, data.Length);
+        if (DelayFactor <= 0) throw new InvalidOperationException("Invalid delay factor.");
         int writeChunkSize = Math.Min(MaximumTransferSize, SafeWiFiWriteChunkBytes);
         if (writeChunkSize <= 0)
             throw new InvalidOperationException("Invalid sys-botbase Wi-Fi write chunk size.");
