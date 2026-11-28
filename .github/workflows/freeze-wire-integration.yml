@@ -33,9 +33,10 @@ jobs:
           r=json.load(open('artifacts/freeze-wire/report.json'))
           assert r['hardware_verified'] is False and r['production_transport_loop_verified'] is False
           assert r['assembly_sha256']==hashlib.sha256(pathlib.Path('benchmarks/FreezeWireIntegration/bin/Release/net10.0/SysBot.Base.dll').read_bytes()).hexdigest().upper()
-          assert len(r['rows'])==2 and {x['channel'] for x in r['rows']}=={'tcp','usb'}
+          assert len(r['rows'])==3 and {x['channel'] for x in r['rows']}=={'tcp','usb','cross'}
           for x in r['rows']:
               assert x['verified'] and x['map_bytes']==344064 and x['chunks']==84
+              assert x['channel_switches']==(3 if x['channel']=='cross' else 0)
               assert (x['commit_count'],x['acquire_count'],x['release_count'],x['lost_ack_count'],x['readback_failure_writes'])==(1,2,2,3,1)
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

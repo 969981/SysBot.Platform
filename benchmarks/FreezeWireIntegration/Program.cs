@@ -8,20 +8,34 @@ using SysBot.Base.Protocol;
 
 if(args.Length!=1)throw new ArgumentException("report path");
 var rows=new List<object>();
-foreach(string channel in new[]{"tcp","usb"}){
+foreach(string channel in new[]{"tcp","usb","cross"}){
     Check(Native.Init()==1,"native initialization");
     using var stop=new CancellationTokenSource(TimeSpan.FromSeconds(45));
     TcpListener? listener=null;
     Task? server=null;
     Sbp2SwitchTransport? transport=null;
     try{
-        if(channel=="tcp"){
+        if(channel!="usb"){
             listener=new TcpListener(IPAddress.Loopback,0);listener.Start();
             server=Serve(listener,stop.Token);
             transport=new Sbp2SwitchTransport(new SwitchConnectionConfig{Protocol=SwitchProtocol.WiFi,IP="127.0.0.1",Port=((IPEndPoint)listener.LocalEndpoint).Port},BotbaseProfile.PlatformTcp2,true,true);
         }else transport=new Sbp2SwitchTransport(new NativeUsb(),true,true);
         var t=transport;
         var token=stop.Token;
+        string currentChannel=channel=="usb"?"usb":"tcp";
+        int channelSwitches=0;
+        async Task Reconnect(){
+            Check(!t.Connected,"explicit reconnect after failed session");
+            if(channel=="cross"){
+                t.Disconnect();
+                currentChannel=currentChannel=="tcp"?"usb":"tcp";
+                transport=currentChannel=="usb"?new Sbp2SwitchTransport(new NativeUsb(),true,true):
+                    new Sbp2SwitchTransport(new SwitchConnectionConfig{Protocol=SwitchProtocol.WiFi,IP="127.0.0.1",Port=((IPEndPoint)listener!.LocalEndpoint).Port},BotbaseProfile.PlatformTcp2,true,true);
+                t=transport;
+                channelSwitches++;
+            }
+            await t.ConnectAsync(token);
+        }
         await t.ConnectAsync(token);
         Check((t.Negotiated!.Value.Capabilities&(Sbp2Capability.FreezeOwnership|Sbp2Capability.FreezeMapV2))==(Sbp2Capability.FreezeOwnership|Sbp2Capability.FreezeMapV2),"negotiation");
         var identity=await t.FreezeIdentityAsync(1,7,true,token);
@@ -47,7 +61,7 @@ foreach(string channel in new[]{"tcp","usb"}){
         Native.Drop((uint)Sbp2Command.FreezeMapV2,(uint)Sbp2FreezeMapV2Operation.Commit);
         await Unknown(()=>Map(Sbp2FreezeMapV2Operation.Commit));
         Check(!t.Connected&&Native.Stat(4)==1,"commit executed once");
-        await t.ConnectAsync(token);
+        await Reconnect();
         var committed=await Map(Sbp2FreezeMapV2Operation.Status);
         Check(committed.State==Sbp2FreezeMapV2State.Committed&&committed.CurrentGeneration==m.Generation+1&&Native.Stat(4)==1,"commit receipt");
         var current=await t.FreezeIdentityAsync(1,7,false,token);
@@ -58,7 +72,7 @@ foreach(string channel in new[]{"tcp","usb"}){
         await Unknown(()=>Owner(Sbp2FreezeOperation.Acquire,current.Generation,owner));
         Check(!t.Connected&&Native.Stat(5)==1,"acquire executed once");
         ulong pausedWrites=Native.Stat(0);
-        await t.ConnectAsync(token);
+        await Reconnect();
         var held=await Owner(Sbp2FreezeOperation.Observe,0,owner);
         Check(held.Evidence==Sbp2FreezeEvidence.Owned&&held.Generation==current.Generation+1,"owner observed after lost ACK");
         Check((await Owner(Sbp2FreezeOperation.Release,held.Generation,foreign)).Result==Sbp2FreezeResult.Conflict,"foreign token denied");
@@ -67,7 +81,7 @@ foreach(string channel in new[]{"tcp","usb"}){
         Native.Drop((uint)Sbp2Command.FreezeOwnership,(uint)Sbp2FreezeOperation.Release);
         await Unknown(()=>Owner(Sbp2FreezeOperation.Release,held.Generation,owner));
         Check(!t.Connected&&Native.Stat(6)==1,"release executed once");
-        await t.ConnectAsync(token);
+        await Reconnect();
         var active=await Owner(Sbp2FreezeOperation.Observe,0,owner);
         Check(active.Evidence==Sbp2FreezeEvidence.Active&&active.Generation==held.Generation+1,"release observed");
         await Verified(t,identity,active.Generation,token);
@@ -90,7 +104,8 @@ foreach(string channel in new[]{"tcp","usb"}){
         await Task.Delay(25,token);
         Check(Native.Stat(0)==beforeWrites+1&&Native.Stat(4)==1&&Native.Stat(5)==2&&Native.Stat(6)==2&&Native.Stat(7)==3,"quarantine and no replay");
         Check(Native.Stat(2)==Native.Stat(3),"balanced handles");
-        rows.Add(new{channel,map_bytes=344064,chunks=84,commit_count=Native.Stat(4),acquire_count=Native.Stat(5),
+        Check(channelSwitches==(channel=="cross"?3:0),"channel switch count");
+        rows.Add(new{channel,channel_switches=channelSwitches,map_bytes=344064,chunks=84,commit_count=Native.Stat(4),acquire_count=Native.Stat(5),
             release_count=Native.Stat(6),lost_ack_count=Native.Stat(7),write_attempts=Native.Stat(0),readbacks=Native.Stat(1),
             attach_pairs=Native.Stat(2),backend_calls=Native.Stat(8),readback_failure_writes=1,verified=true});
     }finally{
