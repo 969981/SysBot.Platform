@@ -1,0 +1,170 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Threading;
+using System.Threading.Tasks;
+using SysBot.Base;
+
+namespace SysBot.Base.Protocol;
+
+/// <summary>Explicit binary read-only connection. One transaction at a time,
+/// close on ambiguous framing or timeout. USB firmware restart may be required.</summary>
+public sealed class Sbp2SwitchTransport : ISwitchTransport
+{
+    private readonly SemaphoreSlim gate=new(1,1);
+    private readonly IPAddress? ip;
+    private readonly int port;
+    private readonly IUsbEndpointChannel? usb;
+    private TcpClient? tcp;
+    private NetworkStream? stream;
+    private Sbp2ClientSession? session;
+    private volatile bool connected;
+    private readonly TimeSpan timeout=TimeSpan.FromSeconds(5);
+    public BotbaseCapabilities Capabilities { get; }
+    public bool Connected=>connected;
+    public Sbp2Negotiation? Negotiated=>connected?session?.Negotiated:null;
+    public Sbp2SwitchTransport(SwitchConnectionConfig config,BotbaseProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        Capabilities=new(profile);
+        if(!Capabilities.IsBinary || Capabilities.IsTcp!=config.UseCRLF)throw new ArgumentException("Explicit matching binary profile required.");
+        port=config.Port;
+        if(port<1 || port>65535)throw new ArgumentOutOfRangeException(nameof(config));
+        if(Capabilities.IsTcp)
+        {
+            if(!IPAddress.TryParse(config.IP,out var parsed) || parsed.AddressFamily!=AddressFamily.InterNetwork ||
+               parsed.Equals(IPAddress.Any) || parsed.Equals(IPAddress.Broadcast))throw new ArgumentException("Explicit IPv4 address required.");
+            ip=parsed;
+        }
+        else usb=new LibUsbEndpointChannel(port);
+    }
+    public Sbp2SwitchTransport(IUsbEndpointChannel endpoint)
+    {
+        usb=endpoint??throw new ArgumentNullException(nameof(endpoint));
+        Capabilities=new(BotbaseProfile.PlatformUsb2);
+    }
+    public void Connect()=>ConnectAsync().GetAwaiter().GetResult();
+    public async Task ConnectAsync(CancellationToken token=default)
+    {
+        await gate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            if(connected)return;
+            using var deadline=CancellationTokenSource.CreateLinkedTokenSource(token);
+            deadline.CancelAfter(timeout);
+            if(usb is not null) await Task.Run(usb.Open,deadline.Token).ConfigureAwait(false);
+            else
+            {
+                tcp=new TcpClient(AddressFamily.InterNetwork){NoDelay=true};
+                await tcp.ConnectAsync(ip!,port,deadline.Token).ConfigureAwait(false);stream=tcp.GetStream();
+            }
+            session=new();
+            var header=session.BeginHello(Sbp2PayloadCodec.ReadCapabilities,Sbp2FrameCodec.MaxPayload,out var payload);
+            await Exchange(header,payload,deadline.Token).ConfigureAwait(false);
+            connected=session.Active;
+            if(!connected)throw new IOException("SBP/2 handshake failed.");
+        }
+        catch { CloseCore();throw; }
+        finally {gate.Release();}
+    }
+    public void Disconnect()
+    {
+        gate.Wait();
+        try {CloseCore();}
+        finally {gate.Release();}
+    }
+    private void CloseCore()
+    {
+        connected=false;session?.Close();session=null;
+        try {stream?.Dispose();tcp?.Dispose();}
+        finally {stream=null;tcp=null;usb?.Close();}
+    }
+    private async Task<byte[]> Exchange(Sbp2Header header,byte[] payload,CancellationToken token)
+    {
+        byte[] request=new byte[Sbp2FrameCodec.HeaderSize];
+        if(!Sbp2FrameCodec.TryEncode(header,request))throw new InvalidDataException("Invalid request header.");
+        byte[] responseHeader=new byte[Sbp2FrameCodec.HeaderSize];
+        byte[] body;
+        Sbp2Header reply;
+        if(usb is not null)
+        {
+            (reply,body)=await Task.Run(()=>
+            {
+                long start=Stopwatch.GetTimestamp();
+                int Remaining()
+                {
+                    token.ThrowIfCancellationRequested();
+                    int ms=(int)(timeout-Stopwatch.GetElapsedTime(start)).TotalMilliseconds;
+                    if(ms<=0)throw new TimeoutException("USB binary deadline.");
+                    return ms;
+                }
+                void Write(byte[] data)
+                {
+                    if(data.Length!=0 && usb.Write(data,Remaining())!=data.Length)throw new IOException("Short USB binary write.");
+                }
+                void Read(byte[] data)
+                {
+                    int pos=0;
+                    while(pos<data.Length)
+                    {
+                        int n=usb.Read(data,pos,data.Length-pos,Remaining());
+                        if(n<=0 || n>data.Length-pos)throw new IOException("Short USB binary read.");
+                        pos+=n;
+                    }
+                }
+                Write(request);Write(payload);Read(responseHeader);
+                var h=ValidateReply(header,responseHeader);
+                var b=new byte[checked((int)h.PayloadLength)];Read(b);Remaining();return (h,b);
+            },token).ConfigureAwait(false);
+        }
+        else
+        {
+            var channel=stream??throw new IOException("TCP binary channel closed.");
+            await channel.WriteAsync(request,token).ConfigureAwait(false);
+            if(payload.Length!=0)await channel.WriteAsync(payload,token).ConfigureAwait(false);
+            await channel.ReadExactlyAsync(responseHeader,token).ConfigureAwait(false);
+            reply=ValidateReply(header,responseHeader);
+            body=new byte[checked((int)reply.PayloadLength)];
+            await channel.ReadExactlyAsync(body,token).ConfigureAwait(false);
+        }
+        token.ThrowIfCancellationRequested();
+        var status=session!.Accept(reply,body);
+        if(status!=Sbp2Status.Ok)throw new Sbp2CommandException(status);
+        return body;
+    }
+    private Sbp2Header ValidateReply(Sbp2Header request,byte[] header)
+    {
+        var reply=Sbp2FrameCodec.Decode(header);
+        uint limit=session!.Active?session.Negotiated.MaxPayload:16u;
+        if(!Sbp2FrameCodec.Matches(request,reply) || reply.PayloadLength>limit)
+            throw new InvalidDataException("Unmatched or oversized SBP/2 response.");
+        return reply;
+    }
+    public async Task<byte[]> ReadAsync(Sbp2Command command,byte[] payload,CancellationToken token=default)
+    {
+        ArgumentNullException.ThrowIfNull(payload);
+        byte[] stable=(byte[])payload.Clone();
+        await gate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            if(!connected || session is null)throw new IOException("SBP/2 not connected.");
+            token.ThrowIfCancellationRequested();
+            var header=session.BeginRead(command,stable);
+            using var deadline=CancellationTokenSource.CreateLinkedTokenSource(token);
+            deadline.CancelAfter(timeout);
+            try {return await Exchange(header,stable,deadline.Token).ConfigureAwait(false);}
+            catch(Sbp2CommandException) when(session.Active){throw;}
+            catch {CloseCore();throw;}
+        }
+        finally {gate.Release();}
+    }
+    public Task SendAsync(byte[] command,bool allowMutation,CancellationToken token)=>throw new NotSupportedException("Binary writes not implemented.");
+    public Task<byte[]> QueryAsync(byte[] command,bool allowMutation,CancellationToken token)=>throw new NotSupportedException("Use typed SBP/2 read commands; metadata is pending.");
+    public Task<byte[]> QueryBytesAsync(byte[] command,int expectedBytes,CancellationToken token)=>throw new NotSupportedException("Use typed SBP/2 read commands.");
+}
+public sealed class Sbp2CommandException(Sbp2Status status):IOException($"SBP/2 command failed: {status}.")
+{
+    public Sbp2Status Status { get; }=status;
+}

@@ -18,3 +18,6 @@ Added independent SBP/2 32-byte framing, generated shared command/status/capabil
 
 ## V2.6 Phase 3B
 b01d51e passed all 18 push/PR jobs. Added portable SBP/2 session state, Hello/capability selection, bounded typed read payload codec, callback-based binary dispatcher, C# client state/correlation and 14 shared payload vectors. Reserved writes remain unsupported; actual TCP/USB integration and physical backend pending. New CI required.
+
+## V2.6 Phase 4A
+56f2766 passed all 18 CI jobs. Added explicit wifi2/usb2 device transport candidate, bounded frames, actual read backend and SDK binary profiles/typed facade. Legacy transport remains separate; binary writes/metadata/dual mode unsupported. New CI, loopback and physical testing required.

@@ -1,3 +1,5 @@
+#include "sbp2_session.h"
+#include "runtime.h"
 #include "memory_plan.h"
 #include "performance_metrics.h"
 #include <switch.h>
@@ -140,3 +142,52 @@ Result readMem(u8* out, u64 offset, u64 size)
     return rc;
 }
 
+
+/* The binary transport owns output storage. Never bind a global ResponseSink
+ * or allocate a second full-size response. Same planner and process checks. */
+bool sbp2_device_read(void* context,const Sbp2ReadPlan* p,uint8_t* out,size_t length)
+{
+    (void)context;
+    if(!p || !out || length!=p->bytes || !p->count || p->count>SBP2_MAX_BATCH) return false;
+    mutexLock(&freezeMutex);
+    u64 pid=0;
+    bool attached=!atomic_load(&runtimeStopping) && attachReadProcess(&pid);
+    bool ok=attached;
+    u64 offsets[SBP2_MAX_BATCH]={0}, sizes[SBP2_MAX_BATCH]={0};
+    if(ok && (p->command==SBP2_CMD_READ_POINTER || p->command==SBP2_CMD_READ_POINTER_BATCH)) {
+        u64 root=getMainNsoBase(pid);
+        PointerPrefix prefix={0};
+        ok=root!=0;
+        for(uint32_t i=0;ok && i<p->count;i++) {
+            Sbp2Pointer pointer;
+            uint64_t value=0,start=perf_now();
+            ok=sbp2_plan_pointer(p,i,&pointer) &&
+                memory_pointer_resolve(&prefix,p->flags==1,root,pointer.jumps,pointer.count-1,read_adapter,NULL,&value) &&
+                botbase_add_offset(value,pointer.jumps[pointer.count-1],&offsets[i]) && offsets[i]!=0;
+            if(ok) sizes[i]=pointer.length;
+            perf_record(PERF_POINTER,start,!ok);
+        }
+    } else if(ok) {
+        u64 root=0;
+        if(p->base!=2) {
+            root=resolve_base(p->base==0?READ_MAIN:READ_HEAP,pid);
+            ok=root!=0;
+        }
+        for(uint32_t i=0;ok && i<p->count;i++) {
+            Sbp2Range range;
+            ok=sbp2_plan_range(p,i,&range) && range.offset<=UINT64_MAX-root;
+            if(ok) { offsets[i]=root+range.offset; sizes[i]=range.length; }
+        }
+    }
+    if(ok) {
+        size_t total=0;
+        ok=memory_plan_size(offsets,sizes,p->count,length,&total) && total==length;
+        if(ok && p->command>=SBP2_CMD_READ_MAIN && p->command<=SBP2_CMD_READ_ABSOLUTE)
+            ok=read_chunks(out,offsets[0],sizes[0],true);
+        else if(ok) ok=memory_plan_read(offsets,sizes,p->count,out,length,read_adapter,NULL);
+        ok=ok && readProcessCurrent(pid);
+    }
+    if(attached) detach();
+    mutexUnlock(&freezeMutex);
+    return ok;
+}

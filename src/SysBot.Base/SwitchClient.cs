@@ -1,3 +1,4 @@
+using SysBot.Base.Protocol;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -15,7 +16,7 @@ public sealed class SwitchClient : IDisposable
     private readonly bool allowMutation;
     private bool disposed;
     public SwitchClient(SwitchConnectionConfig config, BotbaseProfile profile, bool allowMutation = false)
-        : this(new SwitchTransport(config, profile), allowMutation) { }
+        : this(new BotbaseCapabilities(profile).IsBinary ? new Sbp2SwitchTransport(config,profile) : new SwitchTransport(config, profile), allowMutation) { }
     public SwitchClient(ISwitchTransport transport, bool allowMutation = false)
     {
         this.transport = transport ?? throw new ArgumentNullException(nameof(transport));
@@ -47,6 +48,14 @@ public sealed class SwitchClient : IDisposable
     }
     private void Check() => ObjectDisposedException.ThrowIf(disposed, this);
     private bool Tcp => Capabilities.UseCRLF;
+    private Sbp2SwitchTransport? Binary => transport as Sbp2SwitchTransport;
+    private Task<byte[]> BinaryRead(Sbp2Command command,byte[] payload,CancellationToken token)
+    {
+        Check();
+        var binary=Binary ?? throw new NotSupportedException();
+        return Performance.Enabled ? Performance.ObserveAsync(()=>binary.ReadAsync(command,payload,token)) : binary.ReadAsync(command,payload,token);
+    }
+    public Sbp2Negotiation? BinaryNegotiation => Binary?.Negotiated;
     private Task Send(byte[] bytes, CancellationToken token)
     {
         Check();
@@ -80,15 +89,23 @@ public sealed class SwitchClient : IDisposable
     public sealed class MemoryApi(SwitchClient c)
     {
         public Task<byte[]> ReadHeapAsync(uint offset, int count, CancellationToken token = default)
-            => c.Read(SwitchCommand.Peek(offset, count, c.Tcp), count, token);
+            => c.Binary is not null ? c.BinaryRead(Sbp2Command.ReadHeap,Sbp2PayloadCodec.EncodeRead(Sbp2MemoryBase.Heap,new(offset,checked((uint)count))),token)
+                : c.Read(SwitchCommand.Peek(offset, count, c.Tcp), count, token);
         public Task<byte[]> ReadMainAsync(ulong offset, int count, CancellationToken token = default)
-            => c.Read(SwitchCommand.PeekMain(offset, count, c.Tcp), count, token);
+            => c.Binary is not null ? c.BinaryRead(Sbp2Command.ReadMain,Sbp2PayloadCodec.EncodeRead(Sbp2MemoryBase.Main,new(offset,checked((uint)count))),token)
+                : c.Read(SwitchCommand.PeekMain(offset, count, c.Tcp), count, token);
         public Task<byte[]> ReadAbsoluteAsync(ulong address, int count, CancellationToken token = default)
-            => c.Read(SwitchCommand.PeekAbsolute(address, count, c.Tcp), count, token);
+            => c.Binary is not null ? c.BinaryRead(Sbp2Command.ReadAbsolute,Sbp2PayloadCodec.EncodeRead(Sbp2MemoryBase.Absolute,new(address,checked((uint)count))),token)
+                : c.Read(SwitchCommand.PeekAbsolute(address, count, c.Tcp), count, token);
         public Task<byte[]> ReadMultiAsync(SwitchOffsetType type, IReadOnlyDictionary<ulong, int> offsets, CancellationToken token = default)
         {
             var snapshot = offsets.ToDictionary(x => x.Key, x => x.Value);
             int length = TransportBounds.ValidateMulti(type, snapshot);
+            if(c.Binary is not null)
+            {
+                var kind=type switch { SwitchOffsetType.Main=>Sbp2MemoryBase.Main,SwitchOffsetType.Heap=>Sbp2MemoryBase.Heap,SwitchOffsetType.Absolute=>Sbp2MemoryBase.Absolute,_=>throw new ArgumentOutOfRangeException(nameof(type)) };
+                return c.BinaryRead(Sbp2Command.ReadBatch,Sbp2PayloadCodec.EncodeBatch(kind,snapshot.Select(x=>new Sbp2Range(x.Key,checked((uint)x.Value))).ToArray()),token);
+            }
             byte[] cmd = type switch
             {
                 SwitchOffsetType.Heap => SwitchCommand.PeekMulti(snapshot, c.Tcp),
@@ -114,13 +131,18 @@ public sealed class SwitchClient : IDisposable
         public async Task<ulong> ResolveRelativeAsync(IEnumerable<long> jumps, CancellationToken token = default)
             => BotbaseResponse.HexUInt64(await c.Query(SwitchCommand.PointerRelative(Chain(jumps, 2), c.Tcp), token).ConfigureAwait(false), c.Tcp);
         public Task<byte[]> ReadAsync(IEnumerable<long> jumps, int count, CancellationToken token = default)
-            => c.Read(SwitchCommand.PointerPeek(Chain(jumps, 2), count, c.Tcp), count, token);
+            => c.Binary is not null ? c.BinaryRead(Sbp2Command.ReadPointer,Sbp2PayloadCodec.EncodePointer(new(checked((uint)count),Chain(jumps,2))),token)
+                : c.Read(SwitchCommand.PointerPeek(Chain(jumps, 2), count, c.Tcp), count, token);
         public Task<byte[]> ReadMultiAsync(IEnumerable<(int Length, IEnumerable<long> Jumps)> chains, CancellationToken token = default)
         {
             var values = chains.Take(41).Select(x => (x.Length, Jumps: (IEnumerable<long>)Chain(x.Jumps, 2))).ToArray();
+            if(c.Binary is not null) return c.BinaryRead(Sbp2Command.ReadPointerBatch,
+                Sbp2PayloadCodec.EncodePointerBatch(values.Select(x=>new Sbp2Pointer(checked((uint)x.Length),x.Jumps.ToArray())).ToArray()),token);
             byte[] command = SwitchCommand.PointerPeekMulti(values, c.Tcp);
             return c.Read(command, values.Sum(x => x.Length), token);
         }
+        public Task<byte[]> ReadBinaryBatchAsync(IReadOnlyList<Sbp2Pointer> chains,bool reusePrefix=false,CancellationToken token=default)
+            => c.BinaryRead(Sbp2Command.ReadPointerBatch,Sbp2PayloadCodec.EncodePointerBatch(chains,reusePrefix),token);
         public Task WriteAsync(IEnumerable<long> jumps, byte[] data, CancellationToken token = default)
         {
             ValidateWrite(SwitchOffsetType.Absolute, 0, data.Length);

@@ -27,6 +27,7 @@ bool isUSB(void);
 bool handle_connection(void);
 void handle_disconnect(void);
 bool usb = false;
+static bool binary_v2 = false;
 int fd_count = 0;
 
 // we aren't an applet
@@ -123,7 +124,8 @@ void __appExit(void)
 int main(void)
 {
     if (!runtime_start()) return 1;
-    if (usb) usbMainLoop();
+    if (binary_v2) sbp2MainLoop(usb);
+    else if (usb) usbMainLoop();
     else wifiMainLoop();
     runtime_stop();
     return 0;
@@ -139,8 +141,9 @@ bool isUSB(void)
     {
         if (fgets(str, sizeof(str), config)) str[strcspn(str, "\r\n")] = 0;
         fclose(config);
-        if (strcmp(strlwr(str), "wifi") == 0)
-            return false;
+        strlwr(str);
+        binary_v2 = strcmp(str,"wifi2")==0 || strcmp(str,"usb2")==0;
+        if (strcmp(str,"wifi")==0 || strcmp(str,"wifi2")==0) return false;
     }
     return true;
 }

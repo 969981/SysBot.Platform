@@ -46,7 +46,9 @@ internal static class DiagnosticCli
             !Enum.GetNames<BotbaseProfile>().Contains(p,StringComparer.OrdinalIgnoreCase) ||
             !Enum.TryParse<BotbaseProfile>(p,true,out var profile))
             throw new ArgumentException("Explicit named profile required.");
-        bool tcp = new BotbaseCapabilities(profile).UseCRLF;
+        var profileCaps=new BotbaseCapabilities(profile);
+        if(profileCaps.IsBinary) throw new ArgumentException("Binary profiles currently require the typed SDK; diagnose/benchmark-device need identity support.");
+        bool tcp = profileCaps.UseCRLF;
         int IntOption(string name,int fallback,int min,int max)
         {
             if (!values.TryGetValue(name,out var s)) return fallback;
@@ -88,7 +90,7 @@ internal static class DiagnosticCli
             foreach(var p in Enum.GetValues<BotbaseProfile>())
             {
                 var caps=new BotbaseCapabilities(p);
-                Console.WriteLine($"{p}: {(caps.UseCRLF?"TCP":"USB")}, {(caps.IsPlatform?"platform extensions":"legacy; no extension probing")}");
+                Console.WriteLine($"{p}: {(caps.IsTcp?"TCP":"USB")}, {(caps.IsBinary?"SBP/2 read-only SDK":caps.IsPlatform?"platform extensions":"legacy; no extension probing")}");
             }
             return 0;
         }
