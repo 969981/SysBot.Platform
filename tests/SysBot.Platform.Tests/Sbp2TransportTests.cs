@@ -625,4 +625,42 @@ public sealed class Sbp2TransportTests
             Assert.That(usb.HidOperations,Is.EqualTo(1));Assert.That(usb.IsOpen,Is.False);
         }finally{if(Directory.Exists(root))Directory.Delete(root,true);}
     }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task AcnhNativeTransportMultiStepPlan(bool dropHid)
+    {
+        string root=Path.Combine(Path.GetTempPath(),"native-plan-"+Guid.NewGuid().ToString("N"));
+        try{
+            var usb=new BinaryUsb{EnableWrites=true,EnableHid=true,EnableFreeze=true,EnableFreezeV2=true,EnableScreenshot=true,EnableAcnhIdentity=true,DropHidAck=dropHid};
+            var store=new SysBot.ACNH.Adapter.OrderCheckpointStore(Path.Combine(root,"orders"));
+            var key=new SysBot.ACNH.Adapter.Sbp2FreezeDeviceKey(new(1,2),3,1,SysBot.ACNH.Adapter.Sbp2AcnhReadSession.AcnhTitle);
+            var order=store.Create("plan",key.ToString());
+            using var lease=new SysBot.ACNH.Adapter.DeviceLifecycleCoordinator(Path.Combine(root,"devices")).Open("switch","plan");
+            var identity=new Sbp2DeviceIdentity(1,key.Title,2,4096,8192,string.Concat(Enumerable.Repeat("AB",32)));
+            await using var native=await SysBot.ACNH.Adapter.AcnhNativeTransport.OpenUsbAsync(usb,lease,store,identity);
+            var journal=new SysBot.ACNH.Adapter.NativeOrderExecutionJournal(Path.Combine(root,"journal"));
+            var plan=new SysBot.ACNH.Adapter.NativeOrderExecutionPlan(new[]{
+                SysBot.ACNH.Adapter.NativeOrderStep.Write(new[]{new Sbp2WriteItem(8192,new byte[]{1,2})}),
+                SysBot.ACNH.Adapter.NativeOrderStep.Hid(new[]{new Sbp2ControllerStep(50,new(Sbp2Buttons.A))}),
+                SysBot.ACNH.Adapter.NativeOrderStep.AssertHeap(100,new byte[]{0,1,2,3})});
+            if(dropHid){
+                Assert.ThrowsAsync<Sbp2HidOutcomeUnknownException>(async()=>await native.ExecutePlanAsync(order,plan,journal));
+                var pending=store.Load("plan")!;
+                Assert.That(pending.Checkpoint,Is.EqualTo(SysBot.ACNH.Adapter.DeliveryCheckpoint.MutationInFlight));
+                var status=journal.Inspect(pending);Assert.That(status.Confirmed,Is.EqualTo(1));Assert.That(status.UncertainStep,Is.EqualTo(1));Assert.That(status.Complete,Is.False);
+                Assert.That(usb.AcnhReadOperations,Is.Zero);
+                usb.DropHidAck=false;
+                await using var reopened=await SysBot.ACNH.Adapter.AcnhNativeTransport.OpenUsbAsync(usb,lease,store,identity);
+                Assert.ThrowsAsync<InvalidOperationException>(async()=>await reopened.ExecutePlanAsync(order,plan,journal));
+                Assert.That(usb.HidOperations,Is.EqualTo(1));
+            }else{
+                var done=await native.ExecutePlanAsync(order,plan,journal);
+                Assert.That(done.Checkpoint,Is.EqualTo(SysBot.ACNH.Adapter.DeliveryCheckpoint.MutationConfirmed));
+                var status=journal.Inspect(done);Assert.That(status.Confirmed,Is.EqualTo(3));Assert.That(status.Complete,Is.True);
+                Assert.That(usb.HidOperations,Is.EqualTo(2));Assert.That(usb.AcnhReadOperations,Is.EqualTo(1));
+            }
+            Assert.That(usb.WriteOperations,Is.EqualTo(1));
+        }finally{if(Directory.Exists(root))Directory.Delete(root,true);}
+    }
 }

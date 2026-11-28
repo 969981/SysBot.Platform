@@ -131,6 +131,39 @@ public sealed class AcnhNativeTransport : IAsyncDisposable
         =>ControllerSequenceAsync(order,new[]{new Sbp2ControllerStep(holdMs,new(button)),new Sbp2ControllerStep(1,default)},ct);
     public Task<OrderCheckpointRecord> StickAsync(OrderCheckpointRecord order,int x,int y,int holdMs,CancellationToken ct=default)
         =>ControllerSequenceAsync(order,new[]{new Sbp2ControllerStep(holdMs,new(Sbp2Buttons.None,x,y)),new Sbp2ControllerStep(1,default)},ct);
+    public Task<OrderCheckpointRecord> ExecutePlanAsync(OrderCheckpointRecord order,NativeOrderExecutionPlan plan,
+        NativeOrderExecutionJournal journal,CancellationToken ct=default)
+    {
+        ArgumentNullException.ThrowIfNull(plan);ArgumentNullException.ThrowIfNull(journal);
+        string digest=plan.Digest(expected); // validates every step before any device mutation
+        return Run(async(before,t)=>{
+            Fresh(order);
+            var pending=store.Advance(order.OrderId,order.DeviceIdentity,order.Revision,DeliveryCheckpoint.MutationInFlight,"Native multi-step plan intent");
+            journal.Begin(pending,digest,plan.Count);
+            for(int i=0;i<plan.Count;i++){
+                t.ThrowIfCancellationRequested();lease.RequireOrder(pending.OrderId);
+                if(store.Load(pending.OrderId)!=pending||await Check(t).ConfigureAwait(false)!=before)
+                    throw new IOException("Plan checkpoint or identity changed.");
+                var step=plan.Steps[i];journal.Intent(pending.OrderId,digest,i);
+                if(step.Kind==NativeOrderStepKind.WriteVerified){
+                    var ack=await transport.WriteAcknowledgedAsync(expected,step.Writes,true,t).ConfigureAwait(false);
+                    if(!ack.AllSucceeded||ack.Items.Any(x=>x!=Sbp2WriteItemStatus.Verified))throw new IOException("Plan write not verified.");
+                }else if(step.Kind==NativeOrderStepKind.ControllerSequence){
+                    if(await transport.ControllerAsync(Sbp2ControllerOperation.Acquire,default,t).ConfigureAwait(false)!=Sbp2ControllerResult.Applied||
+                        await transport.ControllerSequenceAsync(step.Controller,t).ConfigureAwait(false)!=Sbp2ControllerResult.Applied)
+                        throw new IOException("Plan controller action not confirmed.");
+                }else{
+                    var bytes=await transport.ReadAsync(Sbp2Command.ReadHeap,Sbp2PayloadCodec.EncodeRead(Sbp2MemoryBase.Heap,new(step.Offset,(uint)step.Expected.Length)),t).ConfigureAwait(false);
+                    if(!bytes.AsSpan().SequenceEqual(step.Expected))throw new IOException("Plan read-only assertion failed.");
+                }
+                if(await Check(t).ConfigureAwait(false)!=before)throw new IOException("Plan identity changed after step.");
+                t.ThrowIfCancellationRequested();journal.Confirm(pending.OrderId,digest,i);
+            }
+            if(store.Load(pending.OrderId)!=pending)throw new InvalidOperationException("Plan checkpoint changed.");
+            journal.Complete(pending.OrderId,digest,plan.Count);
+            return store.Advance(pending.OrderId,pending.DeviceIdentity,pending.Revision,DeliveryCheckpoint.MutationConfirmed,"All native plan steps acknowledged");
+        },ct);
+    }
     public Task<OrderCheckpointRecord> InstallMapAsync(OrderCheckpointRecord order,FreezeMapV2CommitJournal journal,ulong offset,ReadOnlyMemory<byte> bytes,CancellationToken ct=default)
         =>Run(async(before,t)=>{
             Fresh(order);if(before.Generation==ulong.MaxValue)throw new InvalidOperationException("Generation exhausted.");
