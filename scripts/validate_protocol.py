@@ -24,3 +24,11 @@ assert next(x for x in wire if x["name"] == "freezeCount")["koi_usb"] == "no_usb
 assert "one byte" in next(x for x in wire if x["name"] == "getBuildID")["usb"]
 print("Static command sets match: 50 original, 53 Koi, 30 SDK encoder entries.")
 print("This is not runtime/hardware verification.")
+
+# Candidate keeps the 53 upstream names and adds two explicitly selected extensions.
+candidate = root / 'firmware/botbase/sys-botbase/source/main.c'
+if candidate.exists():
+    found = re.findall(r'strcmp\(argv\[0\],\s*"([^"]+)"\)', candidate.read_text(encoding='utf-8'))
+    assert len(found) == len(set(found)) == 55
+    assert set(found) == koi | {'getCapabilities', 'getProtocolVersion'}
+    print('Platform candidate: 55 command names (53 legacy + 2 extensions).')

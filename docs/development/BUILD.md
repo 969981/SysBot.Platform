@@ -24,3 +24,6 @@ PR 工作流 baseline-acceptance.yml 包含 SDK Windows/Linux、两套固件构�
 尚未发布任何可用固件或 NuGet；三套构建都成功、协议回归全部通过才可认为基础编译验收通过。后续再迁移真实设备兼容测试、完整错误规范及统一固件。
 
 参见 [统一通讯层与协议开发](TRANSPORT.md) 了解新接口与测试。
+
+## Unified candidate
+Run `make -C firmware/botbase` with the same pinned devkitA64 environment. Candidate CI also compiles portable wire/tokenizer tests using host cc. The three firmware builds are independent. See [FIRMWARE.md](FIRMWARE.md).

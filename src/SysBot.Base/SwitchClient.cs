@@ -128,6 +128,11 @@ public sealed class SwitchClient : IDisposable
     }
     public sealed class DeviceApi(SwitchClient c)
     {
+        private byte[] Extension(string command) => System.Text.Encoding.ASCII.GetBytes(command + (c.Tcp ? "\r\n" : ""));
+        public async Task<string> GetProtocolVersionAsync(CancellationToken token = default)
+            => BotbaseResponse.Text(await c.Query(Extension("getProtocolVersion"), token).ConfigureAwait(false), c.Tcp, 16);
+        public async Task<string> GetCapabilitiesAsync(CancellationToken token = default)
+            => BotbaseResponse.Text(await c.Query(Extension("getCapabilities"), token).ConfigureAwait(false), c.Tcp, 255);
         public async Task<string> GetVersionAsync(CancellationToken token = default)
             => BotbaseResponse.Text(await c.Query(SwitchCommand.GetBotbaseVersion(c.Tcp), token).ConfigureAwait(false), c.Tcp, 32);
         public async Task<ulong> GetTitleIdAsync(CancellationToken token = default)
@@ -135,7 +140,7 @@ public sealed class SwitchClient : IDisposable
         public async Task<ulong> GetTitleVersionAsync(CancellationToken token = default)
             => BotbaseResponse.HexUInt64(await c.Query(SwitchCommand.GetTitleVersion(c.Tcp), token).ConfigureAwait(false), c.Tcp);
         public async Task<byte[]> GetBuildIdAsync(CancellationToken token = default)
-            => BotbaseResponse.BuildId(await c.Query(SwitchCommand.GetBuildID(c.Tcp), token).ConfigureAwait(false), c.Tcp);
+            => BotbaseResponse.BuildId(await c.Query(SwitchCommand.GetBuildID(c.Tcp), token).ConfigureAwait(false), c.Tcp, c.Capabilities.IsPlatform);
         public async Task<ulong> GetHeapBaseAsync(CancellationToken token = default)
             => BotbaseResponse.HexUInt64(await c.Query(SwitchCommand.GetHeapBase(c.Tcp), token).ConfigureAwait(false), c.Tcp);
         public async Task<ulong> GetMainBaseAsync(CancellationToken token = default)
@@ -156,7 +161,7 @@ public sealed class SwitchClient : IDisposable
         public async Task<int> GetGameRatingAsync(CancellationToken token = default)
             => BotbaseResponse.Int32(await c.Query(SwitchCommand.GetGameInfo("rating", c.Tcp), token).ConfigureAwait(false), c.Tcp);
         public async Task<byte[]> GetGameIconAsync(CancellationToken token = default)
-            => BotbaseResponse.GameIcon(await c.Query(SwitchCommand.GetGameInfo("icon", c.Tcp), token).ConfigureAwait(false), c.Tcp);
+            => BotbaseResponse.GameIcon(await c.Query(SwitchCommand.GetGameInfo("icon", c.Tcp), token).ConfigureAwait(false), c.Tcp, c.Capabilities.IsPlatform);
     }
     public sealed class ControllerApi(SwitchClient c)
     {
@@ -194,10 +199,12 @@ public sealed class SwitchClient : IDisposable
     }
     public sealed class FreezeApi(SwitchClient c)
     {
+        /// <summary>Legacy freeze address is a heap-relative offset, not an absolute address.</summary>
         public Task AddAsync(ulong address, byte[] data, CancellationToken token = default) => c.Send(SwitchCommand.Freeze(address, data, c.Tcp), token);
+        /// <summary>Legacy freeze address is a heap-relative offset.</summary>
         public Task RemoveAsync(ulong address, CancellationToken token = default) => c.Send(SwitchCommand.UnFreeze(address, c.Tcp), token);
         public async Task<int> CountAsync(CancellationToken token = default)
-            => BotbaseResponse.FreezeCount(await c.Query(SwitchCommand.FreezeCount(c.Tcp), token).ConfigureAwait(false), c.Tcp);
+            => BotbaseResponse.FreezeCount(await c.Query(SwitchCommand.FreezeCount(c.Tcp), token).ConfigureAwait(false), c.Tcp, c.Capabilities.IsPlatform);
         public Task ClearAsync(CancellationToken token = default) => c.Send(SwitchCommand.FreezeClear(c.Tcp), token);
         public Task PauseAsync(CancellationToken token = default) => c.Send(SwitchCommand.FreezePause(c.Tcp), token);
         public Task ResumeAsync(CancellationToken token = default) => c.Send(SwitchCommand.FreezeUnpause(c.Tcp), token);

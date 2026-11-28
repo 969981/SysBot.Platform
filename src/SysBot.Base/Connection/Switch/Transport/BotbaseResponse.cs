@@ -51,9 +51,13 @@ public static class BotbaseResponse
             throw new InvalidDataException("Invalid hexadecimal UInt64.");
         return value;
     }
-    public static byte[] BuildId(ReadOnlySpan<byte> frame, bool tcp)
+    public static byte[] BuildId(ReadOnlySpan<byte> frame, bool tcp) => BuildId(frame, tcp, false);
+    public static byte[] BuildId(ReadOnlySpan<byte> frame, bool tcp, bool platform)
     {
-        if (!tcp) throw new NotSupportedException("Koi USB BuildID is truncated upstream.");
+        if (!tcp) {
+            if (!platform) throw new NotSupportedException("Koi USB BuildID is truncated upstream.");
+            Exact(frame, 8); return frame.ToArray();
+        }
         var body = Line(frame);
         Exact(body, 16);
         try { return Convert.FromHexString(TextCore(body)); }
@@ -73,9 +77,15 @@ public static class BotbaseResponse
         int value = tcp ? frame[0] - '0' : frame[0];
         return value switch { 0 => false, 1 => true, _ => throw new InvalidDataException("Invalid boolean.") };
     }
-    public static int FreezeCount(ReadOnlySpan<byte> frame, bool tcp)
+    public static int FreezeCount(ReadOnlySpan<byte> frame, bool tcp) => FreezeCount(frame, tcp, false);
+    public static int FreezeCount(ReadOnlySpan<byte> frame, bool tcp, bool platform)
     {
-        if (!tcp) throw new NotSupportedException("Koi USB freezeCount has no response frame.");
+        if (!tcp) {
+            if (!platform) throw new NotSupportedException("Koi USB freezeCount has no response frame.");
+            int value = Int32(frame, false);
+            if (value < 0) throw new InvalidDataException("Invalid freeze count.");
+            return value;
+        }
         var body = Line(frame);
         if (body.Length < 2 || body.Length > 8 || !int.TryParse(TextCore(body), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out int n) || n < 0)
             throw new InvalidDataException("Invalid freeze count.");
@@ -113,9 +123,14 @@ public static class BotbaseResponse
         try { return new(DateTimeOffset.FromUnixTimeSeconds(seconds), false); }
         catch (ArgumentOutOfRangeException ex) { throw new InvalidDataException("POSIX time outside supported range.", ex); }
     }
-    public static byte[] GameIcon(ReadOnlySpan<byte> frame, bool tcp)
+    public static byte[] GameIcon(ReadOnlySpan<byte> frame, bool tcp) => GameIcon(frame, tcp, false);
+    public static byte[] GameIcon(ReadOnlySpan<byte> frame, bool tcp, bool platform)
     {
-        if (!tcp) throw new NotSupportedException("Koi USB icon length bug.");
+        if (!tcp) {
+            if (!platform) throw new NotSupportedException("Koi USB icon length bug.");
+            if (frame.IsEmpty || frame.Length > 131072) throw new InvalidDataException("Invalid icon length.");
+            return frame.ToArray();
+        }
         var body = Line(frame);
         if (body.Length > 262144 || body.Length % 2 != 0) throw new InvalidDataException("Malformed icon size.");
         try { return Convert.FromHexString(TextCore(body)); }

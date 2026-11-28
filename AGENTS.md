@@ -96,3 +96,6 @@ P2：CLI、多语言客户端、可控的增强协议、双通讯同时运行可
 
 ## Typed client / USB endpoint
 Use docs/development/CLIENT.md. Preserve legacy interfaces. Tests must exercise the production USB transaction engine via IUsbEndpointChannel; no physical device in CI. Typed APIs reject known defective response shapes and never claim write acknowledgement.
+
+## 11. Unified firmware candidate
+Keep both upstream snapshots immutable. Candidate lives in firmware/botbase, based on pinned Koi source. PlatformTcp1/PlatformUsb1 are explicit opt-in profiles only. Preserve legacy no-ACK semantics; known candidate USB query errors return an empty frame; malformed USB framing fails closed and requires sysmodule restart. Never claim hardware acceptance from compile or mock results. Freeze is heap-relative. See docs/development/FIRMWARE.md.

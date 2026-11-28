@@ -21,3 +21,5 @@
 - [生成的命令参考](docs/protocol/reference.md)
 
 - [Typed SwitchClient and USB endpoint guide](docs/development/CLIENT.md)
+
+- [统一固件候选版开发指南](docs/development/FIRMWARE.md)

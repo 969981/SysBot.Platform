@@ -38,3 +38,6 @@ PR #1 已合并。TRANSPORT-001/004/005/006/007/008：已实现首版；002/003/
 - USB driver separated behind injectable endpoint; scripted full transaction simulator and integration tests added.
 - Physical device verification, complete error contracts and lifecycle races remain open.
 - Latest commit requires CI acceptance; no automatic merge.
+
+## Phase 3 — Unified firmware candidate
+PR #2 merged at 07b45e05758a41074c0d593b6d6f08b33dc8a59a. FIRMWARE-001–009/011–014 first implementation: candidate snapshot, shared dispatcher entry, TCP/USB modules, portable wire codec, three USB response fixes, bounded framing, explicit extension discovery and portable tests. FIRMWARE-005/010/013 remain partial: common response abstraction and generic errors are not fully migrated, hardware compatibility not verified. FIRMWARE-015 remains open. CI has six jobs; no release or hardware claim.
