@@ -69,11 +69,35 @@ bool process_session_read_checked(void* context,uint64_t address,void* out,size_
 {
     return process_session_current(context) && process_session_read(context,address,out,length);
 }
-bool process_session_write(void* context,uint64_t address,const uint8_t* data,size_t length)
+static uint64_t profile_elapsed(uint64_t start)
 {
-    ProcessSession* s=context;
-    if(!data || !length || length-1>UINT64_MAX-address || !process_session_current(s)) return false;
+    uint64_t elapsed=perf_now()-start;
+#ifdef __SWITCH__
+    return armTicksToNs(elapsed);
+#else
+    return elapsed;
+#endif
+}
+bool process_session_write_profiled(ProcessSession* s,uint64_t address,const uint8_t* data,size_t length,ProcessWriteProfile* p)
+{
+    uint64_t start=p?perf_now():0;
+    bool valid=data && length && length-1<=UINT64_MAX-address && process_session_current(s);
+    if(p){
+        p->guard_checks++;p->guard_ns+=profile_elapsed(start);
+        if(!valid)p->guard_rejected++;
+    }
+    if(!valid)return false;
+    if(p){p->svc_calls++;p->bytes_attempted+=length;start=perf_now();}
     Result rc=debug_handle_write(s->handle,data,address,length);
+    if(p){
+        p->svc_ns+=profile_elapsed(start);
+        if(R_FAILED(rc))p->svc_failed++;
+        else p->bytes_svc_success+=length;
+    }
     if(R_FAILED(rc) && debugResultCodes)printf("svcWriteDebugProcessMemory: %d\n",rc);
     return R_SUCCEEDED(rc);
+}
+bool process_session_write(void* context,uint64_t address,const uint8_t* data,size_t length)
+{
+    return process_session_write_profiled(context,address,data,length,NULL);
 }

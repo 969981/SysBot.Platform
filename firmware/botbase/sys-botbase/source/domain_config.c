@@ -67,6 +67,13 @@ int command_configure(int argc, char** argv)
         if (!strcmp(argv[1], "freezeStats") && !strcmp(argv[2],"1")) {
             freeze_worker_log_stats();
         }
+        if (!strcmp(argv[1], "freezeProfile") &&
+            (!strcmp(argv[2],"0") || !strcmp(argv[2],"1"))) {
+            freeze_worker_profile_configure(!strcmp(argv[2],"1"));
+        }
+        if (!strcmp(argv[1], "freezeProfileStats") && !strcmp(argv[2],"1")) {
+            freeze_worker_profile_log();
+        }
 
         if (!strcmp(argv[1], "controllerType")) {
             detachController();

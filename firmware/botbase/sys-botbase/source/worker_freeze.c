@@ -9,9 +9,52 @@
 static bool freeze_stop(void* context);
 static bool batch_enabled,batch_fault;
 static FreezeWorkerStats stats;
+typedef struct {
+    uint64_t loops,active_loops,grace_loops,no_process,attach_attempts,attach_success,attach_ns,
+        heap_queries,heap_ns,heap_missing,detach_ns,stop_checks,stop_rejected,stop_ns,
+        legacy_cycles,batch_cycles,execute_ns,wait_ns,hold_ns;
+    ProcessWriteProfile write;
+} FreezeProfile;
+static FreezeProfile profile;
+static bool profile_enabled;
+static uint64_t profile_epoch;
+static uint64_t ns_since(uint64_t tick);
+void freeze_worker_profile_configure(bool enable)
+{
+    if(enable){profile=(FreezeProfile){0};profile_epoch++;}
+    profile_enabled=enable;
+}
+void freeze_worker_profile_log(void)
+{
+    /* Versioned local diagnostic only. Caller holds freezeMutex.
+     * One record is coherent; no device identity or memory contents. */
+    printf("FreezeProfileV1 epoch=%" PRIu64 " enabled=%d loops=%" PRIu64 " active_loops=%" PRIu64
+        " grace_loops=%" PRIu64 " no_process=%" PRIu64 " attach_attempts=%" PRIu64
+        " attach_success=%" PRIu64 " attach_ns=%" PRIu64 " heap_queries=%" PRIu64
+        " heap_ns=%" PRIu64 " heap_missing=%" PRIu64 " detach_ns=%" PRIu64
+        " stop_checks=%" PRIu64 " stop_rejected=%" PRIu64 " stop_ns=%" PRIu64
+        " guard_checks=%" PRIu64 " guard_rejected=%" PRIu64 " guard_ns=%" PRIu64
+        " svc_calls=%" PRIu64 " svc_failed=%" PRIu64 " svc_ns=%" PRIu64
+        " bytes_attempted=%" PRIu64 " bytes_svc_success=%" PRIu64
+        " legacy_cycles=%" PRIu64 " batch_cycles=%" PRIu64 " execute_ns=%" PRIu64
+        " wait_ns=%" PRIu64 " hold_ns=%" PRIu64 " active_blocks=%d batch=%d fault=%d\n",
+        profile_epoch,profile_enabled,profile.loops,profile.active_loops,
+        profile.grace_loops,profile.no_process,profile.attach_attempts,profile.attach_success,profile.attach_ns,
+        profile.heap_queries,profile.heap_ns,profile.heap_missing,profile.detach_ns,
+        profile.stop_checks,profile.stop_rejected,profile.stop_ns,
+        profile.write.guard_checks,profile.write.guard_rejected,profile.write.guard_ns,
+        profile.write.svc_calls,profile.write.svc_failed,profile.write.svc_ns,
+        profile.write.bytes_attempted,profile.write.bytes_svc_success,
+        profile.legacy_cycles,profile.batch_cycles,profile.execute_ns,profile.wait_ns,profile.hold_ns,
+        getFreezeCount(false),batch_enabled,batch_fault);
+}
+static bool profile_write(void* context,uint64_t address,const uint8_t* data,size_t length)
+{
+    return process_session_write_profiled(context,address,data,length,&profile.write);
+}
 static uint8_t* batch_scratch;
 static void release_scratch(void){free(batch_scratch);batch_scratch=NULL;}
-void freeze_worker_reset(void){release_scratch();batch_enabled=false;batch_fault=false;stats=(FreezeWorkerStats){0};}
+void freeze_worker_reset(void){release_scratch();batch_enabled=false;batch_fault=false;stats=(FreezeWorkerStats){0};profile=(FreezeProfile){0};profile_enabled=false;profile_epoch=0;}
 void freeze_worker_configure(bool enable){if(!batch_fault){batch_enabled=enable;if(!enable)release_scratch();}}
 void freeze_worker_clear_fault(void){release_scratch();batch_fault=false;batch_enabled=false;}
 bool freeze_worker_can_resume(void){return !batch_fault;}
@@ -31,28 +74,38 @@ static void apply_freeze(uint64_t heap,uint64_t title,ProcessSession* process)
 {
     uint64_t start=armGetSystemTick();
     stats.cycles++;
+    FreezeWriteFn write=profile_enabled?profile_write:process_session_write;
     if(batch_enabled){
         if(!batch_scratch)batch_scratch=malloc(FREEZE_BATCH_CAP);
         if(!batch_scratch){stats.allocation_failures++;batch_enabled=false;freeze_thr_state=Pause;batch_fault=true;}
         else{
-            FreezeBatchResult b=freeze_apply_batches(heap,title,batch_scratch,FREEZE_BATCH_CAP,process_session_write,freeze_stop,process);
+            FreezeBatchResult b=freeze_apply_batches(heap,title,batch_scratch,FREEZE_BATCH_CAP,write,freeze_stop,process);
+            if(profile_enabled)profile.batch_cycles++;
             stats.batch_cycles++;stats.write_calls+=b.groups;stats.attempted_blocks+=b.blocks;
             stats.confirmed_blocks+=b.confirmed;stats.uncertain_blocks+=b.uncertain;
             if(b.uncertain){release_scratch();batch_enabled=false;batch_fault=true;freeze_thr_state=Pause;}
         }
     }else{
-        FreezeCycleResult c=freeze_apply_cycle(heap,title,process_session_write,freeze_stop,process);
+        FreezeCycleResult c=freeze_apply_cycle(heap,title,write,freeze_stop,process);
+        if(profile_enabled)profile.legacy_cycles++;
         stats.write_calls+=c.attempted;stats.attempted_blocks+=c.attempted;
         stats.confirmed_blocks+=c.succeeded;stats.failed_blocks+=c.attempted-c.succeeded;
     }
-    stats.execution_ns+=ns_since(start);
+    uint64_t elapsed=ns_since(start);
+    stats.execution_ns+=elapsed;
+    if(profile_enabled)profile.execute_ns+=elapsed;
 }
 
 static bool freeze_stop(void* context)
 {
     /* RC3 stopped the entire cycle when active PID changed, rather than
      * repeatedly attempting rejected writes. Keep the per-write guard too. */
-    return !process_session_current(context);
+    if(!profile_enabled)return !process_session_current(context);
+    uint64_t start=armGetSystemTick();
+    bool stop=!process_session_current(context);
+    profile.stop_checks++;profile.stop_ns+=ns_since(start);
+    if(stop)profile.stop_rejected++;
+    return stop;
 }
 /* Require a stable observed process after absence/change; never reuse metadata
  * collected before the startup grace interval. */
@@ -66,29 +119,48 @@ void freeze_worker(void* arg)
         uint64_t wait_start=armGetSystemTick();
         mutexLock(&freezeMutex);
         uint64_t hold_start=armGetSystemTick();
-        stats.lock_wait_ns+=armTicksToNs(hold_start-wait_start);
+        uint64_t waited=armTicksToNs(hold_start-wait_start);
+        stats.lock_wait_ns+=waited;
+        if(profile_enabled){profile.loops++;profile.wait_ns+=waited;}
         int active=getFreezeCount(false);
         if(freeze_thr_state==Idle && active>0 && !batch_fault) freeze_thr_state=Active;
         if(freeze_thr_state==Active && active>0) {
+            if(profile_enabled)profile.active_loops++;
             u64 pid=0;
             if(R_FAILED(pmdmntGetApplicationProcessId(&pid))) pid=0;
             u64 title=pid?getTitleId(pid):0;
-            if(!pid || !title) { waiting=true; last_pid=last_title=0; delay=1000000000; }
+            if(!pid || !title) { if(profile_enabled)profile.no_process++; waiting=true; last_pid=last_title=0; delay=1000000000; }
             else if(waiting || pid!=last_pid || title!=last_title) {
+                if(profile_enabled)profile.grace_loops++;
                 waiting=false; last_pid=pid; last_title=title; delay=30000000000ULL;
             } else {
                 ProcessSession process={0};
-                if(process_session_begin_locked(&process)){
+                uint64_t phase=profile_enabled?armGetSystemTick():0;
+                bool opened=process_session_begin_locked(&process);
+                if(profile_enabled){
+                    profile.attach_attempts++;profile.attach_ns+=ns_since(phase);
+                    if(opened)profile.attach_success++;
+                }
+                if(opened){
                     if(process.pid==pid){
+                        phase=profile_enabled?armGetSystemTick():0;
                         u64 heap=getHeapBase(process.handle);
+                        if(profile_enabled){
+                            profile.heap_queries++;profile.heap_ns+=ns_since(phase);
+                            if(!heap)profile.heap_missing++;
+                        }
                         if(heap)apply_freeze(heap,title,&process);
                     }
+                    phase=profile_enabled?armGetSystemTick():0;
                     process_session_end(&process);
+                    if(profile_enabled)profile.detach_ns+=ns_since(phase);
                     delay=freezeRate*1000000ULL;
                 }
             }
         } else if(freeze_thr_state==Idle) { waiting=true; last_pid=last_title=0; }
-        stats.lock_hold_ns+=ns_since(hold_start);
+        uint64_t held=ns_since(hold_start);
+        stats.lock_hold_ns+=held;
+        if(profile_enabled)profile.hold_ns+=held;
         mutexUnlock(&freezeMutex);
         runtime_sleep(delay?delay:1000000);
     }

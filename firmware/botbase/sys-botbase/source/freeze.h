@@ -45,6 +45,8 @@ typedef struct {
 void freeze_worker_reset(void);
 void freeze_worker_configure(bool enable);
 void freeze_worker_log_stats(void);
+void freeze_worker_profile_configure(bool enable);
+void freeze_worker_profile_log(void);
 void freeze_worker_clear_fault(void);
 bool freeze_worker_can_resume(void);
 #endif
