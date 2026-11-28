@@ -50,7 +50,8 @@ bool runtime_freeze_execute_locked(const FreezeRequest* request,FreezeAck* ack){
      * change outside our mutex, so an inconsistent observation quarantines. */
     runtime_freeze_sync_locked();
     if(runtime_freeze.ownership.mode==FO_MODE_QUARANTINE){
-        ack->result=FO_FAULT;ack->evidence=FO_UNKNOWN;
+        if(ack->result!=FO_IDENTITY_MISMATCH)ack->result=FO_FAULT;
+        ack->evidence=FO_UNKNOWN;
     }
     return true;
 }
