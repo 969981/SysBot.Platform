@@ -4,6 +4,8 @@
 #include "freeze_lock_profile.h"
 #include "freeze_pause_policy.h"
 #include "freeze_worker_ownership.h"
+#include "freeze_identity.h"
+#include <string.h>
 #include <stdint.h>
 #include <inttypes.h>
 #include <stdio.h>
@@ -13,6 +15,9 @@ static bool freeze_stop(void* context);
 static bool batch_enabled,batch_fault;
 static FreezePausePolicy pause_policy;
 static FreezeRuntime ownership_runtime;
+static F2Transaction ownership_map;
+static uint64_t verified_generation;
+static bool verify_cycle;
 static u64 ownership_pid,ownership_title;
 static bool ownership_current(void)
 {
@@ -53,9 +58,66 @@ bool freeze_worker_ownership_bind(FreezeNonce boot,uint64_t incarnation,uint64_t
     }
     return true;
 }
+bool freeze_worker_ownership_bind_device(uint64_t pid,uint64_t title,FreezeNonce* boot,uint64_t* incarnation)
+{
+    if(!boot||!incarnation)return false;
+    *boot=(FreezeNonce){0,0};*incarnation=0;
+    if(ownership_runtime.enabled||atomic_load(&runtimeStopping)||!pid||!title||
+       pause_policy.enabled||batch_enabled||batch_fault||getFreezeCount(false)!=0||freeze_thr_state!=Idle)return false;
+    FreezeNonce nonce;uint64_t process;
+    if(!freeze_identity_generate(&nonce,&process)||!freeze_worker_ownership_bind(nonce,process,pid,title))return false;
+    *boot=nonce;*incarnation=process;return true;
+}
+static bool current_heap_size(uint64_t* size)
+{
+    ProcessSession session={0};u64 heap=0;
+    if(!process_session_begin_locked(&session))return false;
+    bool ok=session.pid==ownership_pid&&ownership_current()&&
+        R_SUCCEEDED(svcGetInfo(&heap,InfoType_HeapRegionSize,session.handle,0))&&heap&&process_session_current(&session);
+    process_session_end(&session);
+    if(!ok||!ownership_current())return false;
+    *size=heap;return true;
+}
+static bool bounded_old_table(void)
+{
+    size_t bytes=0;
+    if(!freezes)return false;
+    for(size_t i=0;i<FREEZE_DIC_LENGTH;i++)if(freezes[i].state){
+        FreezeBlock* b=&freezes[i];
+        if(!b->vData||!b->size||b->size>F2_CHUNK||b->size>F2_MAX_BYTES-bytes||b->titleId!=ownership_title)return false;
+        bytes+=(size_t)b->size;
+    }
+    return true;
+}
+bool freeze_worker_v2_readback_verified(void)
+{
+    ownership_sync();
+    return ownership_map.v2_live&&ownership_runtime.ownership.mode==FO_MODE_ACTIVE&&
+        verified_generation!=0&&verified_generation==ownership_runtime.ownership.generation;
+}
+bool freeze_worker_map_v2_dispatch(const uint8_t* p,size_t n,uint8_t* out,size_t cap)
+{
+    F2Request q;
+    if(!ownership_runtime.enabled||atomic_load(&runtimeStopping)||!out||cap!=F2_ACK_SIZE||!f2_parse(p,n,&q))return false;
+    ownership_sync();
+    if(ownership_runtime.ownership.mode==FO_MODE_QUARANTINE)return false;
+    if(!ownership_map.v2_live&&!bounded_old_table()){ownership_fault();return false;}
+    uint64_t heap=0;
+    if(!current_heap_size(&heap)){ownership_fault();return false;}
+    FreezeBlock* previous=freezes;
+    if(!f2_dispatch(&ownership_map,p,n,out,cap,&ownership_runtime.ownership,ownership_title,heap,&freezes,true))return false;
+    if(freezes!=previous){
+        freeze_reindex_live();
+        verified_generation=0;
+        freeze_thr_state=Active;
+    }
+    ownership_sync();
+    return ownership_runtime.ownership.mode!=FO_MODE_QUARANTINE;
+}
 bool freeze_worker_legacy_mutation_begin(void)
 {
     ownership_sync();
+    if(!f2_v1_mutation_allowed(&ownership_map))return false;
     bool ok=fr_legacy_begin(&ownership_runtime);ownership_fence();return ok;
 }
 bool freeze_worker_ownership_execute(const FreezeRequest* q,FreezeAck* ack)
@@ -63,6 +125,8 @@ bool freeze_worker_ownership_execute(const FreezeRequest* q,FreezeAck* ack)
     if(!ownership_runtime.enabled||!q||!ack||atomic_load(&runtimeStopping)||
        (unsigned)q->op>FO_RELEASE||!fo_nonzero(q->boot)||!q->process||
        !fo_nonzero(q->token)||((q->op==FO_OBSERVE)!=(q->generation==0)))return false;
+    if(ownership_map.stage.candidate&&q->op!=FO_OBSERVE)return false;
+    if(ownership_map.v2_live&&q->op==FO_ACQUIRE&&!freeze_worker_v2_readback_verified())return false;
     FreezeMode desired;
     *ack=fr_execute(&ownership_runtime,q,ownership_current(),ownership_observed(),&desired);
     if(desired==FO_MODE_EXTERNAL_PAUSE)freeze_thr_state=Pause;
@@ -158,7 +222,7 @@ static bool profile_write(void* context,uint64_t address,const uint8_t* data,siz
 }
 static uint8_t* batch_scratch;
 static void release_scratch(void){free(batch_scratch);batch_scratch=NULL;}
-void freeze_worker_reset(void){release_scratch();batch_enabled=false;batch_fault=false;pause_policy=(FreezePausePolicy){0};ownership_runtime=(FreezeRuntime){0};ownership_pid=ownership_title=0;pause_pid=pause_title=0;pause_identity_rejected=false;stats=(FreezeWorkerStats){0};profile=(FreezeProfile){0};profile_enabled=false;profile_epoch=0;dispatch_profile=(FreezeLockProfile){0};atomic_store(&dispatch_token,0);}
+void freeze_worker_reset(void){release_scratch();batch_enabled=false;batch_fault=false;pause_policy=(FreezePausePolicy){0};f2_transaction_dispose(&ownership_map);ownership_runtime=(FreezeRuntime){0};verified_generation=0;verify_cycle=false;ownership_pid=ownership_title=0;pause_pid=pause_title=0;pause_identity_rejected=false;stats=(FreezeWorkerStats){0};profile=(FreezeProfile){0};profile_enabled=false;profile_epoch=0;dispatch_profile=(FreezeLockProfile){0};atomic_store(&dispatch_token,0);}
 void freeze_worker_configure(bool enable){if(!ownership_runtime.enabled&&!batch_fault){batch_enabled=enable;if(!enable)release_scratch();}}
 void freeze_worker_clear_fault(void){release_scratch();batch_fault=false;batch_enabled=false;}
 bool freeze_worker_can_resume(void){return !batch_fault;}
@@ -233,12 +297,34 @@ static bool owned_runtime_write(void* context,uint64_t address,const uint8_t* da
 {
     if(!ownership_current()||fr_fenced(&ownership_runtime)){ownership_fault();return false;}
     bool ok=process_session_write_profiled(context,address,data,length,profile_enabled?&profile.write:NULL);
+    if(ok&&ownership_map.v2_live&&verify_cycle){
+        uint8_t actual[F2_CHUNK];
+        ok=length<=sizeof(actual)&&ownership_current()&&process_session_read_checked(context,address,actual,length)&&
+            ownership_current()&&process_session_current(context)&&!memcmp(actual,data,length);
+    }
     if(!ok)ownership_fault();
     return ok;
+}
+static bool native_preflight(uint64_t heap,uint64_t title,ProcessSession* process)
+{
+    u64 size=0;
+    if(!heap||title!=ownership_title||!ownership_current()||!process_session_current(process)||
+       R_FAILED(svcGetInfo(&size,InfoType_HeapRegionSize,process->handle,0))||!size)return false;
+    size_t count=0,bytes=0;
+    for(size_t i=0;i<FREEZE_DIC_LENGTH;i++)if(freezes[i].state){
+        const FreezeBlock* b=&freezes[i];
+        if(!b->vData||b->titleId!=title||!b->size||b->size>F2_CHUNK||
+           b->size>F2_MAX_BYTES-bytes||b->address>=size||b->size>size-b->address||
+           b->address>UINT64_MAX-heap||b->size-1>UINT64_MAX-(heap+b->address))return false;
+        count++;bytes+=(size_t)b->size;
+    }
+    return count>0&&count==(size_t)getFreezeCount(false)&&ownership_current()&&process_session_current(process);
 }
 static void apply_freeze(uint64_t heap,uint64_t title,ProcessSession* process)
 {
     uint64_t start=armGetSystemTick();
+    if(ownership_map.v2_live&&!native_preflight(heap,title,process)){ownership_fault();return;}
+    verify_cycle=ownership_map.v2_live&&verified_generation!=ownership_runtime.ownership.generation;
     stats.cycles++;
     FreezeWriteFn write=ownership_runtime.enabled?owned_runtime_write:profile_enabled?profile_write:process_session_write;
     if(batch_enabled){
@@ -256,6 +342,12 @@ static void apply_freeze(uint64_t heap,uint64_t title,ProcessSession* process)
         if(profile_enabled)profile.legacy_cycles++;
         stats.write_calls+=c.attempted;stats.attempted_blocks+=c.attempted;
         stats.confirmed_blocks+=c.succeeded;stats.failed_blocks+=c.attempted-c.succeeded;
+        if(ownership_map.v2_live){
+            if(c.succeeded!=(size_t)getFreezeCount(false)||!ownership_current()||!process_session_current(process))
+                ownership_fault();
+            else if(verify_cycle&&!fr_fenced(&ownership_runtime))
+                verified_generation=ownership_runtime.ownership.generation;
+        }
     }
     uint64_t elapsed=ns_since(start);
     stats.execution_ns+=elapsed;

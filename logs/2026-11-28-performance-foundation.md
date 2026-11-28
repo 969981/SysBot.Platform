@@ -191,3 +191,6 @@ Following fdbb086 portable import, connected internal owner/generation state to 
 
 ## FreezeMap V2 portable and device entropy baseline
 22a5cf3 all 13 CI passed, ownership 6 mock worker iterations/4 writes/2 handle pairs/9 no-ACK plus sticky 9/5/3/24. Imported pinned 47b9aad transaction core, dispatch, table, CSRNG identity and tests. Shared table layout, new reindex hook preserves current count/slot cache after future swap. No live registration, no hardware. Pending CI.
+
+## Native FreezeMap V2 Worker binding candidate
+b83e28c portable import followed by internal device CSRNG bind, transaction dispatch, O(1) count reindex, map staging/V2 Legacy fence, attached heap preflight, per-generation first-cycle full readback and verified acquire guard. Full 336KiB 84-chunk host worker mock test for commit receipt/lost ACK/no replay, exact outside bytes, readback mismatch isolation, owner release and entropy failure. Legacy/default paths unchanged, no live SBP2 registration or SDK codec migration; CI pending, hardware false.

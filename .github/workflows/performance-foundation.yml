@@ -50,7 +50,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           s=firmware/botbase/sys-botbase/source
-          cc -O2 -std=c11 -Wall -Wextra -Werror -I firmware/botbase/tests/native_access_mock -I "$s" firmware/botbase/tests/freeze_worker_pause_integration_tests.c "$s/worker_freeze.c" "$s/domain_freeze.c" "$s/process_session.c" "$s/freeze.c" "$s/response.c" "$s/performance_metrics.c" -o /tmp/freeze-worker-pause-tests
+          cc -O2 -std=c11 -Wall -Wextra -Werror -I firmware/botbase/tests/native_access_mock -I "$s" firmware/botbase/tests/freeze_worker_pause_integration_tests.c "$s/worker_freeze.c" "$s/domain_freeze.c" "$s/process_session.c" "$s/freeze.c" "$s/response.c" "$s/performance_metrics.c" "$s/freeze_map_v2.c" "$s/freeze_map_v2_dispatch.c" -o /tmp/freeze-worker-pause-tests
           /tmp/freeze-worker-pause-tests > artifacts/performance/freeze-worker-pause.json
           cat artifacts/performance/freeze-worker-pause.json
       - name: Freeze lock classification and counters

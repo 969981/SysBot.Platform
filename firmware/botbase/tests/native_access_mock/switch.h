@@ -17,6 +17,8 @@ Result ldrDmntGetProcessModuleInfo(u64,LoaderModuleInfo*,size_t,s32*);
 Result svcReadDebugProcessMemory(void*,Handle,u64,u64);
 Result svcWriteDebugProcessMemory(Handle,const void*,u64,u64);
 Result svcCloseHandle(Handle);
+#define InfoType_HeapRegionSize 5u
+Result svcGetInfo(u64*,u32,Handle,u64);
 uint64_t armGetSystemTick(void);
 uint64_t armTicksToNs(uint64_t);
 void mutexLock(Mutex*);
