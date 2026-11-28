@@ -24,6 +24,7 @@ jobs:
       - run: dotnet build benchmarks/SysBot.Benchmarks/SysBot.Benchmarks.csproj -c Release
       - run: dotnet run --project src/SysBot.Cli -c Release -- benchmark --iterations 100 --output artifacts/performance
       - run: python scripts/test_benchmark_report.py artifacts/performance
+      - run: python scripts/test_compare_device_benchmarks.py
       - run: python scripts/test_device_benchmark.py dotnet run --project src/SysBot.Cli -c Release --no-build --
       - name: C simulator binary CLI smoke
         if: runner.os == 'Linux'

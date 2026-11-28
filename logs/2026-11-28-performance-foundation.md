@@ -43,3 +43,5 @@ fcbc87c passed 20/20 CI. Added AArch64 NEON encoder, .NET runtime span decoder, 
 
 ## V2.6 Phase 6B
 fca2ddf passed 20/20 CI. PR performance artifacts Windows 15250550744, Linux 15249809526: 2 MiB HEX 5.63x / 3.77x mean speedup, 5 samples only; Windows 8B outlier excluded from interpretation. Raised offline sampling to 100, warmup to 20. Added runtime logical memory high-water counters, native synthetic WriteBatch and PointerPrefixReuse A/B, three logical clients via pthread scheduler (10000 requests each in CI), manual soak workflow. No physical Switch operations or full heap measurements. New CI required.
+
+Phase 6B follow-up: seven-profile aggregation now validates comparison metadata and source-kind declaration; seven synthetic schema fixtures exercise completeness and mismatches without claiming measurements.

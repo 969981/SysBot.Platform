@@ -8,6 +8,7 @@ root = pathlib.Path(sys.argv[1])
 report = json.loads((root / "benchmark.json").read_text(encoding="utf-8"))
 assert report["schema"] == 1 and report["environment"] == "offline_simulation"
 assert report["hardware_verified"] is False and report["read_only"] is True
+assert report["warmup_iterations"] == 20
 rows = report["results"]
 expected = {(scenario, size) for scenario in ("tcp_hex_scalar_reference", "tcp_hex_codec", "tcp_hex_into", "usb_frame_codec", "tcp_sdk_read", "sbp2_tcp_sdk_read", "sbp2_usb_sdk_read") for size in (8, 32, 1024, 4096, 65536, 1048576, 2097152)}
 expected |= {("tcp_sdk_multi", 64), ("tcp_sdk_pointer_read", 32)}
