@@ -7,6 +7,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include "runtime.h"
+#include "transport.h"
 #include "util.h"
 #include "request_scheduler.h"
 #include "freeze2_profile.h"
