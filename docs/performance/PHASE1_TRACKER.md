@@ -18,3 +18,6 @@
 | PLAT-020 | read-only test requirements documented; real device runner and execution pending |
 
 No firmware changes, protocol changes, new writes or SDK API changes in this increment. Next: CI acceptance, instrument runtime by phase, then complete device test runner and establish measurements before tuning.
+
+## Phase 1B metrics increment
+Phase 1A 8549511 accepted in push and PR (9/9 each). PLAT-003/004: initial stage counters and opt-in facade metrics implemented, pending CI and hardware overhead measurement. Fine-grained SDK queue/network timing, buffer counters and real-device benchmark remain pending. See METRICS.md.

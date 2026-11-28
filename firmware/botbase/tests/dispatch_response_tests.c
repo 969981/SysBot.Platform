@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "dispatcher.h"
 #include "response.h"
+#include "performance_metrics.h"
 #include "wire.h"
 #include <assert.h>
 #include <stdio.h>
@@ -88,6 +89,12 @@ int main(void)
     response_bind((ResponseSink){true,capture,NULL}); output_size=0; writes=0;
     response_begin(); response_bool(true);
     assert(writes==1 && output_size==1 && output[0]==1 && response_unbind());
-    puts("55 registry entries and isolated TCP/USB response sinks passed");
+    char metrics[243];
+    perf_record(PERF_READ,perf_now(),true);
+    assert(!perf_format(metrics,242));
+    assert(perf_format(metrics,sizeof(metrics)));
+    assert(strlen(metrics)==242 && !strncmp(metrics,"M1",2));
+    assert(!strncmp(metrics+2+3*32,"0000000000000001",16));
+    puts("56 registry entries, metrics and isolated TCP/USB response sinks passed");
     return 0;
 }

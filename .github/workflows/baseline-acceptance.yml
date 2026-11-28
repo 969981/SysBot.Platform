@@ -83,7 +83,7 @@ jobs:
         run: |
           cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/wire_tests.c firmware/botbase/sys-botbase/source/wire.c firmware/botbase/sys-botbase/source/args.c -o /tmp/botbase-wire-tests
           /tmp/botbase-wire-tests
-          cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/dispatch_response_tests.c firmware/botbase/sys-botbase/source/dispatcher.c firmware/botbase/sys-botbase/source/response.c firmware/botbase/sys-botbase/source/wire.c -o /tmp/botbase-dispatch-tests
+          cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/dispatch_response_tests.c firmware/botbase/sys-botbase/source/dispatcher.c firmware/botbase/sys-botbase/source/response.c firmware/botbase/sys-botbase/source/performance_metrics.c firmware/botbase/sys-botbase/source/wire.c -o /tmp/botbase-dispatch-tests
           /tmp/botbase-dispatch-tests
       - name: Build platform firmware
         run: |

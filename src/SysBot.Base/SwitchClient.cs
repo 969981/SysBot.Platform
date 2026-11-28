@@ -25,6 +25,7 @@ public sealed class SwitchClient : IDisposable
         Freeze = new(this); Screen = new(this); Configuration = new(this); Clock = new(this);
     }
     public BotbaseCapabilities Capabilities => transport.Capabilities;
+    public PerformanceMetrics Performance { get; } = new();
     public bool Connected => !disposed && transport.Connected;
     public MemoryApi Memory { get; }
     public PointerApi Pointer { get; }
@@ -50,18 +51,18 @@ public sealed class SwitchClient : IDisposable
     {
         Check();
         if (!allowMutation) throw new InvalidOperationException("This client is read-only.");
-        return transport.SendAsync(bytes, true, token);
+        return Performance.Enabled ? Performance.ObserveSendAsync(() => transport.SendAsync(bytes, true, token)) : transport.SendAsync(bytes, true, token);
     }
     private Task<byte[]> Query(byte[] bytes, CancellationToken token, bool mutation = false)
     {
         Check();
         if (mutation && !allowMutation) throw new InvalidOperationException("This client is read-only.");
-        return transport.QueryAsync(bytes, mutation && allowMutation, token);
+        return Performance.Enabled ? Performance.ObserveAsync(() => transport.QueryAsync(bytes, mutation && allowMutation, token)) : transport.QueryAsync(bytes, mutation && allowMutation, token);
     }
     private Task<byte[]> Read(byte[] bytes, int count, CancellationToken token)
     {
         Check();
-        return transport.QueryBytesAsync(bytes, count, token);
+        return Performance.Enabled ? Performance.ObserveAsync(() => transport.QueryBytesAsync(bytes, count, token)) : transport.QueryBytesAsync(bytes, count, token);
     }
     private static void ValidateWrite(SwitchOffsetType type, ulong address, int length)
     {
@@ -129,6 +130,15 @@ public sealed class SwitchClient : IDisposable
     public sealed class DeviceApi(SwitchClient c)
     {
         private byte[] Extension(string command) => System.Text.Encoding.ASCII.GetBytes(command + (c.Tcp ? "\r\n" : ""));
+        public async Task<FirmwarePerformanceSnapshot> GetPerformanceMetricsAsync(CancellationToken token = default)
+        {
+            if (!c.Capabilities.IsPlatform) throw new NotSupportedException("Platform firmware required.");
+            string caps = await GetCapabilitiesAsync(token).ConfigureAwait(false);
+            if (!caps.Split(';').Contains("metrics=1", StringComparer.Ordinal))
+                throw new NotSupportedException("Firmware metrics not advertised.");
+            var frame = await c.Query(Extension("getPerformanceMetrics"), token).ConfigureAwait(false);
+            return FirmwarePerformanceSnapshot.Parse(BotbaseResponse.Text(frame, c.Tcp, 242));
+        }
         public async Task<string> GetProtocolVersionAsync(CancellationToken token = default)
             => BotbaseResponse.Text(await c.Query(Extension("getProtocolVersion"), token).ConfigureAwait(false), c.Tcp, 16);
         public async Task<string> GetCapabilitiesAsync(CancellationToken token = default)

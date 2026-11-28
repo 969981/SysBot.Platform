@@ -1,3 +1,4 @@
+#include "performance_metrics.h"
 #include "response.h"
 #include <inttypes.h>
 #include <stdio.h>
@@ -12,7 +13,10 @@ void response_begin(void) { emitted = false; }
 bool response_emitted(void) { return emitted; }
 static void write_part(const void* data, size_t size)
 {
-    if (!failed && (!sink.write || !sink.write(sink.context, data, size))) failed = true;
+    if (failed) return;
+    uint64_t start = perf_now();
+    if (!sink.write || !sink.write(sink.context, data, size)) failed = true;
+    perf_record(PERF_SINK, start, failed);
 }
 static bool start(void)
 {
@@ -50,10 +54,12 @@ void response_bytes(const void* data, size_t size, bool lower_hex)
     char chunk[512];
     for (size_t pos = 0; pos < size && !failed;) {
         size_t n = size - pos > sizeof(chunk)/2 ? sizeof(chunk)/2 : size-pos;
+        uint64_t start = perf_now();
         for (size_t i = 0; i < n; ++i) {
             chunk[2*i] = alphabet[bytes[pos+i] >> 4];
             chunk[2*i+1] = alphabet[bytes[pos+i] & 15];
         }
+        perf_record(PERF_ENCODE, start, false);
         write_part(chunk, n*2); pos += n;
     }
     write_part("\n", 1);

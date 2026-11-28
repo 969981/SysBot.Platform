@@ -4,3 +4,6 @@ Added offline CLI benchmarks, deterministic TCP SDK loopback, BDN codec benchmar
 
 ## CI correction
 Initial Linux PR benchmark executed all 17 cases but report verification failed because SnakeCaseLower serialized MiBPerSecond as mi_b_per_second. Explicit JSON name preserves the schema. Push Linux benchmark also hit a disposed SafeWaitHandle; remove APM wait handle ownership from TCP connection lifecycle, keep existing deadlines and fail-closed framing. Add repeated loopback connection regression. Stack traces now retained for benchmark failures. Fresh CI required; no hardware data.
+
+## Phase 1B
+8549511 passed push and PR 9/9 each. Added firmware stage metrics, capability-gated query, opt-in SDK facade metrics, tests and protocol registry validation. No hardware data or performance claim. New CI required.

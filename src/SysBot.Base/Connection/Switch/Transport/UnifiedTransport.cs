@@ -36,7 +36,7 @@ public sealed class BotbaseCapabilities
     public bool IsPlatform => Profile is BotbaseProfile.PlatformTcp1 or BotbaseProfile.PlatformUsb1;
     public CommandAvailability GetAvailability(string command)
     {
-        if (command is "getCapabilities" or "getProtocolVersion")
+        if (command is "getCapabilities" or "getProtocolVersion" or "getPerformanceMetrics")
             return IsPlatform ? CommandAvailability.StaticCandidate : CommandAvailability.Unsupported;
         if (!NativeCommands.Contains(command) || (Profile == BotbaseProfile.OriginalTcp25 && TimeCommands.Contains(command)))
             return CommandAvailability.Unsupported;
@@ -44,7 +44,7 @@ public sealed class BotbaseCapabilities
             return CommandAvailability.KnownDefect;
         return CommandAvailability.StaticCandidate;
     }
-    public bool IsReadOnly(string command) => ReadCommands.Contains(command) || (IsPlatform && command is "getCapabilities" or "getProtocolVersion");
+    public bool IsReadOnly(string command) => ReadCommands.Contains(command) || (IsPlatform && command is "getCapabilities" or "getProtocolVersion" or "getPerformanceMetrics");
     public bool ExpectsReply(string command) => IsReadOnly(command) || TimeCommands.Contains(command);
 }
 

@@ -1,3 +1,4 @@
+#include "performance_metrics.h"
 #include <switch.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -24,7 +25,7 @@ void reverseArray(u8* arr, int start, int end)
     }
 }
 
-u64 followMainPointer(s64* jumps, size_t count)
+static u64 followMainPointerCore(s64* jumps, size_t count)
 {
     if (!jumps || !count || count > 64) return 0;
     MetaData meta = getMetaData();
@@ -44,4 +45,12 @@ u64 followMainPointer(s64* jumps, size_t count)
     }
     detach();
     return offset;
+}
+
+u64 followMainPointer(s64* jumps, size_t count)
+{
+    uint64_t start=perf_now();
+    u64 result=followMainPointerCore(jumps,count);
+    perf_record(PERF_POINTER,start,result==0);
+    return result;
 }

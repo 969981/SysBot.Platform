@@ -1,3 +1,4 @@
+#include "performance_metrics.h"
 #include <switch.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -88,7 +89,9 @@ void peekMulti(u64* offset, u64* size, u64 count)
 
 Result readMem(u8* out, u64 offset, u64 size)
 {
+    uint64_t start = perf_now();
     Result rc = svcReadDebugProcessMemory(out, debughandle, offset, size);
+    perf_record(PERF_READ, start, R_FAILED(rc));
     if (R_FAILED(rc) && debugResultCodes)
         printf("svcReadDebugProcessMemory: %d\n", rc);
     return rc;

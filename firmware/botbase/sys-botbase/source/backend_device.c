@@ -1,3 +1,4 @@
+#include "performance_metrics.h"
 #include <switch.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -12,7 +13,7 @@
 
 
 Handle debughandle = 0;
-bool attach(void)
+static bool attachCore(void)
 {
     detach();
     u64 pid = 0;
@@ -23,11 +24,21 @@ bool attach(void)
     return debughandle != 0;
 }
 
+bool attach(void)
+{
+    uint64_t start=perf_now();
+    bool ok=attachCore();
+    perf_record(PERF_ATTACH,start,!ok);
+    return ok;
+}
+
 void detach(void)
 {
+    uint64_t start=perf_now();
     Handle old = debughandle;
     debughandle = 0;
     if (old) svcCloseHandle(old);
+    perf_record(PERF_DETACH,start,false);
 }
 
 u64 getMainNsoBase(u64 pid) {
