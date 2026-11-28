@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 
 ROOT=Path(__file__).resolve().parents[1]
 SHA="a"*40
@@ -16,6 +17,11 @@ def write_json(p,value):
 def sums(p):
     (p/"SHA256SUMS").write_text("".join(hashlib.sha256(x.read_bytes()).hexdigest()+"  "+x.name+"\n" for x in sorted(p.iterdir()) if x.name!="SHA256SUMS"))
 class ReleaseGateTests(unittest.TestCase):
+    def test_project_versions(self):
+        for key, project in [("sdk", "SysBot.Base"), ("cli", "SysBot.Cli")]:
+            tree=ET.parse(ROOT/"src"/project/(project+".csproj"))
+            self.assertEqual(tree.findtext(".//Version"), VERSIONS[key])
+            self.assertEqual(tree.findtext(".//AssemblyVersion"), "1.0.0.0")
     def test_run_identity(self):
         base={"head_sha":SHA,"head_branch":"main","event":"push","status":"completed","conclusion":"success","path":".github/workflows/baseline-acceptance.yml"}
         with tempfile.TemporaryDirectory() as d:
@@ -40,7 +46,10 @@ class ReleaseGateTests(unittest.TestCase):
                     for mode in (["wifi"] if kind=="legacy-tcp" else ["wifi","usb"]):
                         name=mode+"-install.zip";(p/name).write_bytes(b"fixture")
                         items.append({"mode":mode,"file":name,"sha256":hashlib.sha256(b"fixture").hexdigest()})
-                    write_json(p/"manifest.json",{"commit":SHA,"target":kind,"hardware_verified":False,"installations":items})
+                    manifest={"commit":SHA,"target":kind,"hardware_verified":False,"installations":items}
+                    if kind=="platform":
+                        manifest.update(firmware_version=VERSIONS["firmware"],protocol_version=VERSIONS["protocol"],channel=VERSIONS["channel"])
+                    write_json(p/"manifest.json",manifest)
                     for name in ["LICENSE","INSTALL.txt",kind+"-source.zip",kind+"-debug.zip"]:
                         (p/name).write_bytes(b"fixture")
                 sums(p)
@@ -49,6 +58,12 @@ class ReleaseGateTests(unittest.TestCase):
             self.assertEqual(len(list((root/"valid").glob("*.nupkg"))),2)
             self.assertTrue((root/"valid"/"compatibility.json").is_file())
             p=incoming/("firmware-platform-"+SHA)
+            manifest=json.loads((p/"manifest.json").read_text())
+            write_json(p/"manifest.json",{**manifest,"firmware_version":"0.0.0-preview.1"})
+            sums(p)
+            self.assertNotEqual(run("stage_release.py",incoming,root/"wrong-version",SHA).returncode,0)
+            write_json(p/"manifest.json",manifest)
+            sums(p)
             (p/"wifi-install.zip").write_bytes(b"tampered")
             self.assertNotEqual(run("stage_release.py",incoming,root/"bad",SHA).returncode,0)
             p.rename(incoming/"wrong-artifact")

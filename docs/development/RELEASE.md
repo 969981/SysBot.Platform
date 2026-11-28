@@ -4,13 +4,13 @@
 PR #4 commit 196e8c47a88a9f2099a9cda8de83d68cbbfb947b 的 Push 46102020970、PR 46102024943 均 6/6 成功，合并 main b2840da7111eded2013f15fc28be834ae3d99b0f。新工作分支 feat/sdk-release-cli。固件上游、SDK 命名空间、现有接口均不改动。
 
 ## 独立版本
-versions.json 分别记录 SDK、CLI、候选固件（初始均 0.1.0-preview.1）及协议版本 1。原版固件 getVersion 2.5 保持原义，不是发布包版本。预览版本仅为构建版本，硬件未认证。SDK package ID SysBot.Platform.Sdk 保持程序集 SysBot.Base；CLI package ID SysBot.Platform.Cli，.NET tool 命令 sysbot。两者目标 net10.0。暂不发布到 NuGet.org；包名可用性及 SDK 逐文件授权仍需正式发布前核查。
+versions.json 分别记录 SDK、CLI、候选固件（V2.5 均为 2.5.0-preview.1）及协议版本 1。原版及自研固件 getVersion 2.5 保持原义，不是发布包版本。SDK/CLI 项目 Version 与 versions.json 对齐；CLR AssemblyVersion 保持 1.0.0.0，以维持既有程序集身份，FileVersion 为 2.5.0.0。候选固件 manifest 记录 firmware_version，发布门禁验证一致性。预览版本仅为构建版本，硬件未认证。SDK package ID SysBot.Platform.Sdk 保持程序集 SysBot.Base；CLI package ID SysBot.Platform.Cli，.NET tool 命令 sysbot。两者目标 net10.0。暂不发布到 NuGet.org；包名可用性及 SDK 逐文件授权仍需正式发布前核查。
 
 ## 安装和诊断
 下载通过七项 CI 的 sdk-cli-<sha> Artifact，解压到本地目录，核对 SHA256SUMS：
 ```powershell
-dotnet add package SysBot.Platform.Sdk --version 0.1.0-preview.1 --source C:\Packages\SysBot
-dotnet tool install SysBot.Platform.Cli --tool-path .\tools --version 0.1.0-preview.1 --add-source C:\Packages\SysBot
+dotnet add package SysBot.Platform.Sdk --version 2.5.0-preview.1 --source C:\Packages\SysBot
+dotnet tool install SysBot.Platform.Cli --tool-path .\tools --version 2.5.0-preview.1 --add-source C:\Packages\SysBot
 .\tools\sysbot profiles
 .\tools\sysbot diagnose --profile PlatformTcp1 --ip 192.168.1.100 --port 6000 --timeout 5 --json
 .\tools\sysbot diagnose --profile PlatformUsb1 --usb-address 1 --json
