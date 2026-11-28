@@ -13,42 +13,93 @@ public static class UsbFrameCodec
     public const int MaxResponseBytes = 16 * 1024 * 1024;
     public static byte[] RequestHeader(int payloadLength)
     {
+        var header = new byte[4];
+        WriteRequestHeader(header, payloadLength);
+        return header;
+    }
+
+    internal static void WriteRequestHeader(Span<byte> header, int payloadLength)
+    {
         if (payloadLength <= 0 || payloadLength >= TransportBounds.MaxCommandBytes)
             throw new ArgumentOutOfRangeException(nameof(payloadLength));
-        var result = new byte[4];
-        BinaryPrimitives.WriteInt32LittleEndian(result, checked(payloadLength + 2));
-        return result;
+        BinaryPrimitives.WriteInt32LittleEndian(header, checked(payloadLength + 2));
     }
+
     // Reader receives buffer, offset, count, remaining timeout in milliseconds.
     public static byte[] ReadFrame(Func<byte[], int, int, int, int> read, int timeoutMs = 5000,
         int maxBytes = MaxResponseBytes, CancellationToken token = default)
+        => ReadFrame(read, new byte[4], timeoutMs, maxBytes, token);
+
+    internal static byte[] ReadFrame(Func<byte[], int, int, int, int> read, byte[] header,
+        int timeoutMs = 5000, int maxBytes = MaxResponseBytes, CancellationToken token = default)
+    {
+        long started = Start(read, timeoutMs, maxBytes);
+        int size = ReadSize(read, header, started, timeoutMs, maxBytes, token);
+        byte[] result = new byte[size];
+        Exact(read, result, size, started, timeoutMs, token);
+        return result;
+    }
+
+    // Default raw reads stage into a rented buffer, publishing only on success.
+    // The explicit direct mode permits a partially modified destination on error.
+    internal static int ReadInto(Func<byte[], int, int, int, int> read, byte[] header,
+        byte[] destination, bool direct, int timeoutMs = 5000, CancellationToken token = default)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        long started = Start(read, timeoutMs, MaxResponseBytes);
+        int size = ReadSize(read, header, started, timeoutMs, Math.Min(destination.Length, MaxResponseBytes), token);
+        if (size > destination.Length) throw new InvalidDataException("USB response exceeds destination.");
+        if (direct || size == 0)
+        {
+            Exact(read, destination, size, started, timeoutMs, token);
+            return size;
+        }
+        byte[] temporary = ArrayPool<byte>.Shared.Rent(size);
+        try
+        {
+            Exact(read, temporary, size, started, timeoutMs, token);
+            temporary.AsSpan(0, size).CopyTo(destination);
+            return size;
+        }
+        finally { ArrayPool<byte>.Shared.Return(temporary, clearArray: true); }
+    }
+
+    private static long Start(Func<byte[], int, int, int, int> read, int timeoutMs, int maxBytes)
     {
         ArgumentNullException.ThrowIfNull(read);
         if (timeoutMs <= 0 || maxBytes < 0 || maxBytes > MaxResponseBytes)
             throw new ArgumentOutOfRangeException();
-        var timer = Stopwatch.StartNew();
-        void Exact(byte[] target)
-        {
-            int offset = 0;
-            while (offset < target.Length)
-            {
-                token.ThrowIfCancellationRequested();
-                int remaining = timeoutMs - (int)Math.Min(timer.ElapsedMilliseconds, int.MaxValue);
-                if (remaining <= 0) throw new TimeoutException("USB frame deadline exceeded.");
-                int n = read(target, offset, target.Length - offset, remaining);
-                if (n <= 0 || n > target.Length - offset) throw new IOException("Invalid USB transfer progress.");
-                offset += n;
-            }
-            token.ThrowIfCancellationRequested();
-            if (timer.ElapsedMilliseconds >= timeoutMs) throw new TimeoutException("USB frame deadline exceeded.");
-        }
-        byte[] header = new byte[4];
-        Exact(header);
+        return Stopwatch.GetTimestamp();
+    }
+
+    private static int ReadSize(Func<byte[], int, int, int, int> read, byte[] header, long started,
+        int timeoutMs, int maxBytes, CancellationToken token)
+    {
+        Exact(read, header, 4, started, timeoutMs, token);
         int size = BinaryPrimitives.ReadInt32LittleEndian(header);
         if (size < 0 || size > maxBytes) throw new InvalidDataException("USB response length outside permitted range.");
-        byte[] result = new byte[size];
-        Exact(result);
-        return result;
+        return size;
+    }
+
+    private static readonly double TimestampMilliseconds = 1000d / Stopwatch.Frequency;
+    private static double ElapsedMilliseconds(long started) => (Stopwatch.GetTimestamp() - started) * TimestampMilliseconds;
+
+    private static void Exact(Func<byte[], int, int, int, int> read, byte[] target, int length, long started,
+        int timeoutMs, CancellationToken token)
+    {
+        int offset = 0;
+        while (offset < length)
+        {
+            token.ThrowIfCancellationRequested();
+            int remaining = timeoutMs - (int)Math.Min(ElapsedMilliseconds(started), int.MaxValue);
+            if (remaining <= 0) throw new TimeoutException("USB frame deadline exceeded.");
+            int n = read(target, offset, length - offset, remaining);
+            if (n <= 0 || n > length - offset) throw new IOException("Invalid USB transfer progress.");
+            offset += n;
+        }
+        token.ThrowIfCancellationRequested();
+        if (ElapsedMilliseconds(started) >= timeoutMs)
+            throw new TimeoutException("USB frame deadline exceeded.");
     }
     public static byte[] RequireLength(byte[] data, int length)
     {
