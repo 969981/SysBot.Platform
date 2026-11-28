@@ -27,71 +27,31 @@ u64 buttonClickSleepTime = 50;
 u64 keyPressSleepTime = 25;
 u64 pollRate = 17; // polling is linked to screen refresh rate (system UI) or game framerate. Most cases this is 1/60 or 1/30
 u32 fingerDiameter = 50;
-HiddbgHdlsSessionId sessionId = { 0 };
-bool initflag = 0;
-u8* workmem = NULL;
-size_t workmem_size = 0x1000;
-
-void initController()
+static HidNativeLease legacy_lease;
+static Mutex legacy_hid_mutex; /* zero-init libnx mutex; guards lifecycle and pad state */
+static bool initController(void)
 {
-    if (bControllerIsInitialised) return;
-    //taken from switchexamples github
-    Result rc = hiddbgInitialize();
-
-    //old
-    //if (R_FAILED(rc) && debugResultCodes)
-    //printf("hiddbgInitialize: %d\n", rc);
-
-    //new
-    if (R_FAILED(rc) && debugResultCodes) {
-        printf("hiddbgInitialize(): 0x%x\n", rc);
-    }
-    else {
-        workmem = hid_native_alloc(workmem_size);
-        if (workmem) initflag = 1;
-        else printf("workmem alloc failed\n");
-    }
-
-    // Set the controller type to Pro-Controller, and set the npadInterfaceType.
-    controllerDevice = hid_native_device(controllerInitializedType,true);
-
-    // Setup example controller state.
-    controllerState.battery_level = 4; // Set battery charge to full.
-    controllerState.analog_stick_l.x = 0x0;
-    controllerState.analog_stick_l.y = -0x0;
-    controllerState.analog_stick_r.x = 0x0;
-    controllerState.analog_stick_r.y = -0x0;
-
-    rc = hiddbgAttachHdlsWorkBuffer(&sessionId, workmem, workmem_size);
-    if (R_FAILED(rc) && debugResultCodes)
-        printf("hiddbgAttachHdlsWorkBuffer: %d\n", rc);
-    rc = hiddbgAttachHdlsVirtualDevice(&controllerHandle, &controllerDevice);
-    if (R_FAILED(rc) && debugResultCodes)
-        printf("hiddbgAttachHdlsVirtualDevice: %d\n", rc);
-    //init a dummy keyboard state for assignment between keypresses
-    dummyKeyboardState.keys[3] = 0x800000000000000UL; // Hackfix found by Red: an unused key press (KBD_MEDIA_CALC) is required to allow sequential same-key presses. bitfield[3]
-    bControllerIsInitialised = true;
+    if(bControllerIsInitialised)return true;
+    if(!hid_native_open(&legacy_lease,controllerInitializedType,true,0x1000))return false;
+    controllerDevice=hid_native_device(controllerInitializedType,true);
+    controllerHandle=legacy_lease.handle;
+    controllerState.battery_level=4;
+    controllerState.analog_stick_l.x=controllerState.analog_stick_l.y=0;
+    controllerState.analog_stick_r.x=controllerState.analog_stick_r.y=0;
+    dummyKeyboardState.keys[3]=0x800000000000000UL;
+    bControllerIsInitialised=true;
+    return true;
 }
-
 void detachController()
 {
-    initController();
-
-    Result rc = hiddbgDetachHdlsVirtualDevice(controllerHandle);
-    if (R_FAILED(rc) && debugResultCodes)
-        printf("hiddbgDetachHdlsVirtualDevice: %d\n", rc);
-    rc = hiddbgReleaseHdlsWorkBuffer(sessionId);
-    if (R_FAILED(rc) && debugResultCodes)
-        printf("hiddbgReleaseHdlsWorkBuffer: %d\n", rc);
-    hiddbgExit();
-    free(workmem);
-    bControllerIsInitialised = false;
-    sessionId.id = 0;
+    mutexLock(&legacy_hid_mutex);
+    if(bControllerIsInitialised)(void)hid_native_close(&legacy_lease,false);
+    bControllerIsInitialised=false;
+    mutexUnlock(&legacy_hid_mutex);
 }
 
 void click(HidNpadButton btn)
 {
-    initController();
     press(btn);
     runtime_sleep(buttonClickSleepTime * 1e+6L);
     release(btn);
@@ -99,25 +59,30 @@ void click(HidNpadButton btn)
 
 void press(HidNpadButton btn)
 {
-    initController();
+    mutexLock(&legacy_hid_mutex);
+    if(!initController()){mutexUnlock(&legacy_hid_mutex);return;}
     controllerState.buttons |= btn;
     Result rc = hid_native_submit(controllerHandle, &controllerState);
     if (R_FAILED(rc) && debugResultCodes)
         printf("hiddbgSetHdlsState: %d\n", rc);
+    mutexUnlock(&legacy_hid_mutex);
 }
 
 void release(HidNpadButton btn)
 {
-    initController();
+    mutexLock(&legacy_hid_mutex);
+    if(!initController()){mutexUnlock(&legacy_hid_mutex);return;}
     controllerState.buttons &= ~btn;
     Result rc = hid_native_submit(controllerHandle, &controllerState);
     if (R_FAILED(rc) && debugResultCodes)
         printf("hiddbgSetHdlsState: %d\n", rc);
+    mutexUnlock(&legacy_hid_mutex);
 }
 
 void setStickState(int side, int dxVal, int dyVal)
 {
-    initController();
+    mutexLock(&legacy_hid_mutex);
+    if(!initController()){mutexUnlock(&legacy_hid_mutex);return;}
     if (side == JOYSTICK_LEFT)
     {
         controllerState.analog_stick_l.x = dxVal;
@@ -129,19 +94,51 @@ void setStickState(int side, int dxVal, int dyVal)
         controllerState.analog_stick_r.y = dyVal;
     }
     hid_native_submit(controllerHandle, &controllerState);
+    mutexUnlock(&legacy_hid_mutex);
 }
 
+static bool legacy_service_ready(void)
+{
+    mutexLock(&legacy_hid_mutex);
+    bool ok=initController();
+    mutexUnlock(&legacy_hid_mutex);
+    return ok;
+}
+static void legacy_touch_state(HidTouchState* state,size_t count)
+{
+    mutexLock(&legacy_hid_mutex);
+    if(bControllerIsInitialised)hiddbgSetTouchScreenAutoPilotState(state,count);
+    mutexUnlock(&legacy_hid_mutex);
+}
+static void legacy_touch_unset(void)
+{
+    mutexLock(&legacy_hid_mutex);
+    if(bControllerIsInitialised)hiddbgUnsetTouchScreenAutoPilotState();
+    mutexUnlock(&legacy_hid_mutex);
+}
+static void legacy_key_state(HiddbgKeyboardAutoPilotState* state)
+{
+    mutexLock(&legacy_hid_mutex);
+    if(bControllerIsInitialised)hiddbgSetKeyboardAutoPilotState(state);
+    mutexUnlock(&legacy_hid_mutex);
+}
+static void legacy_key_unset(void)
+{
+    mutexLock(&legacy_hid_mutex);
+    if(bControllerIsInitialised)hiddbgUnsetKeyboardAutoPilotState();
+    mutexUnlock(&legacy_hid_mutex);
+}
 void touch(HidTouchState* state, u64 sequentialCount, u64 holdTime, bool hold, atomic_uchar* token)
 {
-    initController();
+    if(!legacy_service_ready())return;
     state->delta_time = holdTime; // only the first touch needs this for whatever reason
     for (u32 i = 0; i < sequentialCount && !atomic_load(&runtimeStopping); i++)
     {
-        hiddbgSetTouchScreenAutoPilotState(&state[i], 1);
+        legacy_touch_state(&state[i], 1);
         runtime_sleep(holdTime);
         if (!hold)
         {
-            hiddbgSetTouchScreenAutoPilotState(NULL, 0);
+            legacy_touch_state(NULL, 0);
             runtime_sleep(pollRate * 1e+6L);
         }
 
@@ -151,41 +148,41 @@ void touch(HidTouchState* state, u64 sequentialCount, u64 holdTime, bool hold, a
 
     if (hold) // send finger release event
     {
-        hiddbgSetTouchScreenAutoPilotState(NULL, 0);
+        legacy_touch_state(NULL, 0);
         runtime_sleep(pollRate * 1e+6L);
     }
 
-    hiddbgUnsetTouchScreenAutoPilotState();
+    legacy_touch_unset();
 }
 
 void key(HiddbgKeyboardAutoPilotState* states, u64 sequentialCount)
 {
-    initController();
+    if(!legacy_service_ready())return;
     HiddbgKeyboardAutoPilotState tempState = { 0 };
     u32 i;
     for (i = 0; i < sequentialCount && !atomic_load(&runtimeStopping); i++)
     {
         memcpy(&tempState.keys, states[i].keys, sizeof(u64) * 4);
         tempState.modifiers = states[i].modifiers;
-        hiddbgSetKeyboardAutoPilotState(&tempState);
+        legacy_key_state(&tempState);
         runtime_sleep(keyPressSleepTime * 1e+6L);
 
         if (i != (sequentialCount - 1))
         {
             if (memcmp(states[i].keys, states[i + 1].keys, sizeof(u64) * 4) == 0 && states[i].modifiers == states[i + 1].modifiers)
             {
-                hiddbgSetKeyboardAutoPilotState(&dummyKeyboardState);
+                legacy_key_state(&dummyKeyboardState);
                 runtime_sleep(pollRate * 1e+6L);
             }
         }
         else
         {
-            hiddbgSetKeyboardAutoPilotState(&dummyKeyboardState);
+            legacy_key_state(&dummyKeyboardState);
             runtime_sleep(pollRate * 1e+6L);
         }
     }
 
-    hiddbgUnsetKeyboardAutoPilotState();
+    legacy_key_unset();
 }
 
 void clickSequence(char* seq, atomic_uchar* token)
@@ -200,7 +197,7 @@ void clickSequence(char* seq, atomic_uchar* token)
     HidNpadButton currKey = { 0 };
     u64 currentWait = 0;
 
-    initController();
+    if(!legacy_service_ready())return;
     while (command != NULL && !atomic_load(&runtimeStopping))
     {
         if (atomic_load(token) == 1)

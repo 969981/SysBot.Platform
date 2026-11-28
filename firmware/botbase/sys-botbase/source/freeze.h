@@ -34,8 +34,17 @@ typedef struct { size_t eligible, groups, bytes; } FreezeBatchEstimate;
 /* Estimate only: never writes, reorders, or changes legacy failure semantics. */
 FreezeBatchEstimate freeze_estimate_batches(uint64_t heap,uint64_t title,size_t cap);
 FreezeCycleResult freeze_apply_cycle(uint64_t heap,uint64_t title,FreezeWriteFn write,FreezeStopFn stop,void* context);
-/* Experimental executor, not used by the production worker. Scratch is
+/* Experimental executor, used only by explicit opt-in. Scratch is
  * caller-owned and never exceeds FREEZE_BATCH_CAP. No retry of uncertain writes. */
 typedef struct { size_t groups,blocks,confirmed,uncertain,bytes; bool stopped; } FreezeBatchResult;
 FreezeBatchResult freeze_apply_batches(uint64_t heap,uint64_t title,uint8_t* scratch,size_t cap,FreezeWriteFn write,FreezeStopFn stop,void* context);
+/* All control and stats accesses are serialized by freezeMutex. */
+typedef struct {
+    uint64_t cycles,lock_wait_ns,lock_hold_ns,execution_ns,write_calls,attempted_blocks,confirmed_blocks,failed_blocks,uncertain_blocks,batch_cycles,allocation_failures;
+} FreezeWorkerStats;
+void freeze_worker_reset(void);
+void freeze_worker_configure(bool enable);
+void freeze_worker_log_stats(void);
+void freeze_worker_clear_fault(void);
+bool freeze_worker_can_resume(void);
 #endif
