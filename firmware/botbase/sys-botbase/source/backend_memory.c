@@ -17,18 +17,10 @@
 
 
 
-void poke(u64 offset, u64 size, u8* val)
-{
-    if (!val || !size || size > BOTBASE_RESPONSE_CAP || size - 1 > UINT64_MAX - offset) return;
-    if (!attach()) return;
-    writeMem(offset, size, val);
-    detach();
-}
-
 void writeMem(u64 offset, u64 size, u8* val)
 {
     if (!debughandle) return;
-    Result rc = svcWriteDebugProcessMemory(debughandle, val, offset, size);
+    Result rc = debug_handle_write(debughandle,val,offset,size);
     if (R_FAILED(rc) && debugResultCodes)
         printf("svcWriteDebugProcessMemory: %d\n", rc);
 }
@@ -37,31 +29,39 @@ void writeMem(u64 offset, u64 size, u8* val)
  * response is staged before sending, and the observed PID is checked again. */
 static bool read_adapter(void* context, uint64_t address, void* output, size_t size)
 {
-    (void)context;
-    return R_SUCCEEDED(readMem(output,address,size));
+    return process_session_read(context,address,output,size);
 }
-static bool read_chunks(u8* out, u64 offset, u64 size, bool split)
+static u64 resolve_base(ReadBase base,const ProcessSession* process)
 {
-    for(u64 pos=0;pos<size;) {
-        u64 n=split && size-pos>MAX_LINE_LENGTH ? MAX_LINE_LENGTH : size-pos;
-        if(!read_adapter(NULL,offset+pos,out+pos,n)) return false;
-        pos+=n;
-    }
-    return true;
-}
-static u64 resolve_base(ReadBase base,u64 pid)
-{
-    if(base==READ_MAIN) return getMainNsoBase(pid);
+    if(base==READ_MAIN) return getMainNsoBase(process->pid);
     if(base==READ_HEAP) {
-        if(!getMainNsoBase(pid)) return 0;
-        return getHeapBase(debughandle);
+        /* Preserve Legacy's main module guard before resolving heap. */
+        if(!getMainNsoBase(process->pid)) return 0;
+        return getHeapBase(process->handle);
     }
     return 0;
 }
-static void finish_read(u8* out,size_t size,u64 pid,bool ok)
+/* Legacy mutations retain no-ACK semantics. Resolve and write against the
+ * same request-local handle; never reattach to a different process. */
+void pokeRelative(ReadBase base,u64 offset,u64 size,u8* val)
 {
-    ok=ok && readProcessCurrent(pid);
-    detach();
+    if(!val || !size || size>BOTBASE_RESPONSE_CAP || size-1>UINT64_MAX-offset)return;
+    ProcessSession process={0};
+    if(!process_session_begin_locked(&process))return;
+    bool ok=true;
+    if(base!=READ_ABSOLUTE){
+        u64 root=resolve_base(base,&process);
+        if(!root || offset>UINT64_MAX-root || size-1>UINT64_MAX-(root+offset))ok=false;
+        else offset+=root;
+    }
+    if(ok)(void)process_session_write(&process,offset,val,(size_t)size);
+    process_session_end(&process);
+}
+void poke(u64 offset,u64 size,u8* val){pokeRelative(READ_ABSOLUTE,offset,size,val);}
+static void finish_read(u8* out,size_t size,ProcessSession* process,bool ok)
+{
+    ok=ok && process_session_current(process);
+    process_session_end(process);
     if(ok) response_bytes(out,size,false); else response_empty();
     memory_buffer_release(out,size);
 }
@@ -70,16 +70,16 @@ static void peek_impl(ReadBase base,u64 offset,u64 size,bool split)
     if(!size || size>BOTBASE_RESPONSE_CAP || size-1>UINT64_MAX-offset) { response_empty(); return; }
     u8* out=memory_buffer_acquire(size);
     if(!out) { response_empty(); return; }
-    u64 pid=0;
-    if(!attachReadProcess(&pid)) { memory_buffer_release(out,size); response_empty(); return; }
+    ProcessSession process={0};
+    if(!process_session_begin_locked(&process)) { memory_buffer_release(out,size); response_empty(); return; }
     bool ok=true;
     if(base!=READ_ABSOLUTE) {
-        u64 root=resolve_base(base,pid);
+        u64 root=resolve_base(base,&process);
         if(!root || offset>UINT64_MAX-root || size-1>UINT64_MAX-(root+offset)) ok=false;
         else offset+=root;
     }
-    if(ok) ok=read_chunks(out,offset,size,split);
-    finish_read(out,size,pid,ok);
+    if(ok) ok=memory_read_chunks(offset,out,(size_t)size,split?MAX_LINE_LENGTH:(size_t)size,read_adapter,&process);
+    finish_read(out,size,&process,ok);
 }
 void peek(u64 offset,u64 size) { peek_impl(READ_ABSOLUTE,offset,size,false); }
 void peekInfinite(u64 offset,u64 size) { peek_impl(READ_ABSOLUTE,offset,size,true); }
@@ -91,19 +91,19 @@ void peekRelativeMulti(ReadBase base,u64* offsets,u64* sizes,u64 count)
     if(!memory_plan_size(offsets,sizes,count,BOTBASE_RESPONSE_CAP,&total)) { response_empty(); return; }
     u8* out=memory_buffer_acquire(total);
     if(!out) { response_empty(); return; }
-    u64 pid=0;
-    if(!attachReadProcess(&pid)) { memory_buffer_release(out,total); response_empty(); return; }
+    ProcessSession process={0};
+    if(!process_session_begin_locked(&process)) { memory_buffer_release(out,total); response_empty(); return; }
     bool ok=true;
     if(base!=READ_ABSOLUTE) {
-        u64 root=resolve_base(base,pid);
+        u64 root=resolve_base(base,&process);
         if(!root) ok=false;
         for(size_t i=0;ok && i<count;i++) {
             if(offsets[i]>UINT64_MAX-root || (sizes[i] && sizes[i]-1>UINT64_MAX-(root+offsets[i]))) ok=false;
             else offsets[i]+=root;
         }
     }
-    if(ok) ok=memory_plan_read(offsets,sizes,count,out,total,read_adapter,NULL);
-    finish_read(out,total,pid,ok);
+    if(ok) ok=memory_plan_read(offsets,sizes,count,out,total,read_adapter,&process);
+    finish_read(out,total,&process,ok);
 }
 void peekMulti(u64* offsets,u64* sizes,u64 count) { peekRelativeMulti(READ_ABSOLUTE,offsets,sizes,count); }
 
@@ -119,26 +119,24 @@ void peekPointerBatch(const PointerReadRequest* requests,size_t count,bool reuse
     if(!memory_plan_size(offsets,sizes,count,BOTBASE_RESPONSE_CAP,&total)) { response_empty(); return; }
     u8* out=memory_buffer_acquire(total);
     if(!out) { response_empty(); return; }
-    u64 pid=0;
-    if(!attachReadProcess(&pid)) { memory_buffer_release(out,total); response_empty(); return; }
-    u64 root=getMainNsoBase(pid);
+    ProcessSession process={0};
+    if(!process_session_begin_locked(&process)) { memory_buffer_release(out,total); response_empty(); return; }
+    u64 root=getMainNsoBase(process.pid);
     bool ok=root!=0;
     PointerPrefix prefix={0};
     for(size_t i=0;ok && i<count;i++) {
         uint64_t start=perf_now(), value=0;
-        ok=memory_pointer_resolve(&prefix,reusePrefix,root,requests[i].jumps,requests[i].count,read_adapter,NULL,&value)
+        ok=memory_pointer_resolve(&prefix,reusePrefix,root,requests[i].jumps,requests[i].count,read_adapter,&process,&value)
             && botbase_add_offset(value,requests[i].finalJump,&offsets[i]) && offsets[i]!=0;
         perf_record(PERF_POINTER,start,!ok);
     }
-    if(ok) ok=memory_plan_read(offsets,sizes,count,out,total,read_adapter,NULL);
-    finish_read(out,total,pid,ok);
+    if(ok) ok=memory_plan_read(offsets,sizes,count,out,total,read_adapter,&process);
+    finish_read(out,total,&process,ok);
 }
 
 Result readMem(u8* out, u64 offset, u64 size)
 {
-    uint64_t start = perf_now();
-    Result rc = svcReadDebugProcessMemory(out, debughandle, offset, size);
-    perf_record(PERF_READ, start, R_FAILED(rc));
+    Result rc = debug_handle_read(debughandle,out,offset,size);
     if (R_FAILED(rc) && debugResultCodes)
         printf("svcReadDebugProcessMemory: %d\n", rc);
     return rc;
@@ -148,11 +146,6 @@ Result readMem(u8* out, u64 offset, u64 size)
 /* The binary transport owns output storage. Never bind a global ResponseSink
  * or allocate a second full-size response. Same planner and process checks. */
 static bool write_current(void* context){return process_session_current(context);}
-static bool write_apply(void* context,uint64_t address,const uint8_t* data,size_t n)
-{
-    ProcessSession* process=context;
-    return process_session_current(process)&&R_SUCCEEDED(svcWriteDebugProcessMemory(process->handle,data,address,n));
-}
 static bool binary_write(const Sbp2ReadPlan* p,uint8_t* out,size_t length)
 {
     Sbp2WritePlan plan;
@@ -161,7 +154,7 @@ static bool binary_write(const Sbp2ReadPlan* p,uint8_t* out,size_t length)
     if(!process_session_begin(&process)){
         memset(out,0,length);sw_put32(out,WRITE_IDENTITY_REJECTED);sw_put32(out+4,plan.count);return true;
     }
-    bool ok=sbp2_write_execute(&plan,out,length,&process,process_session_identity,write_current,write_apply,process_session_read);
+    bool ok=sbp2_write_execute(&plan,out,length,&process,process_session_identity,write_current,process_session_write,process_session_read);
     process_session_end(&process);return ok;
 }
 bool sbp2_device_read(void* context,const Sbp2ReadPlan* p,uint8_t* out,size_t length)
@@ -208,12 +201,7 @@ bool sbp2_device_read(void* context,const Sbp2ReadPlan* p,uint8_t* out,size_t le
         size_t total=0;
         ok=memory_plan_size(offsets,sizes,p->count,length,&total) && total==length;
         if(ok && p->command>=SBP2_CMD_READ_MAIN && p->command<=SBP2_CMD_READ_ABSOLUTE)
-        {
-            for(u64 pos=0;ok && pos<sizes[0];){
-                u64 n=sizes[0]-pos>MAX_LINE_LENGTH?MAX_LINE_LENGTH:sizes[0]-pos;
-                ok=process_session_read(&process,offsets[0]+pos,out+pos,n);pos+=n;
-            }
-        }
+            ok=memory_read_chunks(offsets[0],out,(size_t)sizes[0],MAX_LINE_LENGTH,process_session_read,&process);
         else if(ok) ok=memory_plan_read(offsets,sizes,p->count,out,length,process_session_read,&process);
         ok=ok && process_session_current(&process);
     }

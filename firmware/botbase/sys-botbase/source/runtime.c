@@ -36,6 +36,7 @@ bool runtime_start(void)
     atomic_store(&touchToken,0); atomic_store(&clickToken,0);
     mutexInit(&freezeMutex); mutexInit(&touchMutex); mutexInit(&keyMutex); mutexInit(&clickMutex);
     freeze_thr_state = Idle;
+    freeze_worker_reset();
     initFreezes();
     if (!freezes) return false;
     initialized = true;
@@ -64,7 +65,9 @@ void runtime_stop(void)
     free(currentTouchEvent.states); memset(&currentTouchEvent,0,sizeof(currentTouchEvent));
     free(currentKeyEvent.states); memset(&currentKeyEvent,0,sizeof(currentKeyEvent));
     free(currentClick); currentClick=NULL;
+    detachController();
     detach();
+    freeze_worker_reset();
     clearFreezes(); freeFreezes();
     initialized=false;
 }

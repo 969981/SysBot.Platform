@@ -100,6 +100,10 @@ jobs:
           /tmp/sbp2-write-tests
           cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/controller_session_tests.c -o /tmp/controller-session-tests
           /tmp/controller-session-tests
+          cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/freeze_core_tests.c firmware/botbase/sys-botbase/source/freeze.c -o /tmp/freeze-core-tests
+          /tmp/freeze-core-tests
+          cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/tests/hid_mock -I firmware/botbase/sys-botbase/source firmware/botbase/tests/hid_native_tests.c -o /tmp/hid-native-tests
+          /tmp/hid-native-tests
       - name: Build platform firmware
         run: |
           docker pull devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282
@@ -116,6 +120,20 @@ jobs:
         with:
           name: firmware-platform-${{ github.sha }}
           path: dist/platform/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+      - name: Package opt-in Legacy fast candidate
+        run: |
+          python3 scripts/package_firmware.py --target platform-fast --output dist/platform-fast --commit "$(git rev-parse HEAD)" --run-id "$GITHUB_RUN_ID"
+          (cd dist/platform-fast && sha256sum -c SHA256SUMS)
+          python3 -c 'import json; from pathlib import Path; a=json.loads(Path("dist/platform/manifest.json").read_text()); b=json.loads(Path("dist/platform-fast/manifest.json").read_text()); assert a["nsp_sha256"]==b["nsp_sha256"] and b["experimental"] and not b["hardware_verified"] and [i["mode"] for i in b["installations"]]==["wifi-event-fast"]'
+      - name: Upload opt-in Legacy fast candidate
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: firmware-platform-fast-${{ github.sha }}
+          path: dist/platform-fast/
           if-no-files-found: error
           retention-days: 14
           compression-level: 0

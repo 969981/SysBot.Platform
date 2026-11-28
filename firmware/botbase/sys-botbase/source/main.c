@@ -154,6 +154,14 @@ bool isUSB(void)
             dual_v2=!strncmp(str,"dual2",5);
             return strncmp(str,"wifi2",5)!=0;
         }
+        if(!strcmp(str,"wifi-event") || !strcmp(str,"wifi-event-nodelay") ||
+           !strcmp(str,"wifi-event-coalesce") || !strcmp(str,"wifi-event-fast")){
+            legacyEventDriven=true;
+            legacyTcpNoDelay=!strcmp(str,"wifi-event-nodelay") || !strcmp(str,"wifi-event-fast");
+            legacyTcpCoalesce=!strcmp(str,"wifi-event-coalesce") || !strcmp(str,"wifi-event-fast");
+            mainLoopSleepTime=0; /* explicit mode only; configure can still override */
+            return false;
+        }
         if(!strcmp(str,"wifi"))return false;
     }
     return true;

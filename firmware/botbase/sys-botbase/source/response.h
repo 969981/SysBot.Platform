@@ -6,6 +6,8 @@
 typedef bool (*ResponseWrite)(void* context, const void* data, size_t size);
 typedef struct { bool binary; ResponseWrite write; void* context; } ResponseSink;
 /* Bound only for one serialized dispatch. No process-global stdout routing. */
+/* Startup-only TCP tuning; binary sinks always retain their framing. */
+void response_set_tcp_coalesce(bool enabled);
 void response_bind(ResponseSink sink);
 bool response_unbind(void);
 bool response_failed(void);

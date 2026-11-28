@@ -37,7 +37,14 @@ var report=new{schema=1,environment="host_offline_command_encoder",hardware_veri
 var json=JsonSerializer.Serialize(report,new JsonSerializerOptions{WriteIndented=true});
 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(args[3]))!);
 File.WriteAllText(args[3],json);Console.WriteLine(json);
-await TcpLoopbackBench.RunAsync(args.Take(3).ToArray(),Path.Combine(Path.GetDirectoryName(Path.GetFullPath(args[3]))!,"tcp-loopback-comparison.json"));
+var tcpOutput=Path.GetDirectoryName(Path.GetFullPath(args[3]))!;
+await TcpLoopbackBench.RunAsync(args.Take(3).ToArray(),Path.Combine(tcpOutput,"tcp-loopback-comparison.json"));
+if(!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("BOTBASE_NATIVE_TCP_SERVICE")))
+{
+    await TcpLoopbackBench.RunAsync(args.Take(3).ToArray(),Path.Combine(tcpOutput,"tcp-native-wifi.json"),"wifi");
+    foreach(string mode in new[]{"wifi-event","wifi-event-nodelay","wifi-event-coalesce","wifi-event-fast"})
+        await TcpLoopbackBench.RunAsync(args.Take(3).ToArray(),Path.Combine(tcpOutput,"tcp-native-"+mode+".json"),mode);
+}
 
 delegate byte[] ArrayEncoder(ulong address,byte[] data,bool crlf);
 delegate byte[] SpanEncoder(ulong address,ReadOnlySpan<byte> data,bool crlf);

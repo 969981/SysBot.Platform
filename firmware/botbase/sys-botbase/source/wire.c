@@ -59,3 +59,20 @@ bool botbase_add_offset(uint64_t base, int64_t offset, uint64_t* result)
     }
     return true;
 }
+
+BotbaseLineStatus botbase_line_append(char line[BOTBASE_LINE_CAP],size_t* used,const char* bytes,size_t size,size_t* consumed)
+{
+    *consumed=0;
+    if(*used>=BOTBASE_LINE_CAP-1)return BOTBASE_LINE_INVALID;
+    const char* lf=memchr(bytes,'\n',size);
+    size_t n=lf?(size_t)(lf-bytes):size;
+    /* Match the original reader, which cannot consume LF after cap-1 bytes. */
+    if(n>=BOTBASE_LINE_CAP-1-*used)return BOTBASE_LINE_INVALID;
+    memcpy(line+*used,bytes,n);
+    *used+=n;*consumed=n+(lf!=NULL);
+    if(!lf)return BOTBASE_LINE_MORE;
+    if(*used && line[*used-1]=='\r')--*used;
+    if(!botbase_valid_payload(line,*used))return BOTBASE_LINE_INVALID;
+    line[*used]=0;
+    return BOTBASE_LINE_READY;
+}
