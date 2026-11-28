@@ -124,6 +124,20 @@ jobs:
           retention-days: 14
           compression-level: 0
 
+      - name: Package opt-in Legacy fast candidate
+        run: |
+          python3 scripts/package_firmware.py --target platform-fast --output dist/platform-fast --commit "$(git rev-parse HEAD)" --run-id "$GITHUB_RUN_ID"
+          (cd dist/platform-fast && sha256sum -c SHA256SUMS)
+          python3 -c 'import json; from pathlib import Path; a=json.loads(Path("dist/platform/manifest.json").read_text()); b=json.loads(Path("dist/platform-fast/manifest.json").read_text()); assert a["nsp_sha256"]==b["nsp_sha256"] and b["experimental"] and not b["hardware_verified"] and [i["mode"] for i in b["installations"]]==["wifi-event-fast"]'
+      - name: Upload opt-in Legacy fast candidate
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: firmware-platform-fast-${{ github.sha }}
+          path: dist/platform-fast/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
   sdk-package:
     name: SDK and CLI package acceptance
     needs: [sdk, protocol]

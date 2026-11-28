@@ -45,6 +45,12 @@ jobs:
           cc -O2 -std=c11 -Wall -Wextra -Werror -pthread -I "$s" benchmarks/native/legacy_tcp_benchmark.c "$s/legacy_tcp_reader.c" "$s/wire.c" -o /tmp/legacy-tcp-benchmark
           timeout 30 /tmp/legacy-tcp-benchmark > artifacts/performance/legacy-tcp-native.json
           python3 -m json.tool artifacts/performance/legacy-tcp-native.json
+      - name: Legacy fast production-loop million-command stress
+        if: runner.os == 'Linux'
+        run: |
+          s=firmware/botbase/sys-botbase/source
+          cc -O2 -std=c11 -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200809L -I firmware/botbase/tests/tcp_host -I "$s" firmware/botbase/tests/tcp_host/legacy_tcp_service.c "$s/transport_tcp.c" "$s/legacy_tcp_reader.c" "$s/wire.c" "$s/response.c" "$s/performance_metrics.c" "$s/freeze.c" -o /tmp/legacy-tcp-service
+          timeout 300 python3 scripts/test_legacy_tcp_stress.py /tmp/legacy-tcp-service --clients 8 --commands 1000000 --output artifacts/performance/legacy-tcp-stress.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: performance-${{ matrix.os }}-${{ github.sha }}

@@ -18,6 +18,7 @@ int fd_count;
 bool echoCommands=false;
 u64 mainLoopSleepTime=50;
 static unsigned repetitions,commands;
+static bool stress_mode;
 uint64_t armGetSystemTick(void)
 {
     struct timespec t;
@@ -114,6 +115,19 @@ static void mutation_line(char* line,unsigned step)
 }
 void botbase_dispatch_line(char* line)
 {
+    if(stress_mode){
+        /* Test-only deterministic read backend. Address and size are echoed
+         * in the byte pattern so clients can detect response misrouting. */
+        uint64_t addr=0;unsigned n=0;int consumed=0;
+        if(sscanf(line,"peekMain 0x%" SCNx64 " %u%n",&addr,&n,&consumed)!=2 ||
+           line[consumed] || !n || n>4096){
+            fprintf(stderr,"Unexpected stress command: %s\n",line);exit(8);
+        }
+        uint8_t data[4096];
+        for(unsigned i=0;i<n;i++)data[i]=(uint8_t)((addr>>(8*(i%8)))+i*31+7);
+        response_bytes(data,n,false);
+        return;
+    }
     if(commands>=10*repetitions){
         mutation_line(line,commands-10*repetitions);
         commands++;
@@ -159,7 +173,9 @@ void botbase_dispatch_line(char* line)
 int main(int argc,char** argv)
 {
     if(argc!=3)return 1;
-    if(!strcmp(argv[1],"wifi-event") || !strcmp(argv[1],"wifi-event-nodelay") ||
+    if(!strcmp(argv[1],"stress-fast")){
+        stress_mode=true;legacyEventDriven=true;legacyTcpNoDelay=true;legacyTcpCoalesce=true;mainLoopSleepTime=0;
+    }else if(!strcmp(argv[1],"wifi-event") || !strcmp(argv[1],"wifi-event-nodelay") ||
        !strcmp(argv[1],"wifi-event-coalesce") || !strcmp(argv[1],"wifi-event-fast")){
         legacyEventDriven=true;mainLoopSleepTime=0;
         legacyTcpNoDelay=!strcmp(argv[1],"wifi-event-nodelay") || !strcmp(argv[1],"wifi-event-fast");
