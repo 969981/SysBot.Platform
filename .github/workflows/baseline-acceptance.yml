@@ -102,6 +102,8 @@ jobs:
           /tmp/controller-session-tests
           cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/freeze_core_tests.c firmware/botbase/sys-botbase/source/freeze.c -o /tmp/freeze-core-tests
           /tmp/freeze-core-tests
+          cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/tests/hid_mock -I firmware/botbase/sys-botbase/source firmware/botbase/tests/hid_native_tests.c -o /tmp/hid-native-tests
+          /tmp/hid-native-tests
       - name: Build platform firmware
         run: |
           docker pull devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282

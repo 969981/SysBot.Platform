@@ -16,23 +16,27 @@ extern bool echoCommands;
 #define MAX_CLIENTS 16
 static char line[BOTBASE_LINE_CAP];
 
-static bool read_line(int fd)
+#define TCP_READ_CHUNK 4096u
+typedef struct { char bytes[TCP_READ_CHUNK];size_t pos,end; } TcpReadBuffer;
+/* Index 0 is the listener. Per-client tails never migrate between sockets. */
+static TcpReadBuffer buffers[MAX_CLIENTS+1];
+
+static bool read_line(int fd,TcpReadBuffer* buffer)
 {
-    size_t used = 0;
-    while (used < sizeof(line) - 1)
-    {
-        char ch;
-        if (recv(fd, &ch, 1, 0) != 1) return false;
-        if (ch == '\n')
-        {
-            if (used && line[used - 1] == '\r') --used;
-            if (!botbase_valid_payload(line, used)) return false;
-            line[used] = 0;
-            return true;
+    size_t used=0;
+    for(;;){
+        if(buffer->pos==buffer->end){
+            ssize_t n;
+            do{n=recv(fd,buffer->bytes,sizeof(buffer->bytes),0);}while(n<0 && errno==EINTR);
+            if(n<=0)return false;
+            buffer->pos=0;buffer->end=(size_t)n;
         }
-        line[used++] = ch;
+        size_t consumed=0;
+        BotbaseLineStatus status=botbase_line_append(line,&used,buffer->bytes+buffer->pos,buffer->end-buffer->pos,&consumed);
+        buffer->pos+=consumed;
+        if(status==BOTBASE_LINE_READY)return true;
+        if(status==BOTBASE_LINE_INVALID)return false;
     }
-    return false;
 }
 
 static bool tcp_write(void* context, const void* data, size_t size)
@@ -58,8 +62,10 @@ void wifiMainLoop(void)
     flashLed();
     while (true)
     {
-        int ready = poll(clients, fd_count, -1);
-        if (ready <= 0) { svcSleepThread(1000000L); continue; }
+        bool pending=false;
+        for(int i=1;i<fd_count;i++)if(buffers[i].pos<buffers[i].end){pending=true;break;}
+        int ready = poll(clients, fd_count, pending?0:-1);
+        if (ready < 0 || (!ready && !pending)) { svcSleepThread(1000000L); continue; }
         if (clients[0].revents & POLLIN)
         {
             int fd = accept(listenfd, NULL, NULL);
@@ -70,7 +76,10 @@ void wifiMainLoop(void)
                     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) != 0 ||
                     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout)) != 0)
                     close(fd);
-                else clients[fd_count++] = (struct pollfd){ .fd = fd, .events = POLLIN };
+                else {
+                    buffers[fd_count]=(TcpReadBuffer){0};
+                    clients[fd_count++] = (struct pollfd){ .fd = fd, .events = POLLIN };
+                }
             }
         }
         for (int i = 1; i < fd_count;)
@@ -78,9 +87,9 @@ void wifiMainLoop(void)
             short events = clients[i].revents;
             int fd = clients[i].fd;
             bool remove = (events & (POLLERR | POLLHUP | POLLNVAL)) != 0;
-            if (!remove && (events & POLLIN))
+            if (!remove && ((events & POLLIN) || buffers[i].pos<buffers[i].end))
             {
-                if (!read_line(fd)) remove = true;
+                if (!read_line(fd,&buffers[i])) remove = true;
                 else
                 {
                     response_bind((ResponseSink){ .binary = false, .write = tcp_write, .context = &fd });
@@ -92,7 +101,10 @@ void wifiMainLoop(void)
             if (remove)
             {
                 close(fd);
-                clients[i] = clients[--fd_count];
+                --fd_count;
+                clients[i] = clients[fd_count];
+                buffers[i] = buffers[fd_count];
+                buffers[fd_count]=(TcpReadBuffer){0};
             }
             else ++i;
         }

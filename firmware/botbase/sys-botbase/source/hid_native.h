@@ -34,6 +34,7 @@ typedef struct {
 /* Release only acquired stages. Never free a buffer whose release failed. */
 static inline bool hid_native_close(HidNativeLease* lease,bool neutralize)
 {
+    if(lease->faulted)return false;
     bool ok=true;
     if(lease->attached){
         if(neutralize){

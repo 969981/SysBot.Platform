@@ -13,8 +13,33 @@ static int check_tokens(int argc, char** argv)
     return 7;
 }
 
+static void test_tcp_lines(void)
+{
+    char line[BOTBASE_LINE_CAP];size_t used=0,n=0;
+    const char* chunk="getVersion\r";
+    assert(botbase_line_append(line,&used,chunk,strlen(chunk),&n)==BOTBASE_LINE_MORE && n==strlen(chunk));
+    chunk="\npeek 0x10 2\nclick A\r\n";
+    assert(botbase_line_append(line,&used,chunk,strlen(chunk),&n)==BOTBASE_LINE_READY && n==1 && !strcmp(line,"getVersion"));
+    chunk+=n;used=0;
+    assert(botbase_line_append(line,&used,chunk,strlen(chunk),&n)==BOTBASE_LINE_READY && !strcmp(line,"peek 0x10 2"));
+    chunk+=n;used=0;
+    assert(botbase_line_append(line,&used,chunk,strlen(chunk),&n)==BOTBASE_LINE_READY && !strcmp(line,"click A") && n==strlen(chunk));
+    used=0;assert(botbase_line_append(line,&used,"\n",1,&n)==BOTBASE_LINE_INVALID);
+    used=0;assert(botbase_line_append(line,&used,"x\0y\n",4,&n)==BOTBASE_LINE_INVALID);
+    used=0;assert(botbase_line_append(line,&used,"x\ry\n",4,&n)==BOTBASE_LINE_INVALID);
+    char large[BOTBASE_LINE_CAP];memset(large,'A',sizeof(large));
+    used=0;assert(botbase_line_append(line,&used,large,BOTBASE_LINE_CAP-3,&n)==BOTBASE_LINE_MORE);
+    assert(botbase_line_append(line,&used,"\n",1,&n)==BOTBASE_LINE_READY && used==BOTBASE_LINE_CAP-3);
+    used=0;assert(botbase_line_append(line,&used,large,BOTBASE_LINE_CAP-1,&n)==BOTBASE_LINE_INVALID);
+    /* Separate line state survives interleaved fragments. */
+    char other[BOTBASE_LINE_CAP];size_t u2=0;used=0;
+    assert(botbase_line_append(line,&used,"peek ",5,&n)==BOTBASE_LINE_MORE);
+    assert(botbase_line_append(other,&u2,"click B\n",8,&n)==BOTBASE_LINE_READY && !strcmp(other,"click B"));
+    assert(botbase_line_append(line,&used,"0x10 2\n",7,&n)==BOTBASE_LINE_READY && !strcmp(line,"peek 0x10 2"));
+}
 int main(void)
 {
+    test_tcp_lines();
     size_t payload = 0;
     uint8_t header[4] = {12,0,0,0};
     assert(botbase_usb_request_size(header, &payload) && payload == 10);

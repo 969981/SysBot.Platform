@@ -9,9 +9,11 @@
 static bool freeze_stop(void* context);
 static bool batch_enabled,batch_fault;
 static FreezeWorkerStats stats;
-void freeze_worker_reset(void){batch_enabled=false;batch_fault=false;stats=(FreezeWorkerStats){0};}
-void freeze_worker_configure(bool enable){if(!batch_fault)batch_enabled=enable;}
-void freeze_worker_clear_fault(void){batch_fault=false;batch_enabled=false;}
+static uint8_t* batch_scratch;
+static void release_scratch(void){free(batch_scratch);batch_scratch=NULL;}
+void freeze_worker_reset(void){release_scratch();batch_enabled=false;batch_fault=false;stats=(FreezeWorkerStats){0};}
+void freeze_worker_configure(bool enable){if(!batch_fault){batch_enabled=enable;if(!enable)release_scratch();}}
+void freeze_worker_clear_fault(void){release_scratch();batch_fault=false;batch_enabled=false;}
 bool freeze_worker_can_resume(void){return !batch_fault;}
 void freeze_worker_log_stats(void)
 {
@@ -30,14 +32,13 @@ static void apply_freeze(uint64_t heap,uint64_t title,ProcessSession* process)
     uint64_t start=armGetSystemTick();
     stats.cycles++;
     if(batch_enabled){
-        uint8_t* scratch=malloc(FREEZE_BATCH_CAP);
-        if(!scratch){stats.allocation_failures++;batch_enabled=false;freeze_thr_state=Pause;batch_fault=true;}
+        if(!batch_scratch)batch_scratch=malloc(FREEZE_BATCH_CAP);
+        if(!batch_scratch){stats.allocation_failures++;batch_enabled=false;freeze_thr_state=Pause;batch_fault=true;}
         else{
-            FreezeBatchResult b=freeze_apply_batches(heap,title,scratch,FREEZE_BATCH_CAP,process_session_write,freeze_stop,process);
-            free(scratch);
+            FreezeBatchResult b=freeze_apply_batches(heap,title,batch_scratch,FREEZE_BATCH_CAP,process_session_write,freeze_stop,process);
             stats.batch_cycles++;stats.write_calls+=b.groups;stats.attempted_blocks+=b.blocks;
             stats.confirmed_blocks+=b.confirmed;stats.uncertain_blocks+=b.uncertain;
-            if(b.uncertain){batch_enabled=false;batch_fault=true;freeze_thr_state=Pause;}
+            if(b.uncertain){release_scratch();batch_enabled=false;batch_fault=true;freeze_thr_state=Pause;}
         }
     }else{
         FreezeCycleResult c=freeze_apply_cycle(heap,title,process_session_write,freeze_stop,process);

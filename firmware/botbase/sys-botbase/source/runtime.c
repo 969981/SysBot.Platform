@@ -67,6 +67,7 @@ void runtime_stop(void)
     free(currentClick); currentClick=NULL;
     detachController();
     detach();
+    freeze_worker_reset();
     clearFreezes(); freeFreezes();
     initialized=false;
 }
