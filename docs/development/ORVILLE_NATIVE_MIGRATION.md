@@ -1,0 +1,50 @@
+# Orville native migration — FREEZE-021B–021E
+
+Status: source audit and proposed acceptance contract, not an implemented dialogue driver. hardware_verified=false.
+
+## Evidence
+
+Original source pinned to [11b61e8868752ba8fbd990837f90dd72104d1045](https://github.com/969981/SysBot.ACNHOrders/tree/11b61e8868752ba8fbd990837f90dd72104d1045): [DodoPositionHelper](https://github.com/969981/SysBot.ACNHOrders/blob/11b61e8868752ba8fbd990837f90dd72104d1045/Bot/Helpers/DodoPositionHelper.cs), [CrossBot](https://github.com/969981/SysBot.ACNHOrders/blob/11b61e8868752ba8fbd990837f90dd72104d1045/Bot/CrossBot.cs). Source-derived timings below are wait parameters, not measured hardware timings or reliable screen observations.
+
+| Strategy | Text speed / input | Online wait | Cleanup | Migration |
+| --- | --- | --- | --- | --- |
+| Normal | ClickConversation writes MaxTextSpeed before a click | 18000ms + extra | 4 B | First; separate text-speed mutation from HID and verify each dialog |
+| Legacy | L held throughout dialogue then released | 20000ms + extra | 6 B | Blocked by neutral-at-end native sequence and 1000ms total limit; needs explicit controller lease design |
+| Gigafast | TextSpeed frozen to 3; editable clickSeq; done prefix | 17000ms + extra | 9 B then unfreeze | Do not copy opaque macro; independent text-speed ownership and step observations required |
+
+Mode selection: experimental wins over legacy. The optional end-of-conversation routine writes zero to TextSpeed and polls with B presses; it is not read-only. CloseGate also writes five zero bytes after dialogue; neither operation belongs in a read-only verification path. CrossBot can retry invalid codes, move anchors and notify an order; these are independent side effects. Do not migrate the original empty-string-permitting regex or publish raw codes into logs.
+
+## Proposed downstream contract
+
+Keep actual order workflow and game-specific dialog classifiers in the downstream ACNH application; existing Platform adapter is an opt-in candidate, not a production order engine.
+
+1. Obtain cooperative exclusive device lifecycle; verify exact build and device identity, airport and Orville anchor; resolve pending freeze ownership and existing order intent.
+2. Observe current dialogue boundary from verified game evidence. A timer, anchor alone, or loading pixel alone is insufficient to infer a menu choice. Unknown/local-play/wrong dialog stops without further inputs.
+3. Persist stable order, operation, step, expected pre/post state and revision before each side-effecting request. Use per-step receipts separate from current coarse OrderCheckpointStore, whose MutationInFlight currently blocks Dodo probing.
+4. Apply only an explicitly approved bounded action, then independently observe expected post-state. On ACK loss/cancellation/identity change, leave unresolved intent and reconcile; never repeat by default. A controller ACK is not a dialogue acknowledgement.
+5. Once opening is independently observed, verify current identity, stable active online session, and matching valid five-byte Dodo code using DodoSessionVerifier. Publish only through a separate downstream durable/idempotent publication mechanism bound to order/session; do not log code or conflate publication with delivery.
+6. Confirm delivery independently and advance monotonically; a committed order is never replayed. Text-speed writes, controller holds, map freeze, gate opening, publication and delivery require separate outcome evidence.
+
+## Proposed observation boundaries (not recovered game UI identifiers)
+
+Airport verified → AtOrville → Dialogue observed → travel/online choice verified → connecting → invite option verified → gate opening → gate active → code verified → publication receipt → delivery reconciliation. Unknown, stale observation, unexpected option, disconnect, cancellation, wrong anchor, or ambiguous input outcome must stop at that boundary. Actual menu signatures and language/layout variants require a captured corpus.
+
+## Acceptance matrix
+
+| ID | Scenario | Required outcome |
+| --- | --- | --- |
+| 021B-01 | Normal mode known menu | One action per verified step, no unobserved continuation |
+| 021B-02 | Wrong anchor or local-play option | No HID/write |
+| 021B-03 | Legacy L hold | Explicit unsupported until controller ownership is proven |
+| 021B-04 | Gigafast / custom macro | Explicit unsupported until independent text-speed lifecycle is proven |
+| 021C-01 | Intent persisted, crash before action | Unresolved until evidence; no automatic replay |
+| 021C-02 | Action applied, ACK lost | One action; reconnect/observe only |
+| 021C-03 | Reopen after committed delivery | No duplicate delivery |
+| 021D-01 | Loading/unknown/corrupt screenshot | No inferred dialogue advance |
+| 021D-02 | Cancel or identity mismatch mid-dialogue | Stop, controller outcome reported separately |
+| 021E-01 | Inactive/changed/mismatched Dodo | No publication |
+| 021E-02 | Valid stable code, same order/session | Separate durable publication intent/receipt |
+| 021E-03 | Publication ACK loss | Reconcile downstream idempotency key; do not republish blindly |
+| 022 | Actual game captures, real USB/TCP, controlled island | Physical verification remains mandatory |
+
+No new HID or game memory mutation in this audit. No main merge, no release, no original source modifications.

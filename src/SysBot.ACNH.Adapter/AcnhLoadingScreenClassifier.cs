@@ -24,8 +24,16 @@ public sealed class AcnhLoadingScreenClassifier
         // Check geometry and encoded format before allocating pixel memory.
         using var data=SKData.CreateCopy(jpeg);
         using var codec=SKCodec.Create(data)??throw new InvalidDataException("Malformed screenshot.");
-        if(codec.EncodedFormat!=SKEncodedImageFormat.Jpeg||codec.Info.Width!=width||codec.Info.Height!=height||codec.FrameCount!=1)
-            throw new InvalidDataException("Unexpected screenshot format or geometry.");
+        // SKCodec.FrameCount documents 0 for still images; native versions may
+        // report one. Neither value is a substitute for a successful pixel decode.
+        // https://learn.microsoft.com/en-us/dotnet/api/skiasharp.skcodec.framecount
+        var format=codec.EncodedFormat;
+        var geometry=codec.Info;
+        if(format!=SKEncodedImageFormat.Jpeg||geometry.Width!=width||geometry.Height!=height)
+            throw new InvalidDataException($"Unexpected screenshot format or geometry: {format}, {geometry.Width}x{geometry.Height}; expected JPEG {width}x{height}.");
+        int frameCount=codec.FrameCount;
+        if(frameCount is <0 or >1)
+            throw new InvalidDataException($"Unexpected screenshot frame count: {frameCount}.");
         var info=new SKImageInfo(width,height,SKColorType.Rgba8888,SKAlphaType.Opaque);
         using var bitmap=new SKBitmap(info);
         if(bitmap.GetPixels()==IntPtr.Zero||codec.GetPixels(info,bitmap.GetPixels())!=SKCodecResult.Success)

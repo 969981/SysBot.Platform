@@ -22,6 +22,18 @@ public sealed class AcnhLoadingScreenClassifierTests
         Assert.That(new AcnhLoadingScreenClassifier(1280,720).IsLoading(Frame(value)),Is.EqualTo(expected));
     }
     [Test]
+    public void StaticJpegMetadataAllowsStillImageFrameCount()
+    {
+        byte[] jpeg=Frame(2);
+        using var data=SKData.CreateCopy(jpeg);
+        using var codec=SKCodec.Create(data)??throw new InvalidDataException("Fixture codec unavailable.");
+        Assert.That(codec.EncodedFormat,Is.EqualTo(SKEncodedImageFormat.Jpeg));
+        Assert.That(codec.Info.Width,Is.EqualTo(1280));
+        Assert.That(codec.Info.Height,Is.EqualTo(720));
+        Assert.That(codec.FrameCount,Is.InRange(0,1));
+        Assert.That(new AcnhLoadingScreenClassifier(1280,720).IsLoading(jpeg),Is.True);
+    }
+    [Test]
     public void RejectsWrongGeometryAndCorruptEnvelope()
     {
         var c=new AcnhLoadingScreenClassifier(1280,720);
