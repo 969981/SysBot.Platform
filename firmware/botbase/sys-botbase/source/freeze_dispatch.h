@@ -1,5 +1,6 @@
 #ifndef BOTBASE_FREEZE_DISPATCH_H
 #define BOTBASE_FREEZE_DISPATCH_H
+#include "sbp2_registry.h"
 #include "freeze_map_protocol.h"
 #define FREEZE_ID_REQUEST 24u
 #define FREEZE_ID_ACK 48u

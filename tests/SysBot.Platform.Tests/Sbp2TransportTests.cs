@@ -74,6 +74,10 @@ public sealed class Sbp2TransportTests
         public int WriteOperations;
         public bool EnableHid,EnableRuntime,DropHidAck,EnableScreenshot;
         public int HidOperations;
+        public bool EnableFreeze,DropFreezeAck;
+        public int FreezeOperations;
+        private ulong freezeGeneration=1;
+        private bool freezeOwned;
         public int Requests;
         public Action? BeforeRead;
         public void Open(){IsOpen=true;pending=null;response.Clear();}
@@ -95,13 +99,26 @@ public sealed class Sbp2TransportTests
         {
             var req=pending!.Value;pending=null;Requests++;
             Assert.That(data.Length,Is.EqualTo(req.PayloadLength));
-            if(req.Command==(ushort)Sbp2Command.Hello && (EnableWrites||EnableHid||EnableRuntime||EnableScreenshot))
+            if(req.Command==(ushort)Sbp2Command.Hello && (EnableWrites||EnableHid||EnableRuntime||EnableScreenshot||EnableFreeze))
             {
                 var negotiated=Respond(req,data);
-                uint offered=(EnableWrites?0x16fu:15u)|(EnableHid?3072u:0u)|(EnableRuntime?512u:0u)|(EnableScreenshot?4096u:0u);
+                uint offered=(EnableWrites?0x16fu:15u)|(EnableHid?3072u:0u)|(EnableRuntime?512u:0u)|(EnableScreenshot?4096u:0u)|(EnableFreeze?8192u:0u);
                 BinaryPrimitives.WriteUInt32LittleEndian(negotiated.Body,offered & BinaryPrimitives.ReadUInt32LittleEndian(data));
-                if(EnableScreenshot)BinaryPrimitives.WriteUInt32LittleEndian(negotiated.Body.AsSpan(4),2097152);
+                if(EnableScreenshot||EnableFreeze)BinaryPrimitives.WriteUInt32LittleEndian(negotiated.Body.AsSpan(4),2097152);
                 foreach(byte b in Encode(negotiated.Header).Concat(negotiated.Body))response.Enqueue(b);
+                return;
+            }
+            if(req.Command==(ushort)Sbp2Command.FreezeOwnership){
+                Assert.That(EnableFreeze,Is.True);
+                var op=BinaryPrimitives.ReadUInt32LittleEndian(data);
+                var ack=data.ToArray();
+                if(op==1){Assert.That(freezeOwned,Is.False);freezeOwned=true;freezeGeneration++;FreezeOperations++;}
+                if(op==2){Assert.That(freezeOwned,Is.True);freezeOwned=false;freezeGeneration++;FreezeOperations++;}
+                BinaryPrimitives.WriteUInt32LittleEndian(ack,op==0?0u:1u);
+                BinaryPrimitives.WriteUInt32LittleEndian(ack.AsSpan(4),freezeOwned?3u:1u);
+                BinaryPrimitives.WriteUInt64LittleEndian(ack.AsSpan(32),freezeGeneration);
+                if(DropFreezeAck)return;
+                foreach(byte b in Encode(req with{Flags=1,PayloadLength=56}).Concat(ack))response.Enqueue(b);
                 return;
             }
             if(req.Command==(ushort)Sbp2Command.WriteMemory || req.Command==(ushort)Sbp2Command.WriteBatch)
@@ -357,5 +374,34 @@ public sealed class Sbp2TransportTests
         Assert.Throws<InvalidDataException>(()=>Sbp2ScreenshotCodec.Decode(new byte[]{5,0,0,0,255,216,255,217}));
         Assert.Throws<ArgumentException>(()=>Sbp2HidCodec.EncodeSequence(Enumerable.Repeat(new Sbp2ControllerStep(250,default),5).ToArray()));
         Assert.That(usb.HidOperations,Is.EqualTo(2));
+    }
+
+    [Test]
+    public async Task FreezeTransportExplicitOptInAndLostAckReconciliation()
+    {
+        var usb=new BinaryUsb{EnableWrites=true,EnableFreeze=true};
+        using var denied=new Sbp2SwitchTransport(usb,true);
+        await denied.ConnectAsync();
+        Assert.That((denied.Negotiated!.Value.Capabilities&Sbp2Capability.FreezeOwnership)==0,Is.True);
+        var acquire=new Sbp2FreezeRequest(Sbp2FreezeOperation.Acquire,new(1,2),3,1,new(4,5));
+        int requests=usb.Requests;
+        Assert.ThrowsAsync<InvalidOperationException>(async()=>await denied.FreezeOwnershipAsync(acquire));
+        Assert.That(usb.Requests,Is.EqualTo(requests));denied.Disconnect();
+        using var transport=new Sbp2SwitchTransport(usb,true,true);
+        await transport.ConnectAsync();
+        Assert.That((transport.Negotiated!.Value.Capabilities&Sbp2Capability.FreezeOwnership)!=0,Is.True);
+        usb.DropFreezeAck=true;
+        Assert.ThrowsAsync<Sbp2FreezeOutcomeUnknownException>(async()=>await transport.FreezeOwnershipAsync(acquire));
+        Assert.That(transport.Connected,Is.False);
+        Assert.That(usb.FreezeOperations,Is.EqualTo(1));
+        usb.DropFreezeAck=false;
+        await transport.ConnectAsync();
+        var state=await transport.FreezeOwnershipAsync(acquire with{Operation=Sbp2FreezeOperation.Observe,Generation=0});
+        Assert.That(state.Evidence,Is.EqualTo(Sbp2FreezeEvidence.Owned));
+        Assert.That(state.Generation,Is.EqualTo(2));
+        Assert.That(usb.FreezeOperations,Is.EqualTo(1));
+        var release=await transport.FreezeOwnershipAsync(acquire with{Operation=Sbp2FreezeOperation.Release,Generation=2});
+        Assert.That(release.Evidence,Is.EqualTo(Sbp2FreezeEvidence.Active));
+        Assert.That(usb.FreezeOperations,Is.EqualTo(2));
     }
 }

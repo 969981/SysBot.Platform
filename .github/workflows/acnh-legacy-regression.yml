@@ -66,7 +66,7 @@ jobs:
       - name: Candidate scene reader and structured SBP2 failure tests
         if: always()
         shell: bash
-        run: dotnet test tests/SysBot.Platform.Tests/SysBot.Platform.Tests.csproj -c Release --filter "FullyQualifiedName~UsbFragmentsReadErrorsAndFaultIsolation|FullyQualifiedName~SceneStateReader|FullyQualifiedName~AirportTransitionTests|FullyQualifiedName~DodoRestoreRecoveryPolicyTests|FullyQualifiedName~AirportAnchorVerifierTests|FullyQualifiedName~OrderCheckpointStoreTests|FullyQualifiedName~FreezePauseLeaseTests|FullyQualifiedName~DodoSessionVerifierTests|FullyQualifiedName~OrderRecoveryCoordinatorTests|FullyQualifiedName~Sbp2FreezeOwnershipCodecTests|FullyQualifiedName~Sbp2FreezeMapCodecTests" --logger "trx;LogFileName=sbp2-read-failure.trx" --results-directory artifacts/acnh-regression
+        run: dotnet test tests/SysBot.Platform.Tests/SysBot.Platform.Tests.csproj -c Release --filter "FullyQualifiedName~UsbFragmentsReadErrorsAndFaultIsolation|FullyQualifiedName~SceneStateReader|FullyQualifiedName~AirportTransitionTests|FullyQualifiedName~DodoRestoreRecoveryPolicyTests|FullyQualifiedName~AirportAnchorVerifierTests|FullyQualifiedName~OrderCheckpointStoreTests|FullyQualifiedName~FreezePauseLeaseTests|FullyQualifiedName~DodoSessionVerifierTests|FullyQualifiedName~OrderRecoveryCoordinatorTests|FullyQualifiedName~Sbp2FreezeOwnershipCodecTests|FullyQualifiedName~Sbp2FreezeMapCodecTests|FullyQualifiedName~Sbp2FreezeTransportCodecTests|FullyQualifiedName~FreezeTransportExplicitOptInAndLostAckReconciliation" --logger "trx;LogFileName=sbp2-read-failure.trx" --results-directory artifacts/acnh-regression
       - name: Native freeze ownership candidate fault tests
         if: always() && runner.os == 'Linux'
         shell: bash
@@ -80,6 +80,8 @@ jobs:
           python3 scripts/generate_sbp2_registry.py --check
           cc -std=c11 -Wall -Wextra -Werror -pedantic firmware/botbase/tests/freeze_map_protocol_tests.c -o /tmp/freeze-map-tests
           /tmp/freeze-map-tests | tee artifacts/acnh-regression/freeze-map-native.txt
+          cc -std=c11 -Wall -Wextra -Werror -pedantic -I firmware/botbase/sys-botbase/source firmware/botbase/tests/freeze_dispatch_tests.c firmware/botbase/sys-botbase/source/{sbp2_session,sbp2_frame}.c -o /tmp/freeze-dispatch-tests
+          /tmp/freeze-dispatch-tests | tee artifacts/acnh-regression/freeze-dispatch-native.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
