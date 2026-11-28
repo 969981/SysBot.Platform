@@ -1,0 +1,22 @@
+name: Create requested v2.5.1 tag
+on:
+  push:
+    branches: [ci/tag-v2.5.1]
+permissions:
+  contents: write
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify main and create immutable lightweight tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: 5d330cbe85216f04d1fb7389e5f10aacf7240810
+        run: |
+          set -euo pipefail
+          current=$(gh api "repos/$REPO/git/ref/heads/main" --jq .object.sha)
+          test "$current" = "$SHA"
+          gh api --method POST "repos/$REPO/git/refs" -f ref=refs/tags/v2.5.1 -f sha="$SHA"
+          actual=$(gh api "repos/$REPO/git/ref/tags/v2.5.1" --jq .object.sha)
+          test "$actual" = "$SHA"
