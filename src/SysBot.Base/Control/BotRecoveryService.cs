@@ -104,7 +104,7 @@ public sealed class BotRecoveryService<T> : IDisposable where T : class, IConsol
             }
             catch (Exception ex)
             {
-                LogUtil.LogError($"Error in bot recovery monitor: {ex.Message}", "Recovery");
+                LogUtil.LogErrorCore("Recovery", $"Error in bot recovery monitor: {ex.Message}");
             }
         }
     }
@@ -139,7 +139,7 @@ public sealed class BotRecoveryService<T> : IDisposable where T : class, IConsol
                     if (uptime.TotalSeconds >= _config.MinimumStableUptimeSeconds)
                     {
                         state.ConsecutiveFailures = 0;
-                        LogUtil.LogInfo("Recovery", $"Bot {botName} has been stable for {uptime.TotalMinutes:F1} minutes. Resetting recovery attempts.");
+                        LogUtil.LogInfoCore("Recovery", $"Bot {botName} has been stable for {uptime.TotalMinutes:F1} minutes. Resetting recovery attempts.");
                     }
                 }
             }
@@ -172,7 +172,7 @@ public sealed class BotRecoveryService<T> : IDisposable where T : class, IConsol
         // Check if we've exceeded max attempts
         if (state.ConsecutiveFailures >= _config.MaxRecoveryAttempts)
         {
-            LogUtil.LogError($"Bot {botName} has exceeded maximum recovery attempts ({_config.MaxRecoveryAttempts})", "Recovery");
+            LogUtil.LogErrorCore("Recovery", $"Bot {botName} has exceeded maximum recovery attempts ({_config.MaxRecoveryAttempts})");
             return false;
         }
 
@@ -183,7 +183,7 @@ public sealed class BotRecoveryService<T> : IDisposable where T : class, IConsol
         // Check crash frequency
         if (state.CrashHistory.Count >= _config.MaxCrashesInWindow)
         {
-            LogUtil.LogError($"Bot {botName} has crashed {state.CrashHistory.Count} times in the last {_config.CrashHistoryWindowMinutes} minutes. Disabling recovery.", "Recovery");
+            LogUtil.LogErrorCore("Recovery", $"Bot {botName} has crashed {state.CrashHistory.Count} times in the last {_config.CrashHistoryWindowMinutes} minutes. Disabling recovery.");
             return false;
         }
 
@@ -225,7 +225,7 @@ public sealed class BotRecoveryService<T> : IDisposable where T : class, IConsol
                 AttemptNumber = state.ConsecutiveFailures 
             });
 
-            LogUtil.LogInfo($"Attempting recovery for bot {botName} (attempt {state.ConsecutiveFailures}/{_config.MaxRecoveryAttempts})", "Recovery");
+            LogUtil.LogInfoCore("Recovery", $"Attempting recovery for bot {botName} (attempt {state.ConsecutiveFailures}/{_config.MaxRecoveryAttempts})");
 
             if (_config.NotifyOnRecoveryAttempt)
             {
@@ -252,7 +252,7 @@ public sealed class BotRecoveryService<T> : IDisposable where T : class, IConsol
                 }
                 catch (Exception ex)
                 {
-                    LogUtil.LogError($"Failed to start bot {botName}: {ex.Message}", "Recovery");
+                    LogUtil.LogErrorCore("Recovery", $"Failed to start bot {botName}: {ex.Message}");
                     throw;
                 }
             }).ConfigureAwait(false);
@@ -262,7 +262,7 @@ public sealed class BotRecoveryService<T> : IDisposable where T : class, IConsol
 
             if (bot.IsRunning)
             {
-                LogUtil.LogInfo($"Successfully recovered bot {botName}", "Recovery");
+                LogUtil.LogInfoCore("Recovery", $"Successfully recovered bot {botName}");
                 RecoverySucceeded?.Invoke(this, new BotRecoveryEventArgs 
                 { 
                     BotName = botName, 
@@ -277,7 +277,7 @@ public sealed class BotRecoveryService<T> : IDisposable where T : class, IConsol
         }
         catch (Exception ex)
         {
-            LogUtil.LogError($"Recovery failed for bot {botName}: {ex.Message}", "Recovery");
+            LogUtil.LogErrorCore("Recovery", $"Recovery failed for bot {botName}: {ex.Message}");
             
             if (state.ConsecutiveFailures >= _config.MaxRecoveryAttempts && _config.NotifyOnRecoveryFailure)
             {
@@ -349,7 +349,7 @@ public sealed class BotRecoveryService<T> : IDisposable where T : class, IConsol
     public void EnableRecovery()
     {
         _config.EnableRecovery = true;
-        LogUtil.LogInfo("Bot recovery service enabled", "Recovery");
+        LogUtil.LogInfoCore("Recovery", "Bot recovery service enabled");
     }
     
     /// <summary>
@@ -358,7 +358,7 @@ public sealed class BotRecoveryService<T> : IDisposable where T : class, IConsol
     public void DisableRecovery()
     {
         _config.EnableRecovery = false;
-        LogUtil.LogInfo("Bot recovery service disabled", "Recovery");
+        LogUtil.LogInfoCore("Recovery", "Bot recovery service disabled");
     }
 }
 

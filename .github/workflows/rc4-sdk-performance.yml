@@ -1,0 +1,43 @@
+name: RC4 SDK flavor offline performance
+on:
+  push:
+    branches: [feat/acnh-legacy-compat-rc4]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  abba:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        comparison: [rc3-modern, legacy-overhead]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: 10.0.x
+      - name: Compare exact SDK builds with common ABBA harness
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --exit-code ad5481683ad3cdc7ea2c203926916f766688f162 HEAD -- firmware protocol
+          if [[ "${{ matrix.comparison }}" == "rc3-modern" ]]; then
+            baseline=ad5481683ad3cdc7ea2c203926916f766688f162
+            flavor=modern
+          else
+            baseline=HEAD
+            flavor=legacy
+          fi
+          python3 scripts/run_legacy_benchmark_comparison.py --baseline "$baseline" --candidate HEAD --baseline-flavor modern --candidate-flavor "$flavor" --iterations 100 --output "$RUNNER_TEMP/rc4-performance"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: rc4-perf-${{ matrix.os }}-${{ matrix.comparison }}-${{ github.sha }}
+          path: ${{ runner.temp }}/rc4-performance/
+          if-no-files-found: warn
+          retention-days: 14

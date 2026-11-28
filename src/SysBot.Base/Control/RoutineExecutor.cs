@@ -81,7 +81,16 @@ namespace SysBot.Base
             Connection.Disconnect();
         }
 
+#if ACNH_LEGACY
+        // Older executor subclasses did not implement this operation. No device I/O by default.
+        public virtual Task SetController(ControllerType Controller, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        }
+#else
         public abstract Task SetController(ControllerType Controller, CancellationToken token);
+#endif
 
         public abstract void SoftStop();
     }

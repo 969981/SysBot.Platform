@@ -4,10 +4,17 @@ using System.Threading.Tasks;
 
 namespace SysBot.Base;
 
+#if ACNH_LEGACY
+public class BotSource<T>(RoutineExecutor<T> bot) : IDisposable
+    where T : class, IConsoleBotConfig
+{
+    public readonly RoutineExecutor<T> Bot = bot;
+#else
 public class BotSource<T>(RoutineExecutor<T> Bot) : IDisposable
     where T : class, IConsoleBotConfig
 {
     public readonly RoutineExecutor<T> Bot = Bot;
+#endif
 
     private CancellationTokenSource Source = new();
 
@@ -126,24 +133,24 @@ public class BotSource<T>(RoutineExecutor<T> Bot) : IDisposable
         var ae = finishedTask.Exception;
         if (ae == null)
         {
-            LogUtil.LogError("Bot has stopped without error.", ident);
+            LogUtil.LogErrorCore(ident, "Bot has stopped without error.");
             return;
         }
 
-        LogUtil.LogError("Bot has crashed!", ident);
+        LogUtil.LogErrorCore(ident, "Bot has crashed!");
 
         if (!string.IsNullOrEmpty(ae.Message))
-            LogUtil.LogError("Aggregate message: " + ae.Message, ident);
+            LogUtil.LogErrorCore(ident, "Aggregate message: " + ae.Message);
 
         var st = ae.StackTrace;
         if (!string.IsNullOrEmpty(st))
-            LogUtil.LogError("Aggregate stacktrace: " + st, ident);
+            LogUtil.LogErrorCore(ident, "Aggregate stacktrace: " + st);
 
         foreach (var e in ae.InnerExceptions)
         {
             if (!string.IsNullOrEmpty(e.Message))
-                LogUtil.LogError("Inner message: " + e.Message, ident);
-            LogUtil.LogError("Inner stacktrace: " + e.StackTrace, ident);
+                LogUtil.LogErrorCore(ident, "Inner message: " + e.Message);
+            LogUtil.LogErrorCore(ident, "Inner stacktrace: " + e.StackTrace);
         }
     }
 }

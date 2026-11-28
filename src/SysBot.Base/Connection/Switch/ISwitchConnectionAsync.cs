@@ -9,9 +9,22 @@ namespace SysBot.Base;
 /// </summary>
 public interface ISwitchConnectionAsync : IConsoleConnectionAsync
 {
+#if ACNH_LEGACY
+    new Task<byte[]> PixelPeek(CancellationToken token);
+#endif
+#if ACNH_LEGACY
+    Task<string> GetBotbaseVersion(CancellationToken token) =>
+        Task.FromException<string>(new System.NotSupportedException("This legacy connection does not implement the optional query."));
+#else
     Task<string> GetBotbaseVersion(CancellationToken token);
+#endif
 
+#if ACNH_LEGACY
+    Task<string> GetGameInfo(string info, CancellationToken token) =>
+        Task.FromException<string>(new System.NotSupportedException("This legacy connection does not implement the optional query."));
+#else
     Task<string> GetGameInfo(string info, CancellationToken token);
+#endif
 
     Task<ulong> GetHeapBaseAsync(CancellationToken token);
 
@@ -19,7 +32,12 @@ public interface ISwitchConnectionAsync : IConsoleConnectionAsync
 
     Task<string> GetTitleID(CancellationToken token);
 
+#if ACNH_LEGACY
+    Task<bool> IsProgramRunning(ulong pid, CancellationToken token) =>
+        Task.FromException<bool>(new System.NotSupportedException("This legacy connection does not implement the optional query."));
+#else
     Task<bool> IsProgramRunning(ulong pid, CancellationToken token);
+#endif
 
     Task<ulong> PointerAll(IEnumerable<long> jumps, CancellationToken token);
 

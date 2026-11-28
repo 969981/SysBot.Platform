@@ -1,0 +1,45 @@
+name: RC4 ACNH read profiles and Freeze encoding
+on:
+  push:
+    branches: [feat/acnh-legacy-compat-rc4]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  profiles:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: 10.0.x
+      - name: Build exact Legacy SDK and candidate profile harness
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --exit-code ad5481683ad3cdc7ea2c203926916f766688f162 HEAD -- firmware protocol
+          mkdir -p "$RUNNER_TEMP/profile-perf"
+          dotnet build src/SysBot.Base/SysBot.Base.csproj -c Release -p:AcnhLegacy=true
+          sdk="$PWD/src/SysBot.Base/bin/Release/net10.0/SysBot.Base.dll"
+          nativepath() { cygpath -m "$1" 2>/dev/null || printf '%s' "$1"; }
+          dotnet build tests/AcnhOriginalBenchmark/AcnhOriginalBenchmark.csproj -c Release -p:BenchmarkSdkDll="$(nativepath "$sdk")" -p:BenchmarkNLogVersion=5.4.0 -p:BenchmarkCandidateProfiles=true -o "$RUNNER_TEMP/profile-harness"
+          cmp "$sdk" "$RUNNER_TEMP/profile-harness/SysBot.Base.dll"
+          hash=$(sha256sum < "$sdk" | cut -d ' ' -f1)
+          [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s\n' "$hash" > "$RUNNER_TEMP/profile-perf/candidate.sha256"
+          dotnet "$RUNNER_TEMP/profile-harness/AcnhOriginalBenchmark.dll" "$RUNNER_TEMP/profile-perf/profiles.json" "$hash" profiles
+          python3 scripts/validate_acnh_profile_benchmark.py "$RUNNER_TEMP/profile-perf/profiles.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: rc4-profile-perf-${{ matrix.os }}-${{ github.sha }}
+          path: ${{ runner.temp }}/profile-perf/
+          if-no-files-found: warn
+          retention-days: 14

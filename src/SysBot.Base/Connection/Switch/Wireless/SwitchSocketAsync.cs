@@ -177,6 +177,9 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
         }
     }
 
+    /// <summary>Legacy constructor using the standard RC3 response deadline.</summary>
+    public SwitchSocketAsync(IWirelessConnectionConfig cfg) : this(cfg, DefaultResponseTimeout) { }
+
     protected SwitchSocketAsync(IWirelessConnectionConfig cfg, TimeSpan responseTimeout) : base(cfg)
     {
         ResponseTimeout = responseTimeout;
@@ -488,11 +491,19 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
     }
 
     /// <summary> Serialize direct button and other no-response commands. </summary>
+#if ACNH_LEGACY
+    public Task<int> SendAsync(byte[] buffer, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(buffer);
+        return SendOwnedAsync((byte[])buffer.Clone(), token).AsTask();
+    }
+#else
     public ValueTask<int> SendAsync(byte[] buffer, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(buffer);
         return SendOwnedAsync((byte[])buffer.Clone(), token);
     }
+#endif
 
     internal async ValueTask<int> SendOwnedAsync(byte[] buffer, CancellationToken token)
     {

@@ -11,5 +11,17 @@ public interface IConsoleConnectionSync : IConsoleConnection
 
     int Send(byte[] buffer);
 
+#if ACNH_LEGACY
+    void WriteBytes(ReadOnlySpan<byte> data, uint offset) => WriteBytes(data.ToArray(), offset);
+    void WriteBytes(byte[] data, uint offset);
+#else
     void WriteBytes(ReadOnlySpan<byte> data, uint offset);
+
+    // Legacy CLR signature; uses the existing bounded transport.
+    void WriteBytes(byte[] data, uint offset)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        WriteBytes((ReadOnlySpan<byte>)data, offset);
+    }
+#endif
 }

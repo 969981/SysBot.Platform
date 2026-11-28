@@ -132,7 +132,7 @@ public class RecoverableBotSource<T> : BotSource<T> where T : class, IConsoleBot
             if (!_isIntentionallyStopped && !IsStopping && !cancellationToken.IsCancellationRequested)
             {
                 _lastCrashTime = DateTime.UtcNow;
-                LogUtil.LogError($"Bot {Bot.Connection.Name} has crashed unexpectedly!", "Recovery");
+                LogUtil.LogErrorCore("Recovery", $"Bot {Bot.Connection.Name} has crashed unexpectedly!");
                 
                 // The recovery service will handle the restart if enabled
             }
@@ -143,7 +143,7 @@ public class RecoverableBotSource<T> : BotSource<T> where T : class, IConsoleBot
         }
         catch (Exception ex)
         {
-            LogUtil.LogError($"Error in bot monitoring for {Bot.Connection.Name}: {ex.Message}", "Recovery");
+            LogUtil.LogErrorCore("Recovery", $"Error in bot monitoring for {Bot.Connection.Name}: {ex.Message}");
         }
     }
 

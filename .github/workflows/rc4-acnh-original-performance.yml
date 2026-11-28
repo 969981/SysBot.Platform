@@ -1,0 +1,75 @@
+name: RC4 original ACNH DLL performance
+on:
+  push:
+    branches: [feat/acnh-legacy-compat-rc4]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  abba:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: 10.0.x
+      - name: Pin actual binaries and build common API harness
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --exit-code ad5481683ad3cdc7ea2c203926916f766688f162 HEAD -- firmware protocol
+          mkdir -p "$RUNNER_TEMP/original-perf"
+          git init "$RUNNER_TEMP/acnh"
+          git -C "$RUNNER_TEMP/acnh" remote add origin https://github.com/969981/SysBot.ACNHOrders.git
+          git -C "$RUNNER_TEMP/acnh" fetch --depth 1 origin 11b61e8868752ba8fbd990837f90dd72104d1045
+          test "$(git -C "$RUNNER_TEMP/acnh" rev-parse FETCH_HEAD:deps/SysBot.Base.dll)" = f8847c1a0d7f343fb03b427f6b0520401a1dbb7c
+          old="$RUNNER_TEMP/acnh/SysBot.Base.dll"
+          git -C "$RUNNER_TEMP/acnh" show FETCH_HEAD:deps/SysBot.Base.dll > "$old"
+          echo "a76f030516f002e6544079bc6ddcd6d4ac4fa836bf6a27619dec6adb0f1631e5  $old" | sha256sum -c -
+          dotnet build src/SysBot.Base/SysBot.Base.csproj -c Release -p:AcnhLegacy=true
+          new="$PWD/src/SysBot.Base/bin/Release/net10.0/SysBot.Base.dll"
+          project=tests/AcnhOriginalBenchmark/AcnhOriginalBenchmark.csproj
+          nativepath() { cygpath -m "$1" 2>/dev/null || printf '%s' "$1"; }
+          dotnet build "$project" -c Release -p:BenchmarkSdkDll="$(nativepath "$old")" -p:BenchmarkNLogVersion=4.7.6 -o "$RUNNER_TEMP/bench-original"
+          cmp "$old" "$RUNNER_TEMP/bench-original/SysBot.Base.dll"
+          rm -rf tests/AcnhOriginalBenchmark/obj tests/AcnhOriginalBenchmark/bin
+          dotnet build "$project" -c Release -p:BenchmarkSdkDll="$(nativepath "$new")" -p:BenchmarkNLogVersion=5.4.0 -o "$RUNNER_TEMP/bench-candidate"
+          cmp "$new" "$RUNNER_TEMP/bench-candidate/SysBot.Base.dll"
+          # Read stdin, not a Windows filename: GNU sha256sum can escape backslashes
+          # by prefixing the digest with a backslash when printing file names.
+          old_hash=$(sha256sum < "$old" | cut -d ' ' -f1)
+          new_hash=$(sha256sum < "$new" | cut -d ' ' -f1)
+          test "$old_hash" = a76f030516f002e6544079bc6ddcd6d4ac4fa836bf6a27619dec6adb0f1631e5
+          [[ "$new_hash" =~ ^[0-9a-f]{64}$ ]]
+          test "$old_hash" != "$new_hash"
+          printf '%s\n' "$old_hash" > "$RUNNER_TEMP/original-perf/original.sha256"
+          printf '%s\n' "$new_hash" > "$RUNNER_TEMP/original-perf/candidate.sha256"
+      - name: ABBA loopback comparison
+        shell: bash
+        run: |
+          set -euo pipefail
+          i=0
+          for flavor in original candidate candidate original; do
+            i=$((i+1))
+            dir="$RUNNER_TEMP/bench-$flavor"
+            hash=$(cat "$RUNNER_TEMP/original-perf/$flavor.sha256")
+            [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+            test "$(sha256sum < "$dir/SysBot.Base.dll" | cut -d ' ' -f1)" = "$hash"
+            echo "Round $i: $flavor expected SHA256=$hash"
+            dotnet "$dir/AcnhOriginalBenchmark.dll" "$RUNNER_TEMP/original-perf/$(printf '%02d' "$i")-$flavor.json" "$hash"
+          done
+          python3 scripts/compare_acnh_original_benchmark.py "$RUNNER_TEMP/original-perf"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: acnh-original-perf-${{ matrix.os }}-${{ github.sha }}
+          path: ${{ runner.temp }}/original-perf/
+          if-no-files-found: warn
+          retention-days: 14

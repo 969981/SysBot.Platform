@@ -17,10 +17,10 @@ public static class EchoUtil
             }
             catch (Exception ex)
             {
-                LogUtil.LogInfo($"Exception: {ex} occurred while trying to echo: {message} to the forwarder: {fwd}", "Echo");
+                LogUtil.LogInfoCore("Echo", $"Exception: {ex} occurred while trying to echo: {message} to the forwarder: {fwd}");
                 LogUtil.LogSafe(ex, "Echo");
             }
         }
-        LogUtil.LogInfo(message, "Echo");
+        LogUtil.LogInfoCore("Echo", message);
     }
 }

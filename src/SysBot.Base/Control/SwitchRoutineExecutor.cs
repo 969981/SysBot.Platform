@@ -63,6 +63,21 @@ namespace SysBot.Base
             SwitchConnection = connect;
         }
 
+        /// <summary>Legacy version query; forwards to the validated SDK query path.</summary>
+        public static Task<string> GetVersionAsync(ISwitchConnectionAsync connection, CancellationToken token)
+            => connection.GetBotbaseVersion(token);
+
+        /// <summary>Legacy screenshot comparison over the existing validated PixelPeek transport.</summary>
+        public static async Task<bool> CompareScreenImageAsync(ISwitchConnectionAsync connection, IScreenshotComparer comparer, CancellationToken token)
+        {
+            System.ArgumentNullException.ThrowIfNull(connection);
+            System.ArgumentNullException.ThrowIfNull(comparer);
+            var bytes = await connection.PixelPeek(token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            using var screen = new SwitchScreenshot(bytes);
+            return comparer.Compare(screen);
+        }
+
         public async Task Click(SwitchButton b, int delay, CancellationToken token)
         {
             await Connection.SendAsync(SwitchCommand.Click(b, UseCRLF), token).ConfigureAwait(false);

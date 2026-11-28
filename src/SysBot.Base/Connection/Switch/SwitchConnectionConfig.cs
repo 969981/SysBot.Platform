@@ -13,10 +13,18 @@ public record SwitchConnectionConfig : ISwitchConnectionConfig, IWirelessConnect
     public SwitchProtocol Protocol { get; set; }
 
     /// <inheritdoc/>
+#if ACNH_LEGACY
+    public string IP { get; set; } = string.Empty;
+#else
     public string IP { get; init; } = string.Empty;
+#endif
 
     /// <inheritdoc/>
+#if ACNH_LEGACY
+    public int Port { get; set; } = 6000;
+#else
     public int Port { get; init; } = 6000;
+#endif
 
     /// <inheritdoc/>
     public bool UseCRLF => Protocol is WiFi;

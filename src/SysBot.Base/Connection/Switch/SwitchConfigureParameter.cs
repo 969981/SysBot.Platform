@@ -20,18 +20,30 @@ public enum SwitchConfigureParameter
     /// </summary>
     echoCommands,
 
-    controllerType,
+#if ACNH_LEGACY
+    controllerType = 5,
+#else
+    controllerType = 3,
+#endif
 
     /// <summary>
     /// Amount of time (milliseconds) Hid polling rate for virtual functions
     /// </summary>
-    pollRate,
+#if ACNH_LEGACY
+    pollRate = 3,
+#else
+    pollRate = 4,
+#endif
 
     /// <summary>
     /// Amount of time (milliseconds) to sleep between Hid keypresses
     /// </summary>
-    keySleepTime,
-    printDebugResultCodes,
-    fingerDiameter,
-    freezeRate,
+#if ACNH_LEGACY
+    keySleepTime = 4,
+#else
+    keySleepTime = 5,
+#endif
+    printDebugResultCodes = 6,
+    fingerDiameter = 7,
+    freezeRate = 8,
 }
