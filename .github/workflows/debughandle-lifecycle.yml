@@ -20,6 +20,10 @@ jobs:
           mkdir -p artifacts/debug-lifecycle
           /tmp/debug-matrix > artifacts/debug-lifecycle/synthetic-matrix.jsonl
           python3 "$d/validate_matrix.py" artifacts/debug-lifecycle/synthetic-matrix.jsonl
+          python3 "$d/test_analyze_device_report.py" artifacts/debug-lifecycle/synthetic-matrix.jsonl /tmp/dhl-synthetic-device.jsonl
+          python3 "$d/analyze_device_report.py" /tmp/dhl-synthetic-device.jsonl --synthetic-fixture --output artifacts/debug-lifecycle/synthetic-analysis.json
+          c++ -std=c++17 -O2 -Wall -Wextra -Werror -fno-exceptions -fno-rtti "$d/test_kernel_timing_core.cpp" -o /tmp/dhl-kernel-core
+          /tmp/dhl-kernel-core
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: debug-lifecycle-synthetic-matrix
