@@ -1,7 +1,7 @@
 {
-  "sdk": "0.1.0-preview.1",
-  "cli": "0.1.0-preview.1",
-  "firmware": "0.1.0-preview.1",
+  "sdk": "2.5.0-preview.1",
+  "cli": "2.5.0-preview.1",
+  "firmware": "2.5.0-preview.1",
   "protocol": "1",
   "channel": "preview",
   "hardware_verified": false

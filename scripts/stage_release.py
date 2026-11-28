@@ -29,6 +29,8 @@ for artifact,kind in targets.items():
     else:
         m=json.loads((root/"manifest.json").read_text())
         assert m["commit"]==sha and m["target"]==kind and not m["hardware_verified"]
+        if kind=="platform":
+            assert m["firmware_version"]==versions["firmware"] and m["protocol_version"]==versions["protocol"] and m["channel"]==versions["channel"]
         modes={"wifi"} if kind=="legacy-tcp" else {"wifi","usb"}
         assert {i["mode"] for i in m["installations"]}==modes
         assert len(m["installations"])==len(modes)
