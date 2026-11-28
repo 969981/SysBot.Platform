@@ -14,13 +14,14 @@
 void poke(u64 offset, u64 size, u8* val)
 {
     if (!val || !size || size > BOTBASE_RESPONSE_CAP || size - 1 > UINT64_MAX - offset) return;
-    attach();
+    if (!attach()) return;
     writeMem(offset, size, val);
     detach();
 }
 
 void writeMem(u64 offset, u64 size, u8* val)
 {
+    if (!debughandle) return;
     Result rc = svcWriteDebugProcessMemory(debughandle, val, offset, size);
     if (R_FAILED(rc) && debugResultCodes)
         printf("svcWriteDebugProcessMemory: %d\n", rc);
@@ -34,7 +35,7 @@ void peek(u64 offset, u64 size)
     if (!size) { response_empty(); return; }
     u8* out = malloc(size);
     if (!out) { response_empty(); return; }
-    attach();
+    if (!attach()) { free(out); response_empty(); return; }
     Result rc = readMem(out, offset, size);
     detach();
     if (R_FAILED(rc)) response_empty();
@@ -48,7 +49,7 @@ void peekInfinite(u64 offset, u64 size)
     if (!size) { response_empty(); return; }
     u8* out = malloc(size);
     if (!out) { response_empty(); return; }
-    attach();
+    if (!attach()) { free(out); response_empty(); return; }
     bool ok = true;
     for (u64 pos = 0; pos < size;) {
         u64 n = size - pos > MAX_LINE_LENGTH ? MAX_LINE_LENGTH : size - pos;
@@ -72,7 +73,7 @@ void peekMulti(u64* offset, u64* size, u64 count)
     if (!total) { response_empty(); return; }
     u8* out = malloc(total);
     if (!out) { response_empty(); return; }
-    attach();
+    if (!attach()) { free(out); response_empty(); return; }
     bool ok = true;
     u64 pos = 0;
     for (u64 i = 0; i < count; ++i) {

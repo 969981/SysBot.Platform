@@ -7,7 +7,6 @@
 
 extern bool echoCommands;
 static bool faulted;
-static bool replied;
 static char line[BOTBASE_LINE_CAP];
 
 void sendUsbResponse(USBResponse response)
@@ -21,16 +20,17 @@ void sendUsbResponse(USBResponse response)
         memset(header, 0, sizeof(header));
         response.size = 0;
     }
-    replied = true;
     if (usbCommsWrite(header, sizeof(header)) != sizeof(header) ||
         (response.size && usbCommsWrite(response.data, response.size) != response.size))
         faulted = true;
 }
 
-void botbase_usb_reply_bytes(const void* data, size_t size)
+static bool usb_write(void* context, const void* data, size_t size)
 {
+    (void)context;
     USBResponse response = { .size = size, .data = (void*)data };
     sendUsbResponse(response);
+    return !faulted;
 }
 
 void usbMainLoop(void)
@@ -67,19 +67,10 @@ void usbMainLoop(void)
         line[payload] = '\r';
         line[payload + 1] = '\n';
         line[payload + 2] = 0;
-        bool expects = botbase_expects_reply(line);
-        replied = false;
+        response_bind((ResponseSink){ .binary = true, .write = usb_write, .context = NULL });
         botbase_dispatch_line(line);
-        if (expects && !replied && !faulted)
-        {
-            USBResponse empty = { .size = 0, .data = NULL };
-            sendUsbResponse(empty);
-        }
-        if (echoCommands && !faulted)
-        {
-            USBResponse echo = { .size = payload + 3, .data = line };
-            sendUsbResponse(echo);
-        }
+        if (echoCommands && !faulted) response_echo(line, payload + 3);
+        if (!response_unbind()) faulted = true;
         svcSleepThread(mainLoopSleepTime * 1000000L);
     }
 }

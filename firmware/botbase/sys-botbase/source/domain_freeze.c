@@ -29,6 +29,7 @@ int command_freeze(int argc, char** argv)
         u64 offset = parseStringToInt(argv[1]);
         u64 size = 0;
         u8* data = parseStringToByteBuffer(argv[2], &size);
+        if (!data || !size) { free(data); return 0; }
         addToFreezeMap(offset, data, size, meta.titleID);
     return 0;
 }

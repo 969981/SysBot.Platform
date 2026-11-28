@@ -44,6 +44,25 @@ jobs:
           docker run --rm -v "$PWD:/workspace" -w "/workspace/firmware/upstream/${{ matrix.firmware }}" devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282 make
           find "firmware/upstream/${{ matrix.firmware }}" -name '*.nsp' -print
           test -s "firmware/upstream/${{ matrix.firmware }}/sys-botbase/sys-botbase.nsp"
+      - name: Package upstream firmware
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${{ matrix.firmware }}" in
+            sys-botbase) kind=legacy-tcp ;;
+            usb-botbase) kind=legacy-koi ;;
+            *) exit 1 ;;
+          esac
+          python3 scripts/package_firmware.py --target "$kind" --output "dist/$kind" --commit "$(git rev-parse HEAD)" --run-id "$GITHUB_RUN_ID"
+          (cd "dist/$kind" && sha256sum -c SHA256SUMS)
+      - name: Upload upstream firmware bundle
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: firmware-${{ matrix.firmware }}-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
   protocol:
     name: Protocol source consistency
     runs-on: ubuntu-latest
@@ -52,6 +71,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - run: python3 scripts/validate_protocol.py
       - run: python3 scripts/generate_protocol_docs.py --check
+      - run: python3 -m unittest discover -s scripts -p test_package_firmware.py -v
   unified-firmware:
     name: Firmware / platform candidate
     runs-on: ubuntu-latest
@@ -70,3 +90,16 @@ jobs:
           docker run --rm -v "$PWD:/workspace" -w /workspace/firmware/botbase devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282 make
           test -s firmware/botbase/sys-botbase/sys-botbase.nsp
           sha256sum firmware/botbase/sys-botbase/sys-botbase.nsp
+
+      - name: Package platform firmware
+        run: |
+          python3 scripts/package_firmware.py --target platform --output dist/platform --commit "$(git rev-parse HEAD)" --run-id "$GITHUB_RUN_ID"
+          (cd dist/platform && sha256sum -c SHA256SUMS)
+      - name: Upload platform firmware bundle
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: firmware-platform-${{ github.sha }}
+          path: dist/platform/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0

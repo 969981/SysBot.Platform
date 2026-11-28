@@ -12,24 +12,22 @@
 
 
 Handle debughandle = 0;
-void attach()
+bool attach(void)
 {
+    detach();
     u64 pid = 0;
     Result rc = pmdmntGetApplicationProcessId(&pid);
-    if (R_FAILED(rc) && debugResultCodes)
-        printf("pmdmntGetApplicationProcessId: %d\n", rc);
-
-    if (debughandle != 0)
-        svcCloseHandle(debughandle);
-
+    if (R_FAILED(rc) || !pid) return false;
     rc = svcDebugActiveProcess(&debughandle, pid);
-    if (R_FAILED(rc) && debugResultCodes)
-        printf("svcDebugActiveProcess: %d\n", rc);
+    if (R_FAILED(rc)) { debughandle = 0; return false; }
+    return debughandle != 0;
 }
 
-void detach() {
-    if (debughandle != 0)
-        svcCloseHandle(debughandle);
+void detach(void)
+{
+    Handle old = debughandle;
+    debughandle = 0;
+    if (old) svcCloseHandle(old);
 }
 
 u64 getMainNsoBase(u64 pid) {
@@ -54,7 +52,8 @@ u64 getMainNsoBase(u64 pid) {
 
 u64 getHeapBase(Handle handle) {
     u64 heap_base = 0;
-    Result rc = svcGetInfo(&heap_base, InfoType_HeapRegionAddress, debughandle, 0);
+    if (!handle) return 0;
+    Result rc = svcGetInfo(&heap_base, InfoType_HeapRegionAddress, handle, 0);
     if (R_FAILED(rc) && debugResultCodes)
         printf("svcGetInfo: %d\n", rc);
 
@@ -135,7 +134,7 @@ void getBuildID(MetaData* meta, u64 pid) {
 
 MetaData getMetaData() {
     MetaData meta;
-    attach();
+    if (!attach()) { memset(&meta, 0, sizeof(meta)); return meta; }
     u64 pid = 0;
     Result rc = pmdmntGetApplicationProcessId(&pid);
     if (R_FAILED(rc)) {

@@ -28,3 +28,6 @@ CI 保留原来的六项 Job。候选固件新增两个宿主机测试程序中�
 - 完整参数语法与所有异常路径；echo/debug 仍可能造成额外 stdout 内容。
 - 响应层目前保留 stdout 路由，尚非彻底独立的 transport sink；无统一错误码或请求 ID。
 - 内存写入仍无 ACK，不提供原子事务或自动重放。
+
+## Runtime / ResponseSink V1
+见 [RUNTIME.md](RUNTIME.md)。公共响应不再通过 stdout；worker 生命周期由 runtime.c 管理，实机及共享状态竞态待验证。

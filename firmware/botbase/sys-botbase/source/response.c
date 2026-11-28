@@ -1,31 +1,74 @@
 #include "response.h"
-extern bool usb;
-extern void botbase_usb_reply_bytes(const void* data, size_t size);
 #include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
 
-static bool emitted;
+static ResponseSink sink;
+static bool emitted, failed;
+void response_bind(ResponseSink value) { sink = value; emitted = failed = false; }
+bool response_unbind(void) { bool ok = !failed; sink = (ResponseSink){0}; return ok; }
+bool response_failed(void) { return failed; }
 void response_begin(void) { emitted = false; }
 bool response_emitted(void) { return emitted; }
-static void binary(const void* data, size_t size)
+static void write_part(const void* data, size_t size)
 {
-    botbase_usb_reply_bytes(data, size);
+    if (!failed && (!sink.write || !sink.write(sink.context, data, size))) failed = true;
 }
-void response_empty(void) { emitted = true; if (usb) binary(NULL, 0); else printf("\n"); }
+static bool start(void)
+{
+    if (emitted) { failed = true; return false; }
+    emitted = true;
+    return !failed;
+}
+static void line(const char* data, size_t size)
+{
+    if (size) write_part(data, size);
+    write_part("\n", 1);
+}
+static void number(uint64_t value, unsigned width, const char* text)
+{
+    if (!start()) return;
+    if (sink.binary) {
+        uint8_t bytes[8];
+        for (unsigned i = 0; i < width; ++i) bytes[i] = (uint8_t)(value >> (8*i));
+        write_part(bytes, width);
+    } else line(text, strlen(text));
+}
+bool response_echo(const void* data, size_t size)
+{
+    if (sink.binary) write_part(data, size);
+    else line(data, size);
+    return !failed;
+}
+void response_empty(void) { if (!start()) return; if (sink.binary) write_part(NULL, 0); else line("", 0); }
 void response_bytes(const void* data, size_t size, bool lower_hex)
-{ emitted = true;
-    if (usb) { binary(data, size); return; }
+{
+    if (!start()) return;
+    if (sink.binary) { write_part(data, size); return; }
     const uint8_t* bytes = data;
-    for (size_t i = 0; i < size; ++i) printf(lower_hex ? "%02x" : "%02X", bytes[i]);
-    printf("\n");
+    const char* alphabet = lower_hex ? "0123456789abcdef" : "0123456789ABCDEF";
+    char chunk[512];
+    for (size_t pos = 0; pos < size && !failed;) {
+        size_t n = size - pos > sizeof(chunk)/2 ? sizeof(chunk)/2 : size-pos;
+        for (size_t i = 0; i < n; ++i) {
+            chunk[2*i] = alphabet[bytes[pos+i] >> 4];
+            chunk[2*i+1] = alphabet[bytes[pos+i] & 15];
+        }
+        write_part(chunk, n*2); pos += n;
+    }
+    write_part("\n", 1);
 }
-void response_hex64(uint64_t value) { emitted = true; if (usb) binary(&value, 8); else printf("%016" PRIX64 "\n", value); }
-void response_i32(int32_t value) { emitted = true; if (usb) binary(&value, 4); else printf("%" PRId32 "\n", value); }
-void response_u32(uint32_t value) { emitted = true; if (usb) binary(&value, 4); else printf("%" PRIu32 "\n", value); }
-void response_bool(bool value) { emitted = true; uint8_t b = value ? 1 : 0; if (usb) binary(&b, 1); else printf("%u\n", (unsigned)b); }
-void response_freeze_count(uint32_t count) { emitted = true; if (usb) binary(&count, 4); else printf("%02" PRIX32 "\n", count); }
-void response_text_fixed(const char* data, size_t size) { emitted = true; if (usb) binary(data, size); else printf("%.*s\n", (int)size, data); }
-void response_text(const char* text) { emitted = true; response_text_fixed(text, strlen(text) + 1); }
-void response_clock_status(uint16_t value) { emitted = true; if (usb) binary(&value, 2); else printf("%u\n", (unsigned)value); }
-void response_clock_time(int64_t value) { emitted = true; if (usb) binary(&value, 8); else printf("%" PRId64 "\n", value); }
+void response_hex64(uint64_t value) { char s[32]; snprintf(s,sizeof(s),"%016" PRIX64,value); number(value,8,s); }
+void response_i32(int32_t value) { char s[32]; snprintf(s,sizeof(s),"%" PRId32,value); number((uint32_t)value,4,s); }
+void response_u32(uint32_t value) { char s[32]; snprintf(s,sizeof(s),"%" PRIu32,value); number(value,4,s); }
+void response_bool(bool value) { number(value?1:0,1,value?"1":"0"); }
+void response_freeze_count(uint32_t value) { char s[32]; snprintf(s,sizeof(s),"%02" PRIX32,value); number(value,4,s); }
+void response_text_fixed(const char* data, size_t size)
+{
+    if (!start()) return;
+    if (sink.binary) write_part(data,size);
+    else { size_t n=0; while(n<size && data[n]) ++n; line(data,n); }
+}
+void response_text(const char* text) { response_text_fixed(text,strlen(text)+1); }
+void response_clock_status(uint16_t value) { char s[16]; snprintf(s,sizeof(s),"%u",(unsigned)value); number(value,2,s); }
+void response_clock_time(int64_t value) { char s[32]; snprintf(s,sizeof(s),"%" PRId64,value); number((uint64_t)value,8,s); }
