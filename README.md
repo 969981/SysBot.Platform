@@ -25,3 +25,5 @@
 - [统一固件候选版开发指南](docs/development/FIRMWARE.md)
 
 - [公共固件模块化开发指南](docs/development/FIRMWARE_MODULES.md)
+
+- [Runtime Core 与 ResponseSink 开发指南](docs/development/RUNTIME.md)

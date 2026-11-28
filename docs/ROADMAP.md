@@ -44,3 +44,6 @@ PR #2 merged at 07b45e05758a41074c0d593b6d6f08b33dc8a59a. FIRMWARE-001–009/011
 
 ## Phase 3 continuation — 公共 C 模块
 首版拆分已实现：55 命令注册表、9 domain、4 backend、统一响应及宿主机分派测试。保留 main.c 运行时及业务线程，后续继续 worker 生命周期、错误协议和实机验收。CI 以最新提交为准。
+
+## Phase 4 — Runtime and ResponseSink
+PR #3 已合并 main 17658a2；新分支 feat/runtime-response-sink 实现 Runtime Core、Freeze/HID worker 独立文件、线程部分启动失败回收、显式响应 sink 和 DebugHandle 清理。共享 HID 状态、真实设备生命周期与增强错误协议尚未闭合，须重新 CI 验收。

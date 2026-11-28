@@ -3,6 +3,13 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+typedef bool (*ResponseWrite)(void* context, const void* data, size_t size);
+typedef struct { bool binary; ResponseWrite write; void* context; } ResponseSink;
+/* Bound only for one serialized dispatch. No process-global stdout routing. */
+void response_bind(ResponseSink sink);
+bool response_unbind(void);
+bool response_failed(void);
+bool response_echo(const void* data, size_t size);
 void response_empty(void);
 void response_bytes(const void* data, size_t size, bool lower_hex);
 void response_hex64(uint64_t value);

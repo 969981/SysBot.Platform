@@ -18,13 +18,14 @@ void initFreezes(void)
 void freeFreezes(void)
 {
     free(freezes);
+    freezes = NULL;
 }
 
 int findAddrSlot(u64 addr)
 {
     for (int i = 0; i < FREEZE_DIC_LENGTH; i++)
     {
-        if (freezes[i].address == addr)
+        if (freezes[i].state && freezes[i].address == addr)
             return i;
     }
 
@@ -33,7 +34,8 @@ int findAddrSlot(u64 addr)
 
 int findNextEmptySlot()
 {
-    return findAddrSlot(0);
+    for (int i = 0; i < FREEZE_DIC_LENGTH; ++i) if (!freezes[i].state) return i;
+    return -1;
 }
 
 int addToFreezeMap(u64 addr, u8* v_data, u64 v_size, u64 tid)
@@ -45,8 +47,7 @@ int addToFreezeMap(u64 addr, u8* v_data, u64 v_size, u64 tid)
     else
         removeFromFreezeMap(addr);
 
-    if (slot == -1)
-        return 0;
+    if (slot == -1) { free(v_data); return -1; }
 
     freezes[slot].address = addr;
     freezes[slot].vData = v_data;
@@ -65,6 +66,7 @@ int removeFromFreezeMap(u64 addr)
     freezes[slot].address = 0;
     freezes[slot].state = 0;
     free(freezes[slot].vData);
+    freezes[slot].vData = NULL;
     return slot;
 }
 

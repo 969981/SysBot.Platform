@@ -7,17 +7,20 @@
 #include <string.h>
 #include <unistd.h>
 
-bool usb = true;
 static uint8_t output[128];
 static size_t output_size;
 static int writes;
+static bool fail_write;
 static const char* called;
-void botbase_usb_reply_bytes(const void* data, size_t size)
+static bool capture(void* context,const void* data,size_t size)
 {
-    assert(size <= sizeof(output));
-    output_size = size;
-    if (size) memcpy(output, data, size);
+    (void)context;
     ++writes;
+    if(fail_write) return false;
+    assert(output_size+size<=sizeof(output));
+    if(size) memcpy(output+output_size,data,size);
+    output_size+=size;
+    return true;
 }
 
 /* Link the real registry, dispatcher and response code against host handlers.
@@ -37,56 +40,54 @@ static void check_dispatch(const char* name, int expects)
     char* argv[] = {(char*)name};
     writes = 0;
     output_size = 0;
+    response_bind((ResponseSink){true,capture,NULL});
     called = NULL;
     assert(argmain(1, argv) == 0);
     assert(called && strcmp(called, name) == 0);
     assert(botbase_expects_reply(name) == (expects != 0));
     assert(writes == expects);
+    assert(response_unbind());
 }
 int main(void)
 {
 #define BOTBASE_COMMAND(name, domain, reply) check_dispatch(#name, reply);
 #include "command_registry.def"
 #undef BOTBASE_COMMAND
-    char* unknown[] = {"invalidCommand"};
-    writes = 0;
-    called = NULL;
-    assert(argmain(1, unknown) == 0 && !called && writes == 0);
-
-    char* title[] = {"getTitleID"};
-    assert(argmain(1, title) == 0 && writes == 1 && output_size == 8);
-    assert(output[0] == 1 && output[7] == 1);
-    response_begin(); writes = 0;
+    char* unknown[]={"invalidCommand"};
+    response_bind((ResponseSink){true,capture,NULL}); writes=0; output_size=0; called=NULL;
+    assert(argmain(1,unknown)==0 && !called && writes==0);
+    char* title[]={"getTitleID"};
+    assert(argmain(1,title)==0 && writes==1 && output_size==8);
+    assert(output[0]==1 && output[7]==1);
+    response_begin(); writes=0; output_size=0;
     response_freeze_count(10);
-    assert(response_emitted() && writes == 1 && output_size == 4 && output[0] == 10);
-    response_begin(); writes = 0;
+    assert(response_emitted() && writes==1 && output_size==4 && output[0]==10);
+    response_begin(); writes=0; output_size=0;
     response_clock_status(0);
-    assert(writes == 1 && output_size == 2 && output[0] == 0);
-    response_begin(); writes = 0;
-    response_text_fixed("2.5", 4);
-    assert(writes == 1 && output_size == 4 && memcmp(output, "2.5", 4) == 0);
+    assert(writes==1 && output_size==2 && output[0]==0);
+    response_begin(); writes=0; output_size=0;
+    response_text_fixed("2.5",4);
+    assert(writes==1 && output_size==4 && memcmp(output,"2.5",4)==0);
+    assert(response_unbind());
 
-    usb = false;
-    FILE* capture = tmpfile();
-    assert(capture);
-    fflush(stdout);
-    int previous = dup(STDOUT_FILENO);
-    assert(previous >= 0 && dup2(fileno(capture), STDOUT_FILENO) >= 0);
-    argmain(1, title);
-    char* bad[] = {"peek"};
-    argmain(1, bad);
-    char* mutation[] = {"poke"};
-    argmain(1, mutation);
-    response_freeze_count(10);
-    fflush(stdout);
-    assert(dup2(previous, STDOUT_FILENO) >= 0);
-    close(previous);
-    rewind(capture);
-    char text[128] = {0};
-    size_t n = fread(text, 1, sizeof(text)-1, capture);
-    fclose(capture);
-    assert(n == strlen("0100000000000001\n\n0A\n"));
-    assert(strcmp(text, "0100000000000001\n\n0A\n") == 0);
-    puts("55 registry entries and TCP/USB response checks passed");
+    response_bind((ResponseSink){false,capture,NULL}); output_size=0; writes=0;
+    argmain(1,title);
+    char* bad[]={"peek"}; argmain(1,bad);
+    char* mutation[]={"poke"}; argmain(1,mutation);
+    response_begin(); response_freeze_count(10);
+    assert(response_unbind());
+    const char* expected="0100000000000001\n\n0A\n";
+    assert(output_size==strlen(expected) && memcmp(output,expected,output_size)==0);
+    response_bind((ResponseSink){false,capture,NULL}); output_size=0; writes=0;
+    response_begin(); response_bool(true); response_bool(false);
+    assert(response_failed() && !response_unbind());
+    response_bind((ResponseSink){false,capture,NULL}); output_size=0; writes=0; fail_write=true;
+    response_begin(); response_bytes("abc",3,false);
+    assert(writes==1 && response_failed() && !response_unbind());
+    fail_write=false;
+    response_bind((ResponseSink){true,capture,NULL}); output_size=0; writes=0;
+    response_begin(); response_bool(true);
+    assert(writes==1 && output_size==1 && output[0]==1 && response_unbind());
+    puts("55 registry entries and isolated TCP/USB response sinks passed");
     return 0;
 }

@@ -30,7 +30,7 @@ u64 followMainPointer(s64* jumps, size_t count)
     MetaData meta = getMetaData();
     uint64_t offset = meta.main_nso_base;
     if (!offset) return 0;
-    attach();
+    if (!attach()) return 0;
     for (size_t i = 0; i < count; ++i)
     {
         uint64_t address;

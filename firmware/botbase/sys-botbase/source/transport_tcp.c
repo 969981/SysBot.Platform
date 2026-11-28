@@ -1,11 +1,13 @@
 #include <switch.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <arpa/inet.h>
 #include <unistd.h>
 #include <poll.h>
+#include <errno.h>
 #include "transport.h"
 #include "util.h"
 
@@ -31,6 +33,19 @@ static bool read_line(int fd)
         line[used++] = ch;
     }
     return false;
+}
+
+static bool tcp_write(void* context, const void* data, size_t size)
+{
+    int fd = *(int*)context;
+    const char* cursor = data;
+    while (size) {
+        ssize_t n = send(fd, cursor, size, 0);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return false;
+        cursor += n; size -= (size_t)n;
+    }
+    return true;
 }
 
 void wifiMainLoop(void)
@@ -68,20 +83,10 @@ void wifiMainLoop(void)
                 if (!read_line(fd)) remove = true;
                 else
                 {
-                    fflush(stdout);
-                    int saved = dup(STDOUT_FILENO);
-                    if (dup2(fd, STDOUT_FILENO) < 0) remove = true;
-                    else
-                    {
-                        clearerr(stdout);
-                        botbase_dispatch_line(line);
-                        if (echoCommands) printf("%s\n", line);
-                        if (fflush(stdout) != 0 || ferror(stdout)) remove = true;
-                        if (saved >= 0) dup2(saved, STDOUT_FILENO);
-                        else close(STDOUT_FILENO);
-                        clearerr(stdout);
-                    }
-                    if (saved >= 0) close(saved);
+                    response_bind((ResponseSink){ .binary = false, .write = tcp_write, .context = &fd });
+                    botbase_dispatch_line(line);
+                    if (echoCommands) response_echo(line, strlen(line));
+                    if (!response_unbind()) remove = true;
                 }
             }
             if (remove)

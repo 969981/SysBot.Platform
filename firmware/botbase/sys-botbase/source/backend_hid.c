@@ -5,6 +5,7 @@
 #include <string.h>
 #include <math.h>
 #include "commands.h"
+#include "runtime.h"
 #include "wire.h"
 #include "response.h"
 #include "util.h"
@@ -97,7 +98,7 @@ void click(HidNpadButton btn)
 {
     initController();
     press(btn);
-    svcSleepThread(buttonClickSleepTime * 1e+6L);
+    runtime_sleep(buttonClickSleepTime * 1e+6L);
     release(btn);
 }
 
@@ -135,28 +136,28 @@ void setStickState(int side, int dxVal, int dyVal)
     hiddbgSetHdlsState(controllerHandle, &controllerState);
 }
 
-void touch(HidTouchState* state, u64 sequentialCount, u64 holdTime, bool hold, u8* token)
+void touch(HidTouchState* state, u64 sequentialCount, u64 holdTime, bool hold, atomic_uchar* token)
 {
     initController();
     state->delta_time = holdTime; // only the first touch needs this for whatever reason
-    for (u32 i = 0; i < sequentialCount; i++)
+    for (u32 i = 0; i < sequentialCount && !atomic_load(&runtimeStopping); i++)
     {
         hiddbgSetTouchScreenAutoPilotState(&state[i], 1);
-        svcSleepThread(holdTime);
+        runtime_sleep(holdTime);
         if (!hold)
         {
             hiddbgSetTouchScreenAutoPilotState(NULL, 0);
-            svcSleepThread(pollRate * 1e+6L);
+            runtime_sleep(pollRate * 1e+6L);
         }
 
-        if ((*token) == 1)
+        if (atomic_load(token) == 1)
             break;
     }
 
     if (hold) // send finger release event
     {
         hiddbgSetTouchScreenAutoPilotState(NULL, 0);
-        svcSleepThread(pollRate * 1e+6L);
+        runtime_sleep(pollRate * 1e+6L);
     }
 
     hiddbgUnsetTouchScreenAutoPilotState();
@@ -167,32 +168,32 @@ void key(HiddbgKeyboardAutoPilotState* states, u64 sequentialCount)
     initController();
     HiddbgKeyboardAutoPilotState tempState = { 0 };
     u32 i;
-    for (i = 0; i < sequentialCount; i++)
+    for (i = 0; i < sequentialCount && !atomic_load(&runtimeStopping); i++)
     {
         memcpy(&tempState.keys, states[i].keys, sizeof(u64) * 4);
         tempState.modifiers = states[i].modifiers;
         hiddbgSetKeyboardAutoPilotState(&tempState);
-        svcSleepThread(keyPressSleepTime * 1e+6L);
+        runtime_sleep(keyPressSleepTime * 1e+6L);
 
         if (i != (sequentialCount - 1))
         {
             if (memcmp(states[i].keys, states[i + 1].keys, sizeof(u64) * 4) == 0 && states[i].modifiers == states[i + 1].modifiers)
             {
                 hiddbgSetKeyboardAutoPilotState(&dummyKeyboardState);
-                svcSleepThread(pollRate * 1e+6L);
+                runtime_sleep(pollRate * 1e+6L);
             }
         }
         else
         {
             hiddbgSetKeyboardAutoPilotState(&dummyKeyboardState);
-            svcSleepThread(pollRate * 1e+6L);
+            runtime_sleep(pollRate * 1e+6L);
         }
     }
 
     hiddbgUnsetKeyboardAutoPilotState();
 }
 
-void clickSequence(char* seq, u8* token)
+void clickSequence(char* seq, atomic_uchar* token)
 {
     const char delim[] = ","; // used for chars and sticks
     const char startWait = 'W';
@@ -205,9 +206,9 @@ void clickSequence(char* seq, u8* token)
     u64 currentWait = 0;
 
     initController();
-    while (command != NULL)
+    while (command != NULL && !atomic_load(&runtimeStopping))
     {
-        if ((*token) == 1)
+        if (atomic_load(token) == 1)
             break;
 
         if (!strncmp(command, &startLStick, 1))
@@ -254,14 +255,14 @@ void clickSequence(char* seq, u8* token)
         {
             // wait
             currentWait = parseStringToInt(&command[1]);
-            svcSleepThread(currentWait * 1e+6l);
+            runtime_sleep(currentWait * 1e+6l);
         }
         else
         {
             // click
             currKey = parseStringToButton(command);
             press(currKey);
-            svcSleepThread(buttonClickSleepTime * 1e+6L);
+            runtime_sleep(buttonClickSleepTime * 1e+6L);
             release(currKey);
         }
 
