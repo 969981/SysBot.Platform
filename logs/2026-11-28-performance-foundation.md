@@ -7,3 +7,5 @@ Initial Linux PR benchmark executed all 17 cases but report verification failed 
 
 ## Phase 1B
 8549511 passed push and PR 9/9 each. Added firmware stage metrics, capability-gated query, opt-in SDK facade metrics, tests and protocol registry validation. No hardware data or performance claim. New CI required.
+
+Added initial device benchmark CLI with explicit profile and expected fixture hashes, main/multi/pointer reads, title/version/build checks, metrics and reports. Added loopback pass/mismatch CI smoke. Actual device comparison not executed.

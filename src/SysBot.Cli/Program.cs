@@ -6,6 +6,7 @@ using System.Text.Json;
 using SysBot.Base;
 
 if (args.Length > 0 && args[0] == "benchmark") return await BenchmarkCli.RunAsync(args[1..]);
+if (args.Length > 0 && args[0] == "benchmark-device") return await DeviceBenchmarkCli.RunAsync(args[1..]);
 return await DiagnosticCli.RunAsync(args);
 
 internal static class DiagnosticCli
@@ -13,6 +14,7 @@ internal static class DiagnosticCli
     private const string Help = """
         sysbot profiles
         sysbot benchmark [--iterations N] [--output DIR]
+        sysbot benchmark-device --help
         sysbot diagnose --profile OriginalTcp25|KoiTcp25|KoiUsb25|PlatformTcp1|PlatformUsb1
                         --ip IPv4 [--port 6000] | --usb-address N
                         [--timeout 5] [--expected-title HEX16] [--game-info] [--json]

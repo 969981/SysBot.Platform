@@ -21,3 +21,5 @@ No firmware changes, protocol changes, new writes or SDK API changes in this inc
 
 ## Phase 1B metrics increment
 Phase 1A 8549511 accepted in push and PR (9/9 each). PLAT-003/004: initial stage counters and opt-in facade metrics implemented, pending CI and hardware overhead measurement. Fine-grained SDK queue/network timing, buffer counters and real-device benchmark remain pending. See METRICS.md.
+
+Device benchmark runner: PLAT-008/009/010/020 initial implementation for all five explicit profiles, main/multi_main/pointer read fixtures, hash and identity checks, JSON/CSV. Loopback smoke pending CI; no actual Switch measurements. Remaining: real device comparison, firmware overhead measurement, fine-grained SDK timings and standalone simulator.

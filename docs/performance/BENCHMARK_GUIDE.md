@@ -16,3 +16,5 @@ Docker uses existing SDK build image:
 docker build --target sdk -t sysbot-sdk .
 docker run --rm -v "$PWD:/workspace" -w /workspace --entrypoint dotnet sysbot-sdk run --project src/SysBot.Cli -c Release -- benchmark --iterations 30 --output artifacts/performance
 ```
+
+For physical endpoint measurements see [SWITCH_BENCHMARK.md](../hardware/SWITCH_BENCHMARK.md). Separate from the offline CLI; no hardware results yet.
