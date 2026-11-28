@@ -39,11 +39,54 @@ internal static class TcpLoopbackBench
             return bytes;
         }finally{File.Delete(input);File.Delete(output);}
     }
+    private const int MutationCommands=20;
+    private static async Task VerifyMutationsAsync(object client,Type type,Socket socket,Func<ulong,int,CancellationToken,Task<byte[]>> read,CancellationToken token)
+    {
+        var write=type.GetMethod("WriteBytesMainAsync",new[]{typeof(byte[]),typeof(ulong),typeof(CancellationToken)})??throw new MissingMethodException(type.FullName,"WriteBytesMainAsync");
+        var send=type.GetMethod("SendAsync",new[]{typeof(byte[]),typeof(CancellationToken)})??throw new MissingMethodException(type.FullName,"SendAsync");
+        async Task AwaitSend(object? operation)
+        {
+            switch(operation){
+                case Task task: await task;break;
+                case ValueTask<int> value: await value;break;
+                case ValueTask value: await value;break;
+                default:throw new InvalidOperationException("Unsupported legacy async return type.");
+            }
+        }
+        async Task Raw(string line)
+            =>await AwaitSend(send.Invoke(client,new object[]{Encoding.ASCII.GetBytes(line+"\r\n"),token}));
+        async Task Count(string expected)
+        {
+            await Raw("freezeCount");
+            var buffer=new byte[3];int pos=0;
+            while(pos<buffer.Length){
+                int got=await socket.ReceiveAsync(buffer.AsMemory(pos),SocketFlags.None,token);
+                if(got<=0)throw new EndOfStreamException("freezeCount reply incomplete");
+                pos+=got;
+            }
+            if(Encoding.ASCII.GetString(buffer)!=expected+"\n")throw new InvalidDataException("freezeCount or preceding no-ACK mismatch");
+        }
+        byte[] value=Pattern(0x1234,4096);
+        await AwaitSend(write.Invoke(client,new object[]{value,0x1234UL,token}));
+        if(!(await read(0x1234,value.Length,token)).AsSpan().SequenceEqual(value))
+            throw new InvalidDataException("PokeMain readback or no-ACK mismatch");
+        await Raw("freeze 0x0000000000000020 0xA1B2");await Count("01");
+        await Raw("freezePause");await Raw("freezeUnpause");
+        await Raw("unFreeze 0x0000000000000020");await Count("00");
+        await Raw("freeze 0x0000000000000024 0xC3D4");await Raw("freezeClear");await Count("00");
+        await Raw("press A");await Raw("release A");
+        await Raw("setStick LEFT 123 -456");await Raw("setStick LEFT 0 0");
+        await Raw("click B");await Raw("clickSeq +A,W10,-A");
+        await Raw("clickCancel");await Raw("detachController");
+        if(!(await read(0x1000,8,token)).AsSpan().SequenceEqual(Pattern(0x1000,8)))
+            throw new InvalidDataException("Final HID no-ACK read barrier mismatch");
+        if(socket.Available!=0)throw new InvalidDataException("Unexpected trailing response bytes");
+    }
     private static ulong Address(string s)
         =>ulong.Parse(s[2..],NumberStyles.HexNumber,CultureInfo.InvariantCulture);
     public static async Task RunAsync(string[] paths,string output,string? nativeMode=null)
     {
-        string[] labels={"acnh2026","platform-v25","platform-rc2"};var rows=new List<object>();
+        string[] labels={"acnh2026","platform-v25","platform-rc2"};var rows=new List<object>();var mutations=new List<object>();
         for(int index=0;index<paths.Length;index++){
             string path=Path.GetFullPath(paths[index]),label=labels[index],dir=Path.GetDirectoryName(path)!;
             var alc=new AssemblyLoadContext("tcp-"+label,false);
@@ -100,7 +143,7 @@ internal static class TcpLoopbackBench
             replies["pixelPeek"]=Hex(image);
             int commands=0;
             int expectedCommands=specs.Sum(s=>s.Commands)*(Warmup+Iterations);
-            var server=native!=null?native.VerifyAsync(expectedCommands,deadline.Token):Task.Run(async()=>{
+            var server=native!=null?native.VerifyAsync(expectedCommands+MutationCommands,deadline.Token):Task.Run(async()=>{
                 using var peer=await listener.AcceptTcpClientAsync(deadline.Token);peer.NoDelay=true;
                 using var stream=peer.GetStream();
                 using var reader=new StreamReader(stream,Encoding.ASCII,leaveOpen:true);
@@ -137,7 +180,12 @@ internal static class TcpLoopbackBench
                     rows.Add(new{version=label,scenario=spec.Name,payload_bytes=spec.Size,commands_per_operation=spec.Commands,warmup=Warmup,iterations=Iterations,mean_us=samples.Average(),p50_us=P(.5),p95_us=P(.95),p99_us=P(.99),payload_sha256=Convert.ToHexString(SHA256.HashData(spec.Expected)),dll_sha256=Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))),verified=true});
                 }
                 if(native==null && Volatile.Read(ref commands)!=expectedCommands)throw new InvalidDataException("Total wire command count mismatch.");
-                if(native!=null)await server.WaitAsync(TimeSpan.FromSeconds(10));
+                if(native!=null){
+                    stage="mutation-wire";
+                    await VerifyMutationsAsync(client,type,socket!,read,deadline.Token);
+                    await server.WaitAsync(TimeSpan.FromSeconds(10));
+                    mutations.Add(new{version=label,commands=MutationCommands,write_readback=true,freeze_counts=true,hid_wire=true,no_ack_barrier=true,dll_sha256=Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)))});
+                }
                 // Stop only after all response bytes have been consumed and validated.
             }catch(Exception ex){
                 primary=ex;Console.Error.WriteLine($"Loopback {label} {stage} failed: {ex}");throw;
@@ -155,10 +203,10 @@ internal static class TcpLoopbackBench
             }
             // Preserve completed versions even if a later assembly cannot be loaded.
             // The full-report filename is created only after every version passes.
-            var checkpoint=new{schema=1,environment=native==null?"localhost_tcp_synthetic":"host_production_legacy_tcp_loop_synthetic_memory",native_mode=nativeMode,hardware_verified=false,complete=false,completed_versions=labels.Take(index+1).ToArray(),rows};
+            var checkpoint=new{schema=1,environment=native==null?"localhost_tcp_synthetic":"host_production_legacy_tcp_loop_synthetic_memory",native_mode=nativeMode,hardware_verified=false,complete=false,completed_versions=labels.Take(index+1).ToArray(),rows,mutations};
             File.WriteAllText(Path.ChangeExtension(output,"partial.json"),JsonSerializer.Serialize(checkpoint,new JsonSerializerOptions{WriteIndented=true}));
         }
-        var report=new{schema=1,environment=nativeMode==null?"localhost_tcp_synthetic":"host_production_legacy_tcp_loop_synthetic_memory",native_mode=nativeMode,native_response_encoder=nativeMode!=null||!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("BOTBASE_NATIVE_RESPONSE_FIXTURE")),hardware_verified=false,client_chunk_bytes=Chunk,base_delay=0,delay_factor=int.MaxValue,client_tcp_no_delay=true,server_tcp_no_delay=nativeMode==null,allocation_bytes_measured=false,notes="Synthetic memory and screenshot envelope, not physical device or real JPEG decode. Native modes compile the production TCP loop and validate the exact request sequence.",rows};
+        var report=new{schema=1,environment=nativeMode==null?"localhost_tcp_synthetic":"host_production_legacy_tcp_loop_synthetic_memory",native_mode=nativeMode,native_response_encoder=nativeMode!=null||!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("BOTBASE_NATIVE_RESPONSE_FIXTURE")),hardware_verified=false,client_chunk_bytes=Chunk,base_delay=0,delay_factor=int.MaxValue,client_tcp_no_delay=true,server_tcp_no_delay=nativeMode==null,allocation_bytes_measured=false,notes="Synthetic memory and screenshot envelope, not physical device or real JPEG decode. Native modes compile the production TCP loop and validate the exact request sequence. Mutation tests are untimed; game memory and HID are synthetic.",rows,mutations};
         string json=JsonSerializer.Serialize(report,new JsonSerializerOptions{WriteIndented=true});File.WriteAllText(output,json);Console.WriteLine(json);
         File.Delete(Path.ChangeExtension(output,"partial.json"));
     }

@@ -2,6 +2,7 @@
  * a host clock/listener and deterministic synthetic command backend. */
 #include <switch.h>
 #include "transport.h"
+#include "freeze.h"
 #include <assert.h>
 #include <arpa/inet.h>
 #include <errno.h>
@@ -45,8 +46,80 @@ static void pattern(uint8_t* out,uint64_t address,size_t size)
 {
     for(size_t i=0;i<size;i++)out[i]=(uint8_t)((address+i)*31+7);
 }
+static void mutation_line(char* line,unsigned step)
+{
+    static uint8_t memory[4096];
+    static bool paused,pressed;
+    static int stick_x,stick_y;
+    const char* expected=NULL;
+    switch(step){
+        case 0:{
+            const char* prefix="pokeMain 0x0000000000001234 0x";
+            size_t len=strlen(prefix);
+            assert(!strncmp(line,prefix,len) && strlen(line)==len+8192);
+            for(size_t i=0;i<sizeof(memory);i++){
+                char hex[3]={line[len+i*2],line[len+i*2+1],0};
+                char* end=NULL;unsigned long n=strtoul(hex,&end,16);
+                assert(end==hex+2 && n<=255 && n==(uint8_t)((0x1234+i)*31+7));
+                memory[i]=(uint8_t)n;
+            }
+            break;
+        }
+        case 1:expected="peekMain 0x0000000000001234 4096";break;
+        case 2:expected="freeze 0x0000000000000020 0xA1B2";break;
+        case 3:expected="freezeCount";break;
+        case 4:expected="freezePause";break;
+        case 5:expected="freezeUnpause";break;
+        case 6:expected="unFreeze 0x0000000000000020";break;
+        case 7:expected="freezeCount";break;
+        case 8:expected="freeze 0x0000000000000024 0xC3D4";break;
+        case 9:expected="freezeClear";break;
+        case 10:expected="freezeCount";break;
+        case 11:expected="press A";break;
+        case 12:expected="release A";break;
+        case 13:expected="setStick LEFT 123 -456";break;
+        case 14:expected="setStick LEFT 0 0";break;
+        case 15:expected="click B";break;
+        case 16:expected="clickSeq +A,W10,-A";break;
+        case 17:expected="clickCancel";break;
+        case 18:expected="detachController";break;
+        case 19:expected="peekMain 0x0000000000001000 8";break;
+        default:fprintf(stderr,"Unexpected mutation step %u\n",step);exit(6);
+    }
+    if(expected && strcmp(line,expected)){
+        fprintf(stderr,"Mutation sequence mismatch at %u: expected '%s', got '%s'\n",step,expected,line);exit(7);
+    }
+    bool query=step==1||step==3||step==7||step==10||step==19;
+    assert(botbase_expects_reply(line)==query);
+    if(step==1)response_bytes(memory,sizeof(memory),false);
+    else if(step==2||step==8){
+        uint8_t* value=malloc(2);assert(value);
+        value[0]=step==2?0xA1:0xC3;value[1]=step==2?0xB2:0xD4;
+        assert(addToFreezeMap(step==2?0x20:0x24,value,2,7)>=0);
+    }else if(step==3||step==7||step==10){
+        int n=getFreezeCount(false);assert(n==(step==3?1:0));response_freeze_count((uint32_t)n);
+    }else if(step==4){assert(!paused);paused=true;}
+    else if(step==5){assert(paused);paused=false;}
+    else if(step==6){assert(!paused);removeFromFreezeMap(0x20);}
+    else if(step==9){assert(clearFreezes()==1);}
+    else if(step==11){assert(!pressed);pressed=true;}
+    else if(step==12){assert(pressed);pressed=false;}
+    else if(step==13){stick_x=123;stick_y=-456;}
+    else if(step==14){assert(stick_x==123 && stick_y==-456);stick_x=stick_y=0;}
+    else if(step==18){assert(!pressed && !stick_x && !stick_y);}
+    else if(step==19){
+        uint8_t data[8];pattern(data,0x1000,sizeof(data));response_bytes(data,sizeof(data),false);
+    }
+    assert(response_emitted()==query && !response_failed());
+}
 void botbase_dispatch_line(char* line)
 {
+    if(commands>=10*repetitions){
+        mutation_line(line,commands-10*repetitions);
+        commands++;
+        if(commands==10*repetitions+20){printf("DONE %u\n",commands);fflush(stdout);}
+        return;
+    }
     /* The existing assembly benchmark sends these scenarios in order.
      * Validate every exact command, including repetitions and chunk order. */
     char expected[256];
@@ -81,7 +154,7 @@ void botbase_dispatch_line(char* line)
     response_bytes(data,size,false);
     if(response_failed())exit(4);
     commands++;
-    if(commands==10*repetitions){printf("DONE %u\n",commands);fflush(stdout);}
+
 }
 int main(int argc,char** argv)
 {
@@ -92,5 +165,6 @@ int main(int argc,char** argv)
     if(!n||n>10000||!end||*end)return 1;
     repetitions=(unsigned)n;
     signal(SIGPIPE,SIG_IGN);
+    initFreezes();assert(freezes);
     wifiMainLoop();return 5;
 }
