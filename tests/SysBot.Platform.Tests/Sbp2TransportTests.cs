@@ -173,6 +173,24 @@ public sealed class Sbp2TransportTests
         Assert.That(usb.IsOpen,Is.False);
     }
     [Test]
+    public async Task SceneStateReaderBinaryReadFailedIsBoundedAndWrongEpochNeverRetries()
+    {
+        var usb=new BinaryUsb();
+        using var c=new SwitchClient(new Sbp2SwitchTransport(usb));
+        c.Connect();usb.FailRead=true;
+        var reader=new SysBot.ACNH.Adapter.SceneStateReader(c,new long[]{256,8},maxAttempts:2,pollDelay:TimeSpan.Zero);
+        var unavailable=await reader.ReadAsync();
+        Assert.That(unavailable.State,Is.EqualTo(SysBot.ACNH.Adapter.AcnhSceneState.Unavailable));
+        Assert.That(unavailable.UnavailableReason,Is.EqualTo(SysBot.ACNH.Adapter.SceneUnavailableReason.BinaryReadFailed));
+        Assert.That(unavailable.Attempts,Is.EqualTo(2));Assert.That(usb.Requests,Is.EqualTo(3));
+        usb.FailRead=false;
+        var value=await reader.ReadAsync();
+        Assert.That(value.RawValue,Is.EqualTo(0x03020100u));Assert.That(value.Attempts,Is.EqualTo(1));
+        usb.WrongEpoch=true;int before=usb.Requests;
+        Assert.ThrowsAsync<InvalidDataException>(async()=>await reader.ReadAsync());
+        Assert.That(usb.Requests,Is.EqualTo(before+1));Assert.That(c.Connected,Is.False);
+    }
+    [Test]
     public void UsbShortWriteClosesAndLegacyRejectsBinaryProfiles()
     {
         var usb=new BinaryUsb();

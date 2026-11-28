@@ -45,6 +45,9 @@ public sealed class AcnhDeviceAdapter(SwitchClient client,IJpegDecoder decoder)
         if(data.Length<4||data.Length>Sbp2ScreenshotCodec.MaxJpegBytes||data[0]!=255||data[1]!=216||data[^2]!=255||data[^1]!=217)
             throw new InvalidDataException("Invalid or oversized reference JPEG envelope.");
     }
+    public SceneStateReader CreateSceneStateReader(IEnumerable<long> coordinateJumps,long fieldOffset=0x20,
+        int maxAttempts=3,TimeSpan? pollDelay=null,TimeSpan? deadline=null)
+        =>new(client,coordinateJumps,fieldOffset,maxAttempts,pollDelay,deadline);
     public Task<byte[]> ReadMainAsync(ulong offset,int size,CancellationToken token=default)=>client.Memory.ReadMainAsync(offset,size,token);
     public async Task<bool> MatchScreenColorsAsync(IReadOnlyList<ColorRegionRule> rules,CancellationToken token=default)
     {
