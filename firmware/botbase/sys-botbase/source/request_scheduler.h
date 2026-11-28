@@ -9,6 +9,8 @@ typedef struct {
     RequestTicket* queue[SCHEDULER_SLOTS];
     RequestTicket* running;
     size_t count, outstanding, reserved;
+    size_t peak_outstanding, peak_reserved;
+    uint64_t admitted, completed, cancelled;
 } RequestScheduler;
 /* Caller serializes all operations. Tickets must remain alive until release.
  * Budget includes reservations through transmission, not merely execution. */

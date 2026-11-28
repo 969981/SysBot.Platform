@@ -6,20 +6,44 @@
 
 static uint8_t pool[MEMORY_POOL_CAP];
 static atomic_flag leased = ATOMIC_FLAG_INIT;
+static _Atomic uint64_t live_response,peak_response,live_heap_response,peak_heap_response;
+static _Atomic uint64_t live_heap_request,peak_heap_request,allocation_failures;
+static void track(_Atomic uint64_t* live,_Atomic uint64_t* peak,size_t size,bool acquire)
+{
+    if(!acquire){atomic_fetch_sub_explicit(live,size,memory_order_relaxed);return;}
+    uint64_t now=atomic_fetch_add_explicit(live,size,memory_order_relaxed)+size;
+    uint64_t old=atomic_load_explicit(peak,memory_order_relaxed);
+    while(old<now && !atomic_compare_exchange_weak_explicit(peak,&old,now,memory_order_relaxed,memory_order_relaxed)){}
+}
+void memory_track_request(size_t size,bool acquire){track(&live_heap_request,&peak_heap_request,size,acquire);}
+MemoryRuntimeStats memory_runtime_stats(void)
+{
+    return (MemoryRuntimeStats){
+        atomic_load_explicit(&live_response,memory_order_relaxed),atomic_load_explicit(&peak_response,memory_order_relaxed),
+        atomic_load_explicit(&live_heap_response,memory_order_relaxed),atomic_load_explicit(&peak_heap_response,memory_order_relaxed),
+        atomic_load_explicit(&live_heap_request,memory_order_relaxed),atomic_load_explicit(&peak_heap_request,memory_order_relaxed),
+        atomic_load_explicit(&allocation_failures,memory_order_relaxed)};
+}
 void* memory_buffer_acquire(size_t size)
 {
     if (!size || size > BOTBASE_RESPONSE_CAP) return NULL;
-    if (size <= sizeof(pool) && !atomic_flag_test_and_set_explicit(&leased,memory_order_acquire)) return pool;
-    return malloc(size);
+    if (size <= sizeof(pool) && !atomic_flag_test_and_set_explicit(&leased,memory_order_acquire)){
+        track(&live_response,&peak_response,size,true);return pool;
+    }
+    void* buffer=malloc(size);
+    if(buffer){track(&live_heap_response,&peak_heap_response,size,true);track(&live_response,&peak_response,size,true);}
+    else atomic_fetch_add_explicit(&allocation_failures,1,memory_order_relaxed);
+    return buffer;
 }
 void memory_buffer_release(void* buffer, size_t size)
 {
     if (!buffer) return;
+    track(&live_response,&peak_response,size,false);
     if (buffer == pool) {
         /* Clear used bytes before making the reusable lease available. */
         memset(pool,0,size <= sizeof(pool) ? size : sizeof(pool));
         atomic_flag_clear_explicit(&leased,memory_order_release);
-    } else free(buffer);
+    } else {track(&live_heap_response,&peak_heap_response,size,false);free(buffer);}
 }
 
 bool memory_plan_size(const uint64_t* offsets, const uint64_t* sizes, size_t count, size_t cap, size_t* total)

@@ -11,6 +11,7 @@ using SysBot.Base;
 
 internal static class BenchmarkCli
 {
+    private const int Warmup=20;
     private sealed record Sample(string Scenario, int Bytes, int Iterations, double P50Us,
         double P95Us, double P99Us, double MeanUs, [property: System.Text.Json.Serialization.JsonPropertyName("mib_per_second")] double MiBPerSecond, long? AllocatedBytes);
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
@@ -81,7 +82,7 @@ internal static class BenchmarkCli
             string report = JsonSerializer.Serialize(new
             {
                 schema = 1, utc = DateTimeOffset.UtcNow, environment = "offline_simulation",
-                hardware_verified = false, read_only = true, warmup_iterations = 3,
+                hardware_verified = false, read_only = true, warmup_iterations = Warmup,
                 runtime = RuntimeInformation.FrameworkDescription, os = RuntimeInformation.OSDescription,
                 architecture = RuntimeInformation.ProcessArchitecture.ToString(),
                 processor_count = Environment.ProcessorCount,
@@ -126,7 +127,7 @@ internal static class BenchmarkCli
     }
     private static Sample Measure(string scenario, byte[] expected, int iterations, Func<byte[]> read, CancellationToken token)
     {
-        for (int i = 0; i < 3; i++) Verify(read(), expected);
+        for (int i = 0; i < Warmup; i++) Verify(read(), expected);
         var times = new double[iterations];
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < iterations; i++)
@@ -160,7 +161,7 @@ internal static class BenchmarkCli
             byte[] frame = Encoding.ASCII.GetBytes(Convert.ToHexString(expected) + "\n");
             var server = Task.Run(async () =>
             {
-                for (int i = 0; i < iterations + 3; i++)
+                for (int i = 0; i < iterations + Warmup; i++)
                 {
                     string? received = await reader.ReadLineAsync(ct);
                     if (received != expectedCommand) throw new InvalidDataException("Unexpected simulator command: " + received);
@@ -169,7 +170,7 @@ internal static class BenchmarkCli
             }, ct);
             try
             {
-                for (int i = 0; i < 3; i++) Verify(await read(client, ct), expected);
+                for (int i = 0; i < Warmup; i++) Verify(await read(client, ct), expected);
                 var times = new double[iterations];
                 for (int i = 0; i < iterations; i++)
                 {
@@ -232,7 +233,7 @@ internal static class BenchmarkCli
             using var peer=await listener.AcceptTcpClientAsync(ct);peer.NoDelay=true;
             using var stream=peer.GetStream();
             byte[] header=new byte[32];
-            for(int i=0;i<iterations+4;i++){
+            for(int i=0;i<iterations+Warmup+1;i++){
                 await stream.ReadExactlyAsync(header,ct);
                 var req=Sbp2FrameCodec.Decode(header);
                 if(req.RequestId!=i+1||req.PayloadLength>12)throw new InvalidDataException("Unexpected binary benchmark frame.");
@@ -258,7 +259,7 @@ internal static class BenchmarkCli
     }
     private static async Task<Sample> MeasureBinary(string scenario,SwitchClient client,byte[] data,int iterations,CancellationToken token)
     {
-        for(int i=0;i<3;i++)Verify(await client.Memory.ReadMainAsync(0x100,data.Length,token),data);
+        for(int i=0;i<Warmup;i++)Verify(await client.Memory.ReadMainAsync(0x100,data.Length,token),data);
         var times=new double[iterations];
         for(int i=0;i<iterations;i++){
             long start=Stopwatch.GetTimestamp();
