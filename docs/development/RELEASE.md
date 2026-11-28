@@ -27,3 +27,15 @@ prepare-preview-release.yml 仅允许 main workflow_dispatch；run_id 必须是�
 真实 Windows USB 驱动和 HOS/Atmosphere 矩阵、HID 竞态、完整诊断超时、可选诊断报告落盘、稳定发布门禁和下游跨仓库 SDK 验收。当前未操作设备、未发布正式包。
 
 Release staging also emits standalone SDK/CLI `.nupkg` assets and `compatibility.json`. The gate has synthetic positive and negative tests for wrong SHA/branch/event, invalid artifact checksums and missing bundles. The CLI disables inherited file logging to keep default diagnostics local to stdout/stderr; JSON may still contain device identifiers and errors.
+
+## V2.5.2 RC1
+
+See [V2.5.2-RC1](V2.5.2-RC1.md) for separate candidate build/qualification. Main preview gate remains preview-only.
+
+## V2.5.2 RC2
+
+[RC2 guide](V2.5.2-RC2.md) supersedes RC1 for this feature branch; RC1 artifacts remain historical. Exact RC2 candidate qualification requires build-rc2.yml and the seven existing acceptance runs. Main preview gate remains unchanged.
+
+## V2.5.2 RC3
+
+[RC3 guide](V2.5.2-RC3.md). Exact eight-run gate now requires build-rc3.yml; historical RC1/RC2 artifacts do not qualify the new version.

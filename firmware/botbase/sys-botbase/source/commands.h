@@ -51,6 +51,7 @@ typedef struct
 #define JOYSTICK_RIGHT 1
 
 bool attach(void);
+bool attachProcess(u64 pid);
 void detach();
 void detachController();
 u64 getMainNsoBase(u64 pid);

@@ -22,6 +22,7 @@ internal sealed class FakeUsbEndpoint : SysBot.Base.IUsbEndpointChannel
     public bool ZeroRead { get; set; }
     public bool FailOpen { get; set; }
     public Action? OnRead { get; set; }
+    public Action? OnWrite { get; set; }
     public List<string> Commands { get; } = new();
     public Func<string, byte[]?> Respond { get; set; } = _ => null;
     public Func<byte[], byte[]> TransformFrame { get; set; } = x => x;
@@ -69,6 +70,7 @@ internal sealed class FakeUsbEndpoint : SysBot.Base.IUsbEndpointChannel
                 foreach (byte b in TransformFrame(frame)) pending.Enqueue(b);
             }
         }
+        OnWrite?.Invoke();
         return buffer.Length;
     }
     public int Read(byte[] buffer, int offset, int count, int timeoutMs)

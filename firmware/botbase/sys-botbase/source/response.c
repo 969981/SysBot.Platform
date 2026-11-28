@@ -1,4 +1,5 @@
 #include "response.h"
+#include "hex_encode.h"
 #include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
@@ -46,14 +47,10 @@ void response_bytes(const void* data, size_t size, bool lower_hex)
     if (!start()) return;
     if (sink.binary) { write_part(data, size); return; }
     const uint8_t* bytes = data;
-    const char* alphabet = lower_hex ? "0123456789abcdef" : "0123456789ABCDEF";
-    char chunk[512];
+    char chunk[8192];
     for (size_t pos = 0; pos < size && !failed;) {
         size_t n = size - pos > sizeof(chunk)/2 ? sizeof(chunk)/2 : size-pos;
-        for (size_t i = 0; i < n; ++i) {
-            chunk[2*i] = alphabet[bytes[pos+i] >> 4];
-            chunk[2*i+1] = alphabet[bytes[pos+i] & 15];
-        }
+        botbase_hex_encode(bytes+pos,chunk,n,lower_hex);
         write_part(chunk, n*2); pos += n;
     }
     write_part("\n", 1);

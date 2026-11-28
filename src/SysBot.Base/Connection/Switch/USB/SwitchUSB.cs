@@ -12,13 +12,64 @@ public abstract class SwitchUSB : IConsoleConnection
 {
     private readonly object _sync = new();
     private readonly IUsbEndpointChannel endpoint;
+    private readonly Func<byte[], int, int, int, int> readEndpoint;
+    private readonly byte[] requestHeader = new byte[4];
+    private readonly byte[] responseHeader = new byte[4];
+    private bool skipReadDelay;
+    private bool directRawRead;
+    private long sessionGeneration;
+
+    // Capture before scheduling, verify under the same monitor as Open/Close.
+    internal long CaptureSession() => Interlocked.Read(ref sessionGeneration);
+    internal T InSession<T>(long generation, CancellationToken token, Func<T> operation)
+    {
+        // Do not wait indefinitely on a busy monitor after caller cancellation.
+        // Non-cancellable calls keep the original blocking monitor path.
+        if (token.CanBeCanceled)
+        {
+            token.ThrowIfCancellationRequested();
+            while (!Monitor.TryEnter(_sync, 25))
+                token.ThrowIfCancellationRequested();
+        }
+        else Monitor.Enter(_sync);
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            if (generation != CaptureSession() || !Connected || !endpoint.IsOpen)
+                throw new IOException("USB connection changed or is closed; queued request rejected.");
+            return operation();
+        }
+        finally { Monitor.Exit(_sync); }
+    }
+    internal void InSession(long generation, CancellationToken token, Action operation)
+        => InSession(generation, token, () => { operation(); return true; });
 
     protected SwitchUSB(int port) : this(port, new LibUsbEndpointChannel(port)) { }
 
     protected SwitchUSB(int port, IUsbEndpointChannel endpoint)
     {
         this.endpoint = endpoint ?? throw new ArgumentNullException(nameof(endpoint));
+        readEndpoint = this.endpoint.Read;
         Name = Label = $"USB-{port}";
+    }
+
+    /// <summary>Explicit opt-in for a caller-confirmed Platform USB firmware.
+    /// Direct raw reads may modify the caller's buffer on failure; discard it on error.
+    /// No effect on writes, framing, transaction lock or response deadline.</summary>
+    public void ConfigureReadPerformance(BotbaseProfile profile, bool skipReadDelay = false, bool directRawRead = false)
+    {
+        if (profile != BotbaseProfile.PlatformUsb1)
+            throw new NotSupportedException("Explicit Platform USB firmware is required.");
+        lock (_sync)
+        {
+            this.skipReadDelay = skipReadDelay;
+            this.directRawRead = directRawRead;
+        }
+    }
+
+    public void ResetReadPerformance()
+    {
+        lock (_sync) { skipReadDelay = false; directRawRead = false; }
     }
 
     public int BaseDelay { get; set; } = 1;
@@ -53,6 +104,7 @@ public abstract class SwitchUSB : IConsoleConnection
     {
         lock (_sync)
         {
+            Interlocked.Increment(ref sessionGeneration);
             Connected = false;
             try { endpoint.Close(); }
             catch (Exception ex) { LogError(ex.Message); }
@@ -99,14 +151,20 @@ public abstract class SwitchUSB : IConsoleConnection
     // Every typed query sends and consumes the response under one lock.
     // Cancellation while waiting is checked before any bytes are sent.
     protected byte[] Exchange(byte[] command, CancellationToken token = default, int? expectedBytes = null)
+        => ExchangeBounded(command, token, expectedBytes ?? UsbFrameCodec.MaxResponseBytes, expectedBytes);
+
+    // Bound the declared frame before allocating or reading its payload.
+    internal byte[] ExchangeBounded(byte[] command, CancellationToken token, int maxBytes, int? expectedBytes = null)
     {
+        if (maxBytes < 0 || maxBytes > UsbFrameCodec.MaxResponseBytes)
+            throw new ArgumentOutOfRangeException(nameof(maxBytes));
         lock (_sync)
         {
             token.ThrowIfCancellationRequested();
-            SendInternal(command);
+            SendInternal(command, token);
             try
             {
-                byte[] data = ReadFrame(token);
+                byte[] data = ReadFrame(token, maxBytes);
                 return expectedBytes.HasValue ? UsbFrameCodec.RequireLength(data, expectedBytes.Value) : data;
             }
             catch { Disconnect(); throw; }
@@ -118,7 +176,7 @@ public abstract class SwitchUSB : IConsoleConnection
         lock (_sync)
         {
             token.ThrowIfCancellationRequested();
-            return SendInternal(command);
+            return SendInternal(command, token);
         }
     }
 
@@ -142,11 +200,16 @@ public abstract class SwitchUSB : IConsoleConnection
         }
     }
 
-    private byte[] ReadFrame(CancellationToken token)
+    private byte[] ReadFrame(CancellationToken token, int maxBytes = UsbFrameCodec.MaxResponseBytes)
+    {
+        PrepareRead();
+        return UsbFrameCodec.ReadFrame(readEndpoint, responseHeader, maxBytes: maxBytes, token: token);
+    }
+
+    private void PrepareRead()
     {
         if (!Connected || !endpoint.IsOpen) throw new IOException("USB device not connected.");
-        Thread.Sleep(1);
-        return UsbFrameCodec.ReadFrame(endpoint.Read, token: token);
+        if (!skipReadDelay) Thread.Sleep(1);
     }
 
     // Forward the legacy binary entry point to the same validated transaction engine.
@@ -177,9 +240,13 @@ public abstract class SwitchUSB : IConsoleConnection
             {
                 token.ThrowIfCancellationRequested();
                 int length = Math.Min(chunkSize, data.Length - i);
-                SendInternal(b.Poke(offset + (ulong)i, data.Slice(i, length), false));
+                SendInternal(b.Poke(offset + (ulong)i, data.Slice(i, length), false), token);
                 if (i + length < data.Length)
-                    Thread.Sleep(chunkSize / DelayFactor + BaseDelay);
+                {
+                    int delay = chunkSize / DelayFactor + BaseDelay;
+                    if (token.CanBeCanceled) { if (token.WaitHandle.WaitOne(delay)) token.ThrowIfCancellationRequested(); }
+                    else Thread.Sleep(delay);
+                }
             }
         }
     }
@@ -188,28 +255,29 @@ public abstract class SwitchUSB : IConsoleConnection
     {
         try
         {
-            byte[] data = ReadFrame(CancellationToken.None);
-            if (data.Length > buffer.Length) throw new InvalidDataException("USB response exceeds destination.");
-            data.CopyTo(buffer, 0);
-            return data.Length;
+            PrepareRead();
+            return UsbFrameCodec.ReadInto(readEndpoint, responseHeader, buffer, directRawRead);
         }
         catch { Disconnect(); throw; }
     }
 
-    private int SendInternal(byte[] buffer)
+    private int SendInternal(byte[] buffer, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(buffer);
-        byte[] header = UsbFrameCodec.RequestHeader(buffer.Length);
+        UsbFrameCodec.WriteRequestHeader(requestHeader, buffer.Length);
         // Legacy USB payload excludes CR/LF, firmware inserts them.
         if (Array.IndexOf(buffer, (byte)'\n') >= 0 || Array.IndexOf(buffer, (byte)'\r') >= 0)
             throw new ArgumentException("USB commands must be one unterminated payload.", nameof(buffer));
         if (!Connected || !endpoint.IsOpen) throw new IOException("USB device not connected.");
+        token.ThrowIfCancellationRequested();
         try
         {
-            int n = endpoint.Write(header, 2000);
-            if (n != header.Length) throw new IOException("USB request header short write.");
+            int n = endpoint.Write(requestHeader, 2000);
+            if (n != requestHeader.Length) throw new IOException("USB request header short write.");
+            token.ThrowIfCancellationRequested();
             n = endpoint.Write(buffer, 2000);
             if (n != buffer.Length) throw new IOException("USB request payload short write.");
+            token.ThrowIfCancellationRequested();
             return n;
         }
         catch { Disconnect(); throw; }

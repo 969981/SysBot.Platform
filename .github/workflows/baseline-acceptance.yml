@@ -85,6 +85,21 @@ jobs:
           /tmp/botbase-wire-tests
           cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/dispatch_response_tests.c firmware/botbase/sys-botbase/source/dispatcher.c firmware/botbase/sys-botbase/source/response.c firmware/botbase/sys-botbase/source/wire.c -o /tmp/botbase-dispatch-tests
           /tmp/botbase-dispatch-tests
+          cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/legacy_performance_tests.c firmware/botbase/sys-botbase/source/tcp_line_reader.c firmware/botbase/sys-botbase/source/read_buffer.c firmware/botbase/sys-botbase/source/wire.c -o /tmp/botbase-legacy-performance-tests
+          /tmp/botbase-legacy-performance-tests
+          cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/legacy_read_plan_tests.c firmware/botbase/sys-botbase/source/legacy_read_plan.c firmware/botbase/sys-botbase/source/wire.c -o /tmp/botbase-legacy-read-plan-tests
+          /tmp/botbase-legacy-read-plan-tests
+          src=firmware/botbase/sys-botbase/source
+          tests=firmware/botbase/tests
+          for flags in '0 0' '1 0' '1 1'; do
+            read -r fast merge <<< "$flags"
+            cc -std=c11 -Wall -Wextra -Werror -DBOTBASE_FAST_READS="$fast" -DBOTBASE_MERGE_READS="$merge" -I "$tests/native_access_mock" -I "$src" "$tests/native_access_tests.c" "$src/legacy_read_context.c" "$src/legacy_read_plan.c" "$src/domain_memory.c" "$src/domain_pointer.c" "$src/read_buffer.c" "$src/response.c" "$src/wire.c" -o /tmp/botbase-native-access-tests
+            /tmp/botbase-native-access-tests
+          done
+      - name: Compile experimental opt-in read variants (not packaged)
+        run: |
+          docker pull devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282
+          docker run --rm -v "$PWD:/workspace" -w /workspace/firmware/botbase devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282 sh -c 'make LEGACY_FAST_READS=1 LEGACY_MERGE_READS=1 && make clean'
       - name: Build platform firmware
         run: |
           docker pull devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282
@@ -141,7 +156,16 @@ jobs:
           dotnet run --project "$RUNNER_TEMP/sdk-consumer" --no-restore
           dotnet tool install SysBot.Platform.Cli --tool-path "$RUNNER_TEMP/sysbot-tools" --version "$cli" --add-source "$PWD/dist/sdk"
           python3 scripts/test_cli_smoke.py "$RUNNER_TEMP/sysbot-tools/sysbot"
+          "$RUNNER_TEMP/sysbot-tools/sysbot" benchmark --iterations 3 --output "$RUNNER_TEMP/legacy-benchmark"
+          python3 scripts/test_benchmark_report.py "$RUNNER_TEMP/legacy-benchmark"
+          python3 scripts/test_device_benchmark.py "$RUNNER_TEMP/sysbot-tools/sysbot"
+          (cd "$RUNNER_TEMP/legacy-benchmark" && sha256sum benchmark.json benchmark.csv benchmark.md > SHA256SUMS)
           (cd dist/sdk && sha256sum * > SHA256SUMS && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: legacy-benchmark-${{ github.sha }}
+          path: ${{ runner.temp }}/legacy-benchmark/
+          if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: sdk-cli-${{ github.sha }}

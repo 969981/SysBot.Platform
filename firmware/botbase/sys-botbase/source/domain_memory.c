@@ -1,199 +1,52 @@
 #include <switch.h>
-#include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
-#include <time.h>
-#include "runtime.h"
-#include "util.h"
-#include "freeze.h"
-#include "ntp.h"
-#include "transport.h"
+#include "memory_arguments.h"
 #include "response.h"
+#include "legacy_read_context.h"
 
-/* memory command handlers; dispatch is owned by command_registry.def. */
-
-int command_peek(int argc, char** argv)
+/* Every handler uses the same request-owned access context, regardless of variant. */
+static int single_read(int argc,char** argv,LegacyReadBase base)
 {
-    (void)argc; (void)argv;
-
-        if (argc != 3)
-            return 0;
-
-        MetaData meta = getMetaData();
-        if (meta.main_nso_base == 0)
-        {
-            response_empty();
-            return 0;
-        }
-
-        u64 offset = parseStringToInt(argv[1]);
-        u64 size = parseStringToInt(argv[2]);
-        peekInfinite(meta.heap_base + offset, size);
+    if(argc!=3) return 0;
+    u64 offset=0,size=0;
+    if(!memory_unsigned(argv[1],&offset) || !memory_unsigned(argv[2],&size)) { response_empty(); return 0; }
+    legacy_fast_peek(base,offset,size,true);
     return 0;
 }
-
-int command_peekMulti(int argc, char** argv)
+static int multi_read(int argc,char** argv,LegacyReadBase base)
 {
-    (void)argc; (void)argv;
-
-        if (argc < 3 || argc % 2 == 0)
-            return 0;
-
-        MetaData meta = getMetaData();
-        if (meta.main_nso_base == 0)
-        {
-            response_empty();
-            return 0;
+    if(argc<3 || argc%2==0) return 0;
+    size_t count=(size_t)(argc-1)/2;
+    // Heap allocation avoids command-length-controlled stack exhaustion.
+    u64* values=malloc(count*2*sizeof(*values));
+    if(!values) { response_empty(); return 0; }
+    u64* offsets=values; u64* sizes=values+count;
+    for(size_t i=0;i<count;++i) {
+        if(!memory_unsigned(argv[2*i+1],&offsets[i]) || !memory_unsigned(argv[2*i+2],&sizes[i])) {
+            free(values); response_empty(); return 0;
         }
-
-        u64 itemCount = (argc - 1) / 2;
-        u64 offsets[itemCount];
-        u64 sizes[itemCount];
-
-        for (int i = 0; i < itemCount; ++i)
-        {
-            offsets[i] = meta.heap_base + parseStringToInt(argv[(i * 2) + 1]);
-            sizes[i] = parseStringToInt(argv[(i * 2) + 2]);
-        }
-        peekMulti(offsets, sizes, itemCount);
+    }
+    legacy_fast_multi(base,offsets,sizes,count);
+    free(values);
     return 0;
 }
-
-int command_peekAbsolute(int argc, char** argv)
+static int single_write(int argc,char** argv,LegacyReadBase base)
 {
-    (void)argc; (void)argv;
-
-        if (argc != 3)
-            return 0;
-
-        u64 offset = parseStringToInt(argv[1]);
-        u64 size = parseStringToInt(argv[2]);
-        peekInfinite(offset, size);
+    if(argc!=3) return 0;
+    u64 offset=0,size=0;
+    if(!memory_unsigned(argv[1],&offset)) return 0;
+    u8* data=memory_payload(argv[2],&size);
+    if(!data) return 0;
+    legacy_safe_poke(base,offset,size,data);
+    free(data);
     return 0;
 }
-
-int command_peekAbsoluteMulti(int argc, char** argv)
-{
-    (void)argc; (void)argv;
-
-        if (argc < 3 || argc % 2 == 0)
-            return 0;
-
-        u64 itemCount = (argc - 1) / 2;
-        u64 offsets[itemCount];
-        u64 sizes[itemCount];
-
-        for (int i = 0; i < itemCount; ++i)
-        {
-            offsets[i] = parseStringToInt(argv[(i * 2) + 1]);
-            sizes[i] = parseStringToInt(argv[(i * 2) + 2]);
-        }
-        peekMulti(offsets, sizes, itemCount);
-    return 0;
-}
-
-int command_peekMain(int argc, char** argv)
-{
-    (void)argc; (void)argv;
-
-        if (argc != 3)
-            return 0;
-
-        MetaData meta = getMetaData();
-        if (meta.main_nso_base == 0)
-        {
-            response_empty();
-            return 0;
-        }
-
-        u64 offset = parseStringToInt(argv[1]);
-        u64 size = parseStringToInt(argv[2]);
-        peekInfinite(meta.main_nso_base + offset, size);
-    return 0;
-}
-
-int command_peekMainMulti(int argc, char** argv)
-{
-    (void)argc; (void)argv;
-
-        if (argc < 3 || argc % 2 == 0)
-            return 0;
-
-        MetaData meta = getMetaData();
-        if (meta.main_nso_base == 0)
-        {
-            response_empty();
-            return 0;
-        }
-
-        u64 itemCount = (argc - 1) / 2;
-        u64 offsets[itemCount];
-        u64 sizes[itemCount];
-
-        for (int i = 0; i < itemCount; ++i)
-        {
-            offsets[i] = meta.main_nso_base + parseStringToInt(argv[(i * 2) + 1]);
-            sizes[i] = parseStringToInt(argv[(i * 2) + 2]);
-        }
-        peekMulti(offsets, sizes, itemCount);
-    return 0;
-}
-
-int command_poke(int argc, char** argv)
-{
-    (void)argc; (void)argv;
-
-        if (argc != 3)
-            return 0;
-
-        MetaData meta = getMetaData();
-        if (meta.main_nso_base == 0)
-        {
-            /* no ACK on legacy mutation failure */
-            return 0;
-        }
-
-        u64 offset = parseStringToInt(argv[1]);
-        u64 size = 0;
-        u8* data = parseStringToByteBuffer(argv[2], &size);
-        poke(meta.heap_base + offset, size, data);
-        free(data);
-    return 0;
-}
-
-int command_pokeAbsolute(int argc, char** argv)
-{
-    (void)argc; (void)argv;
-
-        if (argc != 3)
-            return 0;
-
-        u64 offset = parseStringToInt(argv[1]);
-        u64 size = 0;
-        u8* data = parseStringToByteBuffer(argv[2], &size);
-        poke(offset, size, data);
-        free(data);
-    return 0;
-}
-
-int command_pokeMain(int argc, char** argv)
-{
-    (void)argc; (void)argv;
-
-        if (argc != 3)
-            return 0;
-
-        MetaData meta = getMetaData();
-        if (meta.main_nso_base == 0)
-        {
-            /* no ACK on legacy mutation failure */
-            return 0;
-        }
-
-        u64 offset = parseStringToInt(argv[1]);
-        u64 size = 0;
-        u8* data = parseStringToByteBuffer(argv[2], &size);
-        poke(meta.main_nso_base + offset, size, data);
-        free(data);
-    return 0;
-}
+int command_peek(int argc,char** argv) { return single_read(argc,argv,LEGACY_HEAP); }
+int command_peekMain(int argc,char** argv) { return single_read(argc,argv,LEGACY_MAIN); }
+int command_peekAbsolute(int argc,char** argv) { return single_read(argc,argv,LEGACY_ABSOLUTE); }
+int command_peekMulti(int argc,char** argv) { return multi_read(argc,argv,LEGACY_HEAP); }
+int command_peekMainMulti(int argc,char** argv) { return multi_read(argc,argv,LEGACY_MAIN); }
+int command_peekAbsoluteMulti(int argc,char** argv) { return multi_read(argc,argv,LEGACY_ABSOLUTE); }
+int command_poke(int argc,char** argv) { return single_write(argc,argv,LEGACY_HEAP); }
+int command_pokeMain(int argc,char** argv) { return single_write(argc,argv,LEGACY_MAIN); }
+int command_pokeAbsolute(int argc,char** argv) { return single_write(argc,argv,LEGACY_ABSOLUTE); }

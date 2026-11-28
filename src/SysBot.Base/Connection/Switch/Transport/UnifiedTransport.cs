@@ -81,11 +81,23 @@ public sealed class SwitchTransport : ISwitchTransport
         Capabilities = new(profile);
         if (Capabilities.UseCRLF) throw new ArgumentException("USB profile required.", nameof(profile));
     }
+    public void ConfigureTcpSocketPerformance(bool noDelay, int? receiveBufferBytes = null, int? sendBufferBytes = null)
+    {
+        if (connection is not SwitchSocketAsync tcp) throw new NotSupportedException("TCP transport required.");
+        tcp.ConfigureSocketPerformance(noDelay, receiveBufferBytes, sendBufferBytes);
+    }
     public BotbaseCapabilities Capabilities { get; }
     public bool Connected => connection.Connected &&
         (connection is not SwitchSocketAsync tcp || !tcp.IsTransportDesynchronized);
     public void Connect() => connection.Connect();
     public void Disconnect() => connection.Disconnect();
+    private static byte[] Snapshot(byte[] command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        if (command.Length == 0 || command.Length >= TransportBounds.MaxCommandBytes)
+            throw new ArgumentOutOfRangeException(nameof(command));
+        return (byte[])command.Clone();
+    }
     private string Validate(byte[] command, bool expectsReply, bool allowMutation)
     {
         ArgumentNullException.ThrowIfNull(command);
@@ -99,7 +111,8 @@ public sealed class SwitchTransport : ISwitchTransport
         }
         foreach (byte b in span)
             if (b < 32 || b > 126) throw new ArgumentException("Only one printable ASCII command is permitted.");
-        var name = Encoding.ASCII.GetString(span).Split(' ')[0];
+        int separator = span.IndexOf((byte)' ');
+        var name = Encoding.ASCII.GetString(separator < 0 ? span : span[..separator]);
         if (Capabilities.GetAvailability(name) != CommandAvailability.StaticCandidate)
             throw new NotSupportedException($"Command {name} unavailable in {Capabilities.Profile}.");
         if (Capabilities.ExpectsReply(name) != expectsReply)
@@ -117,11 +130,22 @@ public sealed class SwitchTransport : ISwitchTransport
         return name;
     }
     public Task SendAsync(byte[] command, bool allowMutation, CancellationToken token)
+        => SendOwnedAsync(Snapshot(command), allowMutation, token);
+
+    internal Task SendOwnedAsync(byte[] command, bool allowMutation, CancellationToken token)
     {
         Validate(command, false, allowMutation);
-        return connection.SendRaw(command, token);
+        return connection switch
+        {
+            SwitchSocketAsync tcp => tcp.SendOwnedAsync(command, token).AsTask(),
+            SwitchUSBAsync usb => usb.SendOwnedAsync(command, token),
+            _ => throw new NotSupportedException()
+        };
     }
     public Task<byte[]> QueryAsync(byte[] command, bool allowMutation, CancellationToken token)
+        => QueryOwnedAsync(Snapshot(command), allowMutation, token);
+
+    internal Task<byte[]> QueryOwnedAsync(byte[] command, bool allowMutation, CancellationToken token)
     {
         string name = Validate(command, true, allowMutation);
         if (name is "peek" or "peekAbsolute" or "peekMain" or "peekMulti" or "peekAbsoluteMulti" or "peekMainMulti" or "pointerPeek" or "pointerPeekMulti" or "pixelPeek")
@@ -140,11 +164,16 @@ public sealed class SwitchTransport : ISwitchTransport
             return connection switch
             {
                 SwitchSocketAsync tcp => tcp.QueryBoundedLineAsync(command, max, token),
-                SwitchUSBAsync usb => usb.ReadRaw(command, max, token),
+                SwitchUSBAsync usb => usb.QueryBoundedAsync(command, max, token),
                 _ => throw new NotSupportedException()
             };
         }
-        return connection.ReadRaw(command, 256, token);
+        return connection switch
+        {
+            SwitchSocketAsync tcp => tcp.QueryBoundedLineAsync(command, 256, token),
+            SwitchUSBAsync usb => usb.QueryBoundedAsync(command, 256, token),
+            _ => throw new NotSupportedException()
+        };
     }
     public Task<byte[]> CaptureScreenAsync(CancellationToken token) => connection switch
     {
@@ -153,6 +182,9 @@ public sealed class SwitchTransport : ISwitchTransport
         _ => throw new NotSupportedException()
     };
     public Task<byte[]> QueryBytesAsync(byte[] command, int expectedBytes, CancellationToken token)
+        => QueryBytesOwnedAsync(Snapshot(command), expectedBytes, token);
+
+    internal Task<byte[]> QueryBytesOwnedAsync(byte[] command, int expectedBytes, CancellationToken token)
     {
         string name = Validate(command, true, false);
         if (name is not ("peek" or "peekAbsolute" or "peekMain" or "peekMulti" or "peekAbsoluteMulti" or "peekMainMulti" or "pointerPeek" or "pointerPeekMulti"))

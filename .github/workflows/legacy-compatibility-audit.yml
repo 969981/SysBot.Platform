@@ -1,0 +1,94 @@
+name: Legacy compatibility audit
+on:
+  push:
+    branches: [feat/legacy-performance-v2.5.2]
+  pull_request:
+    branches: [main]
+    paths: ['src/**', 'firmware/**', 'protocol/**', 'scripts/audit_legacy_protocol.py', '.github/workflows/legacy-compatibility-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  api-compat:
+    name: SDK API and baseline binary consumer / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: Build exact baseline and candidate, run ApiCompat
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse 'v2.5.1^{commit}')" = 5d330cbe85216f04d1fb7389e5f10aacf7240810
+          git worktree add --detach "$RUNNER_TEMP/legacy-base" v2.5.1
+          mkdir -p "$RUNNER_TEMP/compat-report"
+          dotnet build "$RUNNER_TEMP/legacy-base/SysBot.Platform.slnx" -c Release
+          dotnet build SysBot.Platform.slnx -c Release
+          dotnet tool install Microsoft.DotNet.ApiCompat.Tool --version 10.0.100 --tool-path "$RUNNER_TEMP/api-tools"
+          left="$RUNNER_TEMP/legacy-base/src/SysBot.Base/bin/Release/net10.0/SysBot.Base.dll"
+          right="$PWD/src/SysBot.Base/bin/Release/net10.0/SysBot.Base.dll"
+          test -s "$left" && test -s "$right"
+          "$RUNNER_TEMP/api-tools/apicompat" -l "$left" -r "$right" --enable-rule-cannot-change-parameter-name 2>&1 | tee "$RUNNER_TEMP/compat-report/apicompat.log"
+          sha256sum "$left" "$right" > "$RUNNER_TEMP/compat-report/dll-sha256.txt"
+          # The baseline tests are compiled against the old SDK, never recompiled against the candidate.
+          testdir="$RUNNER_TEMP/legacy-base/tests/SysBot.Platform.Tests/bin/Release/net10.0"
+          cp "$right" "$testdir/SysBot.Base.dll"
+          cmp "$right" "$testdir/SysBot.Base.dll"
+          dotnet test "$testdir/SysBot.Platform.Tests.dll" --logger "trx;LogFileName=binary-consumer.trx" --results-directory "$RUNNER_TEMP/compat-report" 2>&1 | tee "$RUNNER_TEMP/compat-report/binary-consumer.log"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: legacy-api-audit-${{ matrix.os }}-${{ github.sha }}
+          path: ${{ runner.temp }}/compat-report/
+          if-no-files-found: error
+          retention-days: 14
+  wire-parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - name: Compare byte traces and fixed protocol source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git worktree add --detach "$RUNNER_TEMP/wire-base" v2.5.1
+          mkdir -p "$RUNNER_TEMP/wire-audit"
+          harness="$PWD/firmware/botbase/tests/legacy_wire_trace.c"
+          for side in baseline candidate; do
+            src="$PWD/firmware/botbase/sys-botbase/source"
+            if [ "$side" = baseline ]; then src="$RUNNER_TEMP/wire-base/firmware/botbase/sys-botbase/source"; fi
+            cc -std=c11 -Wall -Wextra -Werror -I "$src" "$harness" "$src/dispatcher.c" "$src/response.c" "$src/wire.c" -o "$RUNNER_TEMP/trace-$side"
+            "$RUNNER_TEMP/trace-$side" > "$RUNNER_TEMP/wire-audit/$side.trace"
+          done
+          python3 scripts/audit_legacy_protocol.py "$RUNNER_TEMP/wire-audit/baseline.trace" "$RUNNER_TEMP/wire-audit/candidate.trace" "$RUNNER_TEMP/wire-audit/audit.json"
+      - name: Execute production RC3 memory and pointer handlers in all variants
+        shell: bash
+        run: |
+          set -euo pipefail
+          src=firmware/botbase/sys-botbase/source
+          tests=firmware/botbase/tests
+          for flags in '0 0' '1 0' '1 1'; do
+            read -r fast merge <<< "$flags"
+            cc -std=c11 -Wall -Wextra -Werror -DBOTBASE_FAST_READS="$fast" -DBOTBASE_MERGE_READS="$merge" -I "$tests/native_access_mock" -I "$src" "$tests/native_access_tests.c" "$src/legacy_read_context.c" "$src/legacy_read_plan.c" "$src/domain_memory.c" "$src/domain_pointer.c" "$src/read_buffer.c" "$src/response.c" "$src/wire.c" -o "$RUNNER_TEMP/native-access-$fast-$merge"
+            "$RUNNER_TEMP/native-access-$fast-$merge" | tee "$RUNNER_TEMP/wire-audit/native-access-$fast-$merge.log"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: legacy-wire-audit-${{ github.sha }}
+          path: ${{ runner.temp }}/wire-audit/
+          if-no-files-found: error
+          retention-days: 14

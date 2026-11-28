@@ -1,0 +1,67 @@
+name: RC3 extended acceptance (fixed SDK)
+on:
+  push:
+    branches: [feat/legacy-performance-v2.5.2]
+    paths:
+      - '.github/workflows/rc3-extended-acceptance.yml'
+      - 'tests/SysBot.Platform.Tests/Rc3SoakTests.cs'
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  RC2_SHA: 606f5b215ae3c7e6e7a91e5daf165796637e3b42
+  RC3_SHA: 03d1b9cff2a71d2130c24cb762ef01b9ad833497
+jobs:
+  direct-abba:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          ref: 03d1b9cff2a71d2130c24cb762ef01b9ad833497
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Exact RC2 versus RC3, same harness
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$RC3_SHA"
+          python3 scripts/run_legacy_benchmark_comparison.py --baseline "$RC2_SHA" --candidate "$RC3_SHA" --iterations 1000 --output "$RUNNER_TEMP/rc2-rc3"
+          cat "$RUNNER_TEMP/rc2-rc3/compare.json"
+          python3 -c 'import json,os,pathlib; p=pathlib.Path(os.environ["RUNNER_TEMP"])/"rc2-rc3"/"compare.json"; d=json.loads(p.read_text()); assert d["baseline_commit"]==os.environ["RC2_SHA"] and d["candidate_commit"]==os.environ["RC3_SHA"] and len(d["results"])==42 and d["iterations_per_round"]==1000 and not d["hardware_verified"]'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: rc2-rc3-abba
+          path: ${{ runner.temp }}/rc2-rc3/
+          if-no-files-found: error
+  soak:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Pin production SDK to qualified RC3, run offline soak
+        shell: bash
+        env:
+          SYSBOT_SOAK: '1'
+        run: |
+          set -euo pipefail
+          git diff --exit-code "$RC3_SHA" HEAD -- src/SysBot.Base src/SysBot.Cli firmware
+          dotnet test tests/SysBot.Platform.Tests/SysBot.Platform.Tests.csproj -c Release --filter FullyQualifiedName~Rc3SoakTests --logger "trx;LogFileName=rc3-soak.trx" --results-directory "$RUNNER_TEMP/rc3-soak" --logger "console;verbosity=normal"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: rc3-soak-${{ matrix.os }}
+          path: ${{ runner.temp }}/rc3-soak/
+          if-no-files-found: error

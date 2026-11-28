@@ -130,7 +130,7 @@ public static partial class SwitchCommand
     /// <param name="crlf">Line terminator (unused by USB protocol)</param>
     /// <returns>Encoded command bytes</returns>
     public static byte[] PeekAbsoluteMulti(IReadOnlyDictionary<ulong, int> offsetSizeDictionary, bool crlf = true)
-        => Encode($"peekAbsoluteMulti{Encode(offsetSizeDictionary)}", crlf);
+        => EncodeRanges("peekAbsoluteMulti", offsetSizeDictionary, crlf);
 
     /// <summary>
     /// Requests the Bot to send <see cref="count"/> bytes from main <see cref="offset"/>.
@@ -149,7 +149,7 @@ public static partial class SwitchCommand
     /// <param name="crlf">Line terminator (unused by USB protocol)</param>
     /// <returns>Encoded command bytes</returns>
     public static byte[] PeekMainMulti(IReadOnlyDictionary<ulong, int> offsetSizeDictionary, bool crlf = true)
-        => Encode($"peekMainMulti{Encode(offsetSizeDictionary)}", crlf);
+        => EncodeRanges("peekMainMulti", offsetSizeDictionary, crlf);
 
     /// <summary>
     /// Requests the Bot to send concat bytes from offsets of sizes in the <see cref="offsetSizeDictionary"/> relative to the heap.
@@ -158,7 +158,7 @@ public static partial class SwitchCommand
     /// <param name="crlf">Line terminator (unused by USB protocol)</param>
     /// <returns>Encoded command bytes</returns>
     public static byte[] PeekMulti(IReadOnlyDictionary<ulong, int> offsetSizeDictionary, bool crlf = true)
-        => Encode($"peekMulti{Encode(offsetSizeDictionary)}", crlf);
+        => EncodeRanges("peekMulti", offsetSizeDictionary, crlf);
 
     /// <summary>
     /// Takes and sends a raw screenshot.
@@ -174,7 +174,7 @@ public static partial class SwitchCommand
     /// <param name="crlf">Line terminator (unused by USB protocol)</param>
     /// <returns>Encoded command bytes</returns>
     public static byte[] PointerAll(IEnumerable<long> jumps, bool crlf = true)
-        => Encode($"pointerAll{Encode(jumps)}", crlf);
+        => EncodeJumps("pointerAll", jumps, crlf);
 
     /// <summary>
     /// Requests the Bot to send <see cref="count"/> bytes from pointer traversals defined by <see cref="jumps"/>
@@ -184,7 +184,7 @@ public static partial class SwitchCommand
     /// <param name="crlf">Line terminator (unused by USB protocol)</param>
     /// <returns>Encoded command bytes</returns>
     public static byte[] PointerPeek(IEnumerable<long> jumps, int count, bool crlf = true)
-        => Encode($"pointerPeek {count}{Encode(jumps)}", crlf);
+        => EncodeJumps($"pointerPeek {count}", jumps, crlf);
 
     /// <summary>
     /// Sends the Bot <see cref="data"/> to be written to the offset at the end pointer traversals defined by <see cref="jumps"/>.
@@ -203,7 +203,7 @@ public static partial class SwitchCommand
     /// <param name="crlf">Line terminator (unused by USB protocol)</param>
     /// <returns>Encoded command bytes</returns>
     public static byte[] PointerRelative(IEnumerable<long> jumps, bool crlf = true)
-        => Encode($"pointerRelative{Encode(jumps)}", crlf);
+        => EncodeJumps("pointerRelative", jumps, crlf);
 
     /// <summary>
     /// Sends the Bot <see cref="data"/> to be written to <see cref="offset"/>.
@@ -213,7 +213,7 @@ public static partial class SwitchCommand
     /// <param name="crlf">Line terminator (unused by USB protocol)</param>
     /// <returns>Encoded command bytes</returns>
     public static byte[] Poke(uint offset, ReadOnlySpan<byte> data, bool crlf = true)
-        => Encode($"poke 0x{offset:X8} 0x{ToHex(data)}", crlf);
+        => EncodePoke($"poke 0x{offset:X8} 0x", data, crlf);
 
     /// <summary>
     /// Sends the Bot <see cref="data"/> to be written to absolute <see cref="offset"/>.
@@ -223,7 +223,7 @@ public static partial class SwitchCommand
     /// <param name="crlf">Line terminator (unused by USB protocol)</param>
     /// <returns>Encoded command bytes</returns>
     public static byte[] PokeAbsolute(ulong offset, ReadOnlySpan<byte> data, bool crlf = true)
-        => Encode($"pokeAbsolute 0x{offset:X16} 0x{ToHex(data)}", crlf);
+        => EncodePoke($"pokeAbsolute 0x{offset:X16} 0x", data, crlf);
 
     /// <summary>
     /// Sends the Bot <see cref="data"/> to be written to main <see cref="offset"/>.
@@ -233,7 +233,7 @@ public static partial class SwitchCommand
     /// <param name="crlf">Line terminator (unused by USB protocol)</param>
     /// <returns>Encoded command bytes</returns>
     public static byte[] PokeMain(ulong offset, ReadOnlySpan<byte> data, bool crlf = true)
-        => Encode($"pokeMain 0x{offset:X16} 0x{ToHex(data)}", crlf);
+        => EncodePoke($"pokeMain 0x{offset:X16} 0x", data, crlf);
 
     /// <summary>
     /// Releases the held <see cref="SwitchButton"/>.
@@ -291,9 +291,30 @@ public static partial class SwitchCommand
 
     private static byte[] Encode(string command, bool crlf = true)
     {
-        if (crlf)
-            command += "\r\n";
-        return Encoder.GetBytes(command);
+        if (!crlf) return Encoder.GetBytes(command);
+        int length = Encoder.GetByteCount(command);
+        byte[] bytes = new byte[checked(length + 2)];
+        Encoder.GetBytes(command.AsSpan(), bytes.AsSpan(0, length));
+        bytes[length] = 13; bytes[length + 1] = 10;
+        return bytes;
+    }
+
+    private static byte[] EncodeRanges(string prefix, IReadOnlyDictionary<ulong, int> ranges, bool crlf)
+    {
+        ArgumentNullException.ThrowIfNull(ranges, "source");
+        var builder = new StringBuilder(prefix);
+        foreach (var range in ranges)
+            builder.Append($" 0x{range.Key:X16} {range.Value}");
+        return Encode(builder.ToString(), crlf);
+    }
+
+    private static byte[] EncodeJumps(string prefix, IEnumerable<long> jumps, bool crlf)
+    {
+        ArgumentNullException.ThrowIfNull(jumps, "source");
+        var builder = new StringBuilder(prefix);
+        foreach (long jump in jumps)
+            builder.Append($" {jump}");
+        return Encode(builder.ToString(), crlf);
     }
 
     private static string Encode(IEnumerable<long> jumps)
@@ -303,14 +324,27 @@ public static partial class SwitchCommand
         => string.Concat(offsetSizeDictionary.Select(z => $" 0x{z.Key:X16} {z.Value}"));
 
     private static string ToHex(byte[] data)
-                => string.Concat(data.Select(z => $"{z:X2}"));
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        return Convert.ToHexString(data.AsSpan());
+    }
 
     private static string ToHex(ReadOnlySpan<byte> data)
+        => Convert.ToHexString(data);
+
+    private static byte[] EncodePoke(string prefix, ReadOnlySpan<byte> data, bool crlf)
     {
-        var result = new StringBuilder(data.Length * 2);
-        foreach (var b in data)
-            result.Append(b.ToString("X2"));
-        return result.ToString();
+        int header = Encoder.GetByteCount(prefix);
+        byte[] result = new byte[checked(header + 2 * data.Length + (crlf ? 2 : 0))];
+        Encoder.GetBytes(prefix.AsSpan(), result.AsSpan(0, header));
+        ReadOnlySpan<byte> alphabet = "0123456789ABCDEF"u8;
+        for (int i = 0; i < data.Length; i++)
+        {
+            result[header + 2*i] = alphabet[data[i] >> 4];
+            result[header + 2*i+1] = alphabet[data[i] & 15];
+        }
+        if (crlf) { result[^2] = 13; result[^1] = 10; }
+        return result;
     }
 
     /*

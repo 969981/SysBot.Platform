@@ -6,6 +6,8 @@
 
 - [V2.5 变更及兼容性说明](docs/development/V2.5.md)
 - [版本变更记录](CHANGELOG.md)
+- [V2.5.2 兼容性能优化计划](docs/performance/LEGACY_V2.5.2.md)
+- [V2.5.2-RC2 C# 正确性与生命周期验收](docs/development/V2.5.2-RC2.md)
 
 - [AI 开发规范](AGENTS.md)
 - [上游来源与导入状态](UPSTREAM.md)
@@ -36,3 +38,5 @@
 - [SDK、CLI 与预览发布指南](docs/development/RELEASE.md)
 
 - [Docker 本地构建、发布与文档生成](docs/development/DOCKER.md)
+
+- [V2.5.2-RC3 USB 与原生进程访问安全](docs/development/V2.5.2-RC3.md)

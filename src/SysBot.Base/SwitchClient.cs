@@ -24,6 +24,7 @@ public sealed class SwitchClient : IDisposable
         Controller = new(this); Keyboard = new(this); Touch = new(this);
         Freeze = new(this); Screen = new(this); Configuration = new(this); Clock = new(this);
     }
+    public PerformanceMetrics Performance { get; } = new();
     public BotbaseCapabilities Capabilities => transport.Capabilities;
     public bool Connected => !disposed && transport.Connected;
     public MemoryApi Memory { get; }
@@ -50,19 +51,34 @@ public sealed class SwitchClient : IDisposable
     {
         Check();
         if (!allowMutation) throw new InvalidOperationException("This client is read-only.");
-        return transport.SendAsync(bytes, true, token);
+        return Performance.Enabled ? ObserveSend(bytes, token) : SendOwned(bytes, token);
     }
     private Task<byte[]> Query(byte[] bytes, CancellationToken token, bool mutation = false)
     {
         Check();
         if (mutation && !allowMutation) throw new InvalidOperationException("This client is read-only.");
-        return transport.QueryAsync(bytes, mutation && allowMutation, token);
+        return Performance.Enabled ? ObserveQuery(bytes, mutation, token) : QueryOwned(bytes, mutation && allowMutation, token);
     }
     private Task<byte[]> Read(byte[] bytes, int count, CancellationToken token)
     {
         Check();
-        return transport.QueryBytesAsync(bytes, count, token);
+        return Performance.Enabled ? ObserveRead(bytes, count, token) : ReadOwned(bytes, count, token);
     }
+    // Strongly typed encoders create private buffers; no redundant public raw snapshot.
+    private Task SendOwned(byte[] bytes, CancellationToken token) =>
+        transport is SwitchTransport t ? t.SendOwnedAsync(bytes, true, token) : transport.SendAsync(bytes, true, token);
+    private Task<byte[]> QueryOwned(byte[] bytes, bool mutation, CancellationToken token) =>
+        transport is SwitchTransport t ? t.QueryOwnedAsync(bytes, mutation, token) : transport.QueryAsync(bytes, mutation, token);
+    private Task<byte[]> ReadOwned(byte[] bytes, int count, CancellationToken token) =>
+        transport is SwitchTransport t ? t.QueryBytesOwnedAsync(bytes, count, token) : transport.QueryBytesAsync(bytes, count, token);
+    // Keep closure creation on the enabled branch, outside the default fast path.
+    private Task ObserveSend(byte[] bytes, CancellationToken token) =>
+        Performance.ObserveSendAsync(() => SendOwned(bytes, token));
+    private Task<byte[]> ObserveQuery(byte[] bytes, bool mutation, CancellationToken token) =>
+        Performance.ObserveAsync(() => QueryOwned(bytes, mutation && allowMutation, token));
+    private Task<byte[]> ObserveRead(byte[] bytes, int count, CancellationToken token) =>
+        Performance.ObserveAsync(() => ReadOwned(bytes, count, token));
+
     private static void ValidateWrite(SwitchOffsetType type, ulong address, int length)
     {
         TransportBounds.ValidateMemoryRange(type, address, length);
@@ -211,7 +227,15 @@ public sealed class SwitchClient : IDisposable
     }
     public sealed class ScreenApi(SwitchClient c)
     {
-        public async Task<byte[]> CaptureAsync(CancellationToken token = default)
+        public Task<byte[]> CaptureAsync(CancellationToken token = default)
+        {
+            // Keep the public Task-returning signature and async error behavior.
+            return c.Performance.Enabled ? ObserveCapture(token) : CaptureCoreAsync(token);
+        }
+
+        private Task<byte[]> ObserveCapture(CancellationToken token) => c.Performance.ObserveAsync(() => CaptureCoreAsync(token));
+
+        private async Task<byte[]> CaptureCoreAsync(CancellationToken token)
         {
             c.Check();
             byte[] jpeg = await c.transport.CaptureScreenAsync(token).ConfigureAwait(false);
