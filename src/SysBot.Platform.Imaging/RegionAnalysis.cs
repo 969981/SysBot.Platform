@@ -43,6 +43,25 @@ public static class RegionAnalysis
         double count=checked(r.Width*r.Height);
         return new(red/count,green/count,blue/count);
     }
+    /// <summary>Historical 2026 DLL integer mean for valid RGB24 regions.</summary>
+    public static RgbColor GetColorOfRect(Rgb24Frame frame,ImageRegion region)
+    {
+        var mean=Average(frame,region);
+        return new((byte)mean.R,(byte)mean.G,(byte)mean.B);
+    }
+    public static ColorRegionResult CompareColorLegacy2026(Rgb24Frame frame,ColorRegionRule rule)
+    {
+        var color=GetColorOfRect(frame,rule.Region);
+        var mean=new MeanRgb(color.R,color.G,color.B);
+        return new(mean,mean.Distance(rule.Expected),mean.Within(rule.Expected,rule.Tolerance));
+    }
+    public static bool AllRegionsMatchLegacy2026(Rgb24Frame frame,IReadOnlyList<ColorRegionRule> rules)
+    {
+        ArgumentNullException.ThrowIfNull(rules);CheckFrame(frame);
+        if(rules.Count is <1 or >64)throw new ArgumentException("Expected 1..64 regions.");
+        for(int i=0;i<rules.Count;i++)if(!CompareColorLegacy2026(frame,rules[i]).Matches)return false;
+        return true;
+    }
     public static ColorRegionResult CompareColor(Rgb24Frame f,ColorRegionRule rule)
     {
         var avg=Average(f,rule.Region);

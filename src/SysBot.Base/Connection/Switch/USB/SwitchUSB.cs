@@ -23,6 +23,14 @@ public abstract class SwitchUSB : IConsoleConnection
 
     public int BaseDelay { get; set; } = 1;
 
+    private int initialReadDelayMilliseconds=1;
+    /// <summary>Experimental read-frame pacing; keep 1 ms on physical devices unless validated.</summary>
+    public int InitialReadDelayMilliseconds
+    {
+        get => System.Threading.Volatile.Read(ref initialReadDelayMilliseconds);
+        set { if(value is <0 or >1)throw new ArgumentOutOfRangeException(nameof(value));System.Threading.Volatile.Write(ref initialReadDelayMilliseconds,value); }
+    }
+
     public bool Connected { get; protected set; }
 
     public int DelayFactor { get; set; } = 1000;
@@ -145,7 +153,8 @@ public abstract class SwitchUSB : IConsoleConnection
     private byte[] ReadFrame(CancellationToken token)
     {
         if (!Connected || !endpoint.IsOpen) throw new IOException("USB device not connected.");
-        Thread.Sleep(1);
+        int delay=InitialReadDelayMilliseconds;
+        if(delay!=0)Thread.Sleep(delay);
         return UsbFrameCodec.ReadFrame(endpoint.Read, token: token);
     }
 

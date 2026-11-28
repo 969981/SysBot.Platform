@@ -48,7 +48,11 @@ public static class Sbp2PayloadCodec
         ArgumentNullException.ThrowIfNull(ranges);
         if(ranges.Count<1 || ranges.Count>MaxBatch) throw new ArgumentException("Invalid range count.");
         byte[] data=new byte[8+ranges.Count*12]; Put(data,(uint)kind); Put(data.AsSpan(4),(uint)ranges.Count);
-        for(int i=0;i<ranges.Count;i++) EncodeRead(kind,ranges[i]).CopyTo(data,8+i*12);
+        for(int i=0;i<ranges.Count;i++){
+            var range=ranges[i];
+            if(!RangeOk((uint)kind,range.Offset,range.Length,Sbp2FrameCodec.MaxPayload))throw new ArgumentException("Invalid range.");
+            var target=data.AsSpan(8+i*12,12);BinaryPrimitives.WriteUInt64LittleEndian(target,range.Offset);Put(target[8..],range.Length);
+        }
         if(!TryReadSize(Sbp2Command.ReadBatch,data,Sbp2FrameCodec.MaxPayload,out _,out _)) throw new ArgumentException("Invalid batch size.");
         return data;
     }
