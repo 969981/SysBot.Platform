@@ -54,8 +54,8 @@ try {
         outcome="returned:"+Convert.ToHexString(result);
     }catch(Exception e){outcome="exception";errorType=e.GetType().FullName??"";errorMessage=e.Message;stack=e.StackTrace??"";}
     if(scenario=="valid" && outcome!="returned:666606C0")throw new InvalidDataException("valid control failed: "+outcome+" "+errorMessage);
-    if(mode=="candidate" && scenario!="valid" && (outcome!="exception"||errorType!="System.IO.InvalidDataException"))throw new InvalidDataException("candidate must reject malformed data: "+outcome+" "+errorMessage);
-    if(mode=="candidate" && scenario is "empty" or "partial" && !errorMessage.Contains("complete but short"))throw new InvalidDataException("candidate short reply classification mismatch");
+    if(mode!="old" && scenario!="valid" && (outcome!="exception"||errorType!="System.IO.InvalidDataException"))throw new InvalidDataException("candidate must reject malformed data: "+outcome+" "+errorMessage);
+    if(mode!="old" && scenario is ("empty" or "partial") && !errorMessage.Contains("complete but short"))throw new InvalidDataException("candidate short reply classification mismatch");
     Console.WriteLine(JsonSerializer.Serialize(new{mode,scenario,loadedHash,assembly=assembly.FullName,command,reply=Convert.ToHexString(reply),outcome,errorType,errorMessage,stack,hardware_verified=false}));
 }finally{
     stop.Cancel(); bot.Disconnect(); listener.Stop();

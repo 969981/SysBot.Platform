@@ -19,3 +19,9 @@ Public ACNHOrders pinned 11b61e8868752ba8fbd990837f90dd72104d1045 and deps/SysBo
 - ACNH-008: real airport cycles require device authorization and exact game/firmware identities; not performed.
 
 No production safety regression. All tests offline loopback, synthetic addresses and payloads only.
+
+## Follow-up: V2.5.1 versus RC3, 2026-11-28
+
+Run [46123436114](https://github.com/969981/SysBot.Platform/actions/runs/46123436114) succeeded: 180 regression tests, exact public ACNH DLL SHA256 A76F030516F002E6544079BC6DDCD6D4AC4FA836BF6A27619DEC6ADB0F1631E5. Valid control returned 666606C0 for both old and candidate. LF-only, partial HEX and invalid HEX all reproduced the exact ArgumentOutOfRangeException parameter _0 in the old DLL, including Decoder.DecodeTuple stack. Candidate classified all as InvalidDataException; LF-only/partial frame explicitly consumed with synchronized TCP. This proves the failure mechanism in loopback, not the original device's root pointer cause.
+
+Pinned V2.5.1 5d330cbe85216f04d1fb7389e5f10aacf7240810 already contains the identical complete-short-frame detection and EarlyLfShortFrame_IsConsumedAndNextCommandRemainsSynchronized regression, so the SDK fix is not RC3-exclusive. This follow-up adds actual baseline DLL to the three-way fixture, building both SDK versions from exact commits; pending CI. A drop-in replacement still reports read failure to the application, and does not repair zero pointer dereference or DodoRestoreLoop handling. Original ACNH app references NLog 4.7.6, our SDK NLog 5.4.0 and LibUsbDotNet 2.2.75; application runtime dependency resolution must be checked separately. No production changes, private CI or hardware execution.

@@ -23,7 +23,7 @@ jobs:
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
         with:
           dotnet-version: '10.0.x'
-      - name: Compare actual public ACNH DLL and fixed RC3 with identical frames
+      - name: Compare public ACNH DLL, V2.5.1 and fixed RC3 with identical frames
         shell: bash
         run: |
           set -euo pipefail
@@ -31,11 +31,24 @@ jobs:
           git -C "$RUNNER_TEMP/acnh" checkout --detach 11b61e8868752ba8fbd990837f90dd72104d1045
           old="$RUNNER_TEMP/acnh/deps/SysBot.Base.dll"
           test "$(git hash-object "$old")" = f8847c1a0d7f343fb03b427f6b0520401a1dbb7c
-          dotnet build src/SysBot.Base/SysBot.Base.csproj -c Release
-          candidate="$PWD/src/SysBot.Base/bin/Release/net10.0/SysBot.Base.dll"
+          baseline_sha=5d330cbe85216f04d1fb7389e5f10aacf7240810
+          candidate_sha=03d1b9cff2a71d2130c24cb762ef01b9ad833497
+          git fetch --no-tags origin "$baseline_sha" "$candidate_sha"
+          git worktree add --detach "$RUNNER_TEMP/sdk-baseline" "$baseline_sha"
+          git worktree add --detach "$RUNNER_TEMP/sdk-candidate" "$candidate_sha"
+          test "$(git -C "$RUNNER_TEMP/sdk-baseline" rev-parse HEAD)" = "$baseline_sha"
+          test "$(git -C "$RUNNER_TEMP/sdk-candidate" rev-parse HEAD)" = "$candidate_sha"
+          dotnet build "$RUNNER_TEMP/sdk-baseline/src/SysBot.Base/SysBot.Base.csproj" -c Release
+          dotnet build "$RUNNER_TEMP/sdk-candidate/src/SysBot.Base/SysBot.Base.csproj" -c Release
+          baseline="$RUNNER_TEMP/sdk-baseline/src/SysBot.Base/bin/Release/net10.0/SysBot.Base.dll"
+          candidate="$RUNNER_TEMP/sdk-candidate/src/SysBot.Base/bin/Release/net10.0/SysBot.Base.dll"
           mkdir -p "$RUNNER_TEMP/acnh-results"
-          for mode in old candidate; do
-            if [[ "$mode" = old ]]; then dll="$old"; else dll="$candidate"; fi
+          for mode in old baseline candidate; do
+            case "$mode" in
+              old) dll="$old";;
+              baseline) dll="$baseline";;
+              candidate) dll="$candidate";;
+            esac
             project=tests/AcnhLegacyDllProbe/AcnhLegacyDllProbe.csproj
             dotnet build "$project" -c Release -p:SdkDll="$dll" -o "$RUNNER_TEMP/probe-$mode" --no-incremental
             test "$(sha256sum "$dll" | cut -d' ' -f1)" = "$(sha256sum "$RUNNER_TEMP/probe-$mode/SysBot.Base.dll" | cut -d' ' -f1)"
