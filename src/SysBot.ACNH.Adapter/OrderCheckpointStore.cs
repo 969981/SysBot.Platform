@@ -1,0 +1,117 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace SysBot.ACNH.Adapter;
+
+public enum FreezeLeaseState { None, AcquirePending, OwnedPaused, ReleasePending, Uncertain, Released }
+public sealed record FreezeLeaseRecord(FreezeLeaseState State,string? Token);
+public sealed record OrderCheckpointRecord(int Schema,string OrderId,string DeviceIdentity,long Revision,
+    DeliveryCheckpoint Checkpoint,int RecoveryAttempts,FreezeLeaseRecord Freeze,string Evidence,DateTimeOffset UpdatedUtc);
+
+/// <summary>Local filesystem checkpoint ledger. Exclusive per-order lock and revision CAS.
+/// Flushes temporary file before same-directory rename. No network filesystem, directory fsync,
+/// tamper resistance or distributed exactly-once guarantee. Keep directory private and backed up.
+/// Caller must persist MutationInFlight BEFORE any mutation and stop on any store exception.</summary>
+public sealed class OrderCheckpointStore
+{
+    private readonly string root;
+    private static readonly JsonSerializerOptions Json=new(){
+        WriteIndented=true,UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow,
+        Converters={new JsonStringEnumConverter(allowIntegerValues:false)}
+    };
+    public OrderCheckpointStore(string directory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+        root=Path.GetFullPath(directory);Directory.CreateDirectory(root);
+    }
+    private static void Text(string value,int max,string field)
+    {
+        if(string.IsNullOrWhiteSpace(value)||value.Length>max||value.Any(char.IsControl))throw new ArgumentException("Invalid "+field);
+    }
+    private string Key(string orderId)
+    {
+        Text(orderId,256,"order ID");
+        return Path.Combine(root,Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(orderId))));
+    }
+    private static FileStream Lock(string key)=>new(key+".lock",FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
+    private static void Validate(OrderCheckpointRecord r,string id)
+    {
+        if(r.Schema!=1||r.OrderId!=id||r.Revision<0||r.RecoveryAttempts<0||!Enum.IsDefined(r.Checkpoint)||r.Freeze==null||!Enum.IsDefined(r.Freeze.State))
+            throw new InvalidDataException("Invalid checkpoint schema or identity.");
+        Text(r.OrderId,256,"order ID");Text(r.DeviceIdentity,256,"device identity");Text(r.Evidence,1024,"evidence");
+        if(r.Freeze.State==FreezeLeaseState.None){if(r.Freeze.Token!=null)throw new InvalidDataException("Unexpected freeze token.");}
+        else if(!Guid.TryParseExact(r.Freeze.Token,"N",out _))throw new InvalidDataException("Missing freeze token.");
+    }
+    private static OrderCheckpointRecord? Read(string key,string id)
+    {
+        string path=key+".json";
+        // File.Exists masks permission failures; only a genuine missing file is absence.
+        try{
+            using var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read);
+            if(stream.Length is <1 or >32768)throw new InvalidDataException("Invalid checkpoint size.");
+            var r=JsonSerializer.Deserialize<OrderCheckpointRecord>(stream,Json)??throw new InvalidDataException("Missing checkpoint.");
+            Validate(r,id);return r;
+        }catch(FileNotFoundException){return null;}
+    }
+    private static void Save(string key,OrderCheckpointRecord r,bool overwrite)
+    {
+        Validate(r,r.OrderId);
+        string path=key+".json",temp=key+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try{
+            using(var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+                JsonSerializer.Serialize(stream,r,Json);stream.Flush(flushToDisk:true);
+            }
+            File.Move(temp,path,overwrite);
+        }finally{if(File.Exists(temp))File.Delete(temp);}
+    }
+    public OrderCheckpointRecord? Load(string orderId)
+    {
+        string key=Key(orderId);using var lease=Lock(key);return Read(key,orderId);
+    }
+    public OrderCheckpointRecord Create(string orderId,string deviceIdentity)
+    {
+        Text(deviceIdentity,256,"device identity");string key=Key(orderId);using var lease=Lock(key);
+        if(Read(key,orderId)!=null)throw new InvalidOperationException("Order already exists; load and reconcile instead.");
+        var r=new OrderCheckpointRecord(1,orderId,deviceIdentity,0,DeliveryCheckpoint.BeforeMutation,0,new(FreezeLeaseState.None,null),"Created",DateTimeOffset.UtcNow);
+        Save(key,r,false);return r;
+    }
+    private OrderCheckpointRecord Change(string orderId,string deviceIdentity,long revision,string evidence,Func<OrderCheckpointRecord,OrderCheckpointRecord> update)
+    {
+        Text(evidence,1024,"evidence");Text(deviceIdentity,256,"device identity");
+        string key=Key(orderId);using var lease=Lock(key);
+        var old=Read(key,orderId)??throw new InvalidOperationException("Order checkpoint missing.");
+        if(old.Revision!=revision||old.DeviceIdentity!=deviceIdentity)throw new InvalidOperationException("Checkpoint revision or device identity mismatch.");
+        var next=update(old) with{Revision=checked(old.Revision+1),Evidence=evidence,UpdatedUtc=DateTimeOffset.UtcNow};
+        Save(key,next,true);return next;
+    }
+    public OrderCheckpointRecord Advance(string orderId,string deviceIdentity,long revision,DeliveryCheckpoint next,string evidence)
+        =>Change(orderId,deviceIdentity,revision,evidence,old=>{
+            if(!Enum.IsDefined(next)||(int)next!=(int)old.Checkpoint+1)throw new InvalidOperationException("Checkpoint must advance exactly one stage; never rewind.");
+            if(old.Freeze.State is FreezeLeaseState.AcquirePending or FreezeLeaseState.ReleasePending or FreezeLeaseState.Uncertain)
+                throw new InvalidOperationException("Unresolved freeze state; reconcile first.");
+            if(next==DeliveryCheckpoint.DeliveryCommitted&&old.Freeze.State==FreezeLeaseState.OwnedPaused)
+                throw new InvalidOperationException("Resolve owned freeze before commit.");
+            return old with{Checkpoint=next};
+        });
+    public OrderCheckpointRecord CountRecovery(string orderId,string deviceIdentity,long revision,int maximum,string evidence)
+        =>Change(orderId,deviceIdentity,revision,evidence,old=>{
+            if(maximum is <1 or >10||old.RecoveryAttempts>=maximum||old.Checkpoint==DeliveryCheckpoint.DeliveryCommitted)
+                throw new InvalidOperationException("Recovery budget exhausted or order committed.");
+            return old with{RecoveryAttempts=checked(old.RecoveryAttempts+1)};
+        });
+    internal OrderCheckpointRecord ChangeFreeze(OrderCheckpointRecord expected,FreezeLeaseRecord next,string evidence)
+        =>Change(expected.OrderId,expected.DeviceIdentity,expected.Revision,evidence,old=>{
+            var state=old.Freeze.State;
+            bool start=state is FreezeLeaseState.None or FreezeLeaseState.Released;
+            bool valid=start?next.State==FreezeLeaseState.AcquirePending&&old.Checkpoint!=DeliveryCheckpoint.DeliveryCommitted:
+                old.Freeze.Token==next.Token&&((state,next.State) is
+                (FreezeLeaseState.AcquirePending,FreezeLeaseState.OwnedPaused or FreezeLeaseState.Uncertain) or
+                (FreezeLeaseState.OwnedPaused,FreezeLeaseState.ReleasePending or FreezeLeaseState.Uncertain) or
+                (FreezeLeaseState.ReleasePending,FreezeLeaseState.Released or FreezeLeaseState.Uncertain) or
+                (FreezeLeaseState.Uncertain,FreezeLeaseState.Released));
+            if(!valid)throw new InvalidOperationException("Invalid freeze state transition.");
+            return old with{Freeze=next};
+        });
+}
