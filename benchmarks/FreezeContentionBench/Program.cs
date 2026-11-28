@@ -5,8 +5,11 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
 using SysBot.Base;
-if(args.Length!=3)throw new ArgumentException("profile, native service executable, report");
-string profile=args[0];
+if(args.Length!=3&&args.Length!=4)throw new ArgumentException("profile, native service executable, report, optional layout");
+string profile=args[0],layout=args.Length==4?args[3]:"stress-contiguous";
+if(layout is not ("stress-contiguous" or "acnh-layer1" or "acnh-gapped" or "acnh-reversed"))throw new ArgumentException("layout");
+int blocks=layout=="stress-contiguous"?255:64,blockSize=layout=="stress-contiguous"?4096:5376;
+int groups=layout=="stress-contiguous"?16:layout=="acnh-layer1"?6:64;
 const int warmup=8,iterations=32;
 var rows=new List<object>();
 static void Check(bool ok,string why){if(!ok)throw new InvalidDataException(why);}
@@ -19,6 +22,7 @@ foreach(bool unlock in ((size==65536)^(delay!=0)^batch ? new[]{true,false}:new[]
     var psi=new ProcessStartInfo(args[1]){UseShellExecute=false,RedirectStandardOutput=true};
     foreach(int n in new[]{batch?1:0,unlock?1:0,delay,size,warmup+iterations})
         psi.ArgumentList.Add(n.ToString(CultureInfo.InvariantCulture));
+    psi.ArgumentList.Add(layout);
     using var process=Process.Start(psi)??throw new IOException("native service missing");
     using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(60));
     var token=deadline.Token;
@@ -67,7 +71,7 @@ foreach(bool unlock in ((size==65536)^(delay!=0)^batch ? new[]{true,false}:new[]
 }
 var output=new{schema=1,environment="host_tcp_pthread_freeze_contention_synthetic_memory",hardware_verified=false,
     production_runtime_dispatch_verified=false,profile,assembly_sha256=Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(typeof(SwitchConnectionConfig).Assembly.Location))),
-    freeze_blocks=255,freeze_block_bytes=4096,worker_requested_sleep_us=1000,rows};
+    layout,freeze_blocks=blocks,freeze_block_bytes=blockSize,planned_batch_groups=groups,worker_requested_sleep_us=1000,rows};
 string json=JsonSerializer.Serialize(output,new JsonSerializerOptions{WriteIndented=true});
 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(args[2]))!);
 File.WriteAllText(args[2],json);Console.WriteLine(json);

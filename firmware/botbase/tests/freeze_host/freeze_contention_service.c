@@ -25,7 +25,15 @@
 #define BLOCK_SIZE 4096u
 #define HEAP UINT64_C(0x100000)
 #define TITLE UINT64_C(1)
-static uint8_t frozen[BLOCKS*BLOCK_SIZE],scratch[FREEZE_BATCH_CAP];
+static uint8_t frozen[BLOCKS*BLOCK_SIZE],expected_frozen[BLOCKS*BLOCK_SIZE],scratch[FREEZE_BATCH_CAP];
+static unsigned blocks=BLOCKS,block_size=BLOCK_SIZE,groups=16;
+static const char* layout="stress-contiguous";
+static uint64_t slot_offset(unsigned i)
+{
+    if(!strcmp(layout,"acnh-gapped"))return (uint64_t)i*block_size*2;
+    if(!strcmp(layout,"acnh-reversed"))return (uint64_t)(blocks-1-i)*block_size;
+    return (uint64_t)i*block_size;
+}
 static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
 static atomic_bool stopping,ready;
 static bool batch,unlock;
@@ -56,10 +64,10 @@ static void* worker(void* arg)
         if(wait>worker_max_wait_ns)worker_max_wait_ns=wait;
         if(batch){
             FreezeBatchResult r=freeze_apply_batches(HEAP,TITLE,scratch,sizeof(scratch),write_frozen,NULL,NULL);
-            assert(r.groups==16&&r.blocks==BLOCKS&&r.confirmed==BLOCKS&&!r.uncertain&&!r.stopped);
+            assert(r.groups==groups&&r.blocks==blocks&&r.confirmed==blocks&&!r.uncertain&&!r.stopped);
         }else{
             FreezeCycleResult r=freeze_apply_cycle(HEAP,TITLE,write_frozen,NULL,NULL);
-            assert(r.attempted==BLOCKS&&r.succeeded==BLOCKS);
+            assert(r.attempted==blocks&&r.succeeded==blocks);
         }
         cycles++;worker_hold_ns+=perf_now()-held;
         pthread_mutex_unlock(&lock);
@@ -94,16 +102,28 @@ static unsigned number(const char* s)
 }
 int main(int argc,char** argv)
 {
-    if(argc!=6)return 2;
+    if(argc!=6&&argc!=7)return 2;
+    if(argc==7)layout=argv[6];
+    if(strcmp(layout,"stress-contiguous")){
+        if(strcmp(layout,"acnh-layer1")&&strcmp(layout,"acnh-gapped")&&strcmp(layout,"acnh-reversed"))return 2;
+        blocks=64;block_size=7u*6u*32u*32u*8u/blocks;
+        groups=!strcmp(layout,"acnh-layer1")?6:64;
+        assert(block_size==5376 && blocks*block_size==344064);
+    }
     unsigned b=number(argv[1]),u=number(argv[2]),d=number(argv[3]),size=number(argv[4]),count=number(argv[5]);
     assert(b<=1&&u<=1&&(d==0||d==2000)&&(size==16384||size==65536||size==262144)&&count==40);
     batch=b!=0;unlock=u!=0;sink_delay_us=d;
     signal(SIGPIPE,SIG_IGN);
     initFreezes();assert(freezes);
-    for(unsigned i=0;i<BLOCKS;i++){
-        uint8_t* p=malloc(BLOCK_SIZE);assert(p);memset(p,(int)(i+1),BLOCK_SIZE);
-        assert(addToFreezeMap((uint64_t)i*BLOCK_SIZE,p,BLOCK_SIZE,TITLE)==(int)i);
+    for(unsigned i=0;i<blocks;i++){
+        uint64_t offset=slot_offset(i);
+        assert(offset<=sizeof(frozen)&&block_size<=sizeof(frozen)-offset);
+        uint8_t* p=malloc(block_size);assert(p);memset(p,(int)(i+1),block_size);
+        memcpy(expected_frozen+offset,p,block_size);
+        assert(addToFreezeMap(offset,p,block_size,TITLE)==(int)i);
     }
+    FreezeBatchEstimate plan=freeze_estimate_batches(HEAP,TITLE,FREEZE_BATCH_CAP);
+    assert(plan.eligible==blocks&&plan.groups==groups&&plan.bytes==(size_t)blocks*block_size);
     int listener=socket(AF_INET,SOCK_STREAM,0);assert(listener>=0);
     struct sockaddr_in addr={.sin_family=AF_INET,.sin_addr.s_addr=htonl(INADDR_LOOPBACK)};
     assert(!bind(listener,(struct sockaddr*)&addr,sizeof(addr))&&!listen(listener,1));
@@ -143,16 +163,17 @@ int main(int argc,char** argv)
     }
     atomic_store(&stopping,true);assert(!pthread_join(thread,NULL));
     uint64_t elapsed=perf_now()-start;
-    assert(cycles>0&&write_calls==cycles*(batch?16u:BLOCKS)&&write_bytes==cycles*BLOCKS*BLOCK_SIZE);
-    for(unsigned i=0;i<BLOCKS;i++)for(unsigned j=0;j<BLOCK_SIZE;j++)assert(frozen[i*BLOCK_SIZE+j]==(uint8_t)(i+1));
+    assert(cycles>0&&write_calls==cycles*(batch?groups:blocks)&&write_bytes==cycles*blocks*block_size);
+    /* Includes every gap and unused byte; adjacent batching must not write extra. */
+    assert(!memcmp(frozen,expected_frozen,sizeof(frozen)));
     assert(stats.lines==count);
     close(fd);freeFreezes();
-    printf("REPORT {\"verified\":true,\"commands\":%u,\"elapsed_ns\":%" PRIu64
+    printf("REPORT {\"verified\":true,\"layout\":\"%s\",\"planned_batch_groups\":%u,\"commands\":%u,\"elapsed_ns\":%" PRIu64
            ",\"freeze_cycles\":%" PRIu64 ",\"freeze_write_callbacks\":%" PRIu64 ",\"freeze_bytes\":%" PRIu64
            ",\"worker_wait_ns\":%" PRIu64 ",\"worker_hold_ns\":%" PRIu64 ",\"worker_max_wait_ns\":%" PRIu64
            ",\"read_wait_ns\":%" PRIu64 ",\"read_hold_ns\":%" PRIu64 ",\"read_max_wait_ns\":%" PRIu64
            ",\"read_max_hold_ns\":%" PRIu64 ",\"sink_ns\":%" PRIu64 ",\"live_response_bytes\":%" PRIu64 "}\n",
-           count,elapsed,cycles,write_calls,write_bytes,worker_wait_ns,worker_hold_ns,worker_max_wait_ns,
+           layout,groups,count,elapsed,cycles,write_calls,write_bytes,worker_wait_ns,worker_hold_ns,worker_max_wait_ns,
            read_wait_ns,read_hold_ns,read_max_wait_ns,read_max_hold_ns,sink_ns,memory_runtime_stats().live_response);
     return 0;
 }
