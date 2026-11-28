@@ -1,0 +1,45 @@
+name: Sync upstream botbase snapshots
+
+on:
+  schedule:
+    - cron: '17 1 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/sync-upstream-botbase.yml'
+      - 'scripts/sync_upstream_botbase.py'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: upstream-botbase-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == '969981/SysBot.Platform' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Fetch and verify upstream snapshots
+        run: python3 scripts/sync_upstream_botbase.py
+      - name: Commit verified snapshots only
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git diff --cached --quiet; then
+            echo 'Both upstream snapshots already current.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git diff --cached --stat
+          git commit -m 'chore(upstream): sync botbase tracking snapshots'
+          git push origin HEAD:refs/heads/main
+          echo 'Verified upstream snapshots committed to main.' >> "$GITHUB_STEP_SUMMARY"

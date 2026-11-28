@@ -15,3 +15,9 @@ Both public firmware sources identify themselves as 2.5 and use GPL-3.0. Preserv
 ## SDK snapshot
 
 Source: maintainer-approved SysBot.Base directory of HOME-Live-Plugin-CHS at the commit above; no private repository history, workflow, credentials or business source imported. 50/51 files match original Git blob SHA. Omitted Resources/themes_box_outline.png (blob d58541045d50afd93f276e8db35755e907341ce3) because binary retrieval is unavailable; existing resx contains no reference. Root GPL-3.0 matches the existing source repository license text in scope, but complete per-file/third-party provenance review is pending. Two TCP tests adapted only to remove HOME identity dependency. No source-level SDK changes were made.
+
+## Automatic upstream tracking
+
+The [Sync upstream botbase snapshots](.github/workflows/sync-upstream-botbase.yml) workflow tracks both public master branches daily at 01:17 UTC (09:17 China/Singapore time), and supports manual dispatch. It writes exact upstream regular-file snapshots, including binary assets and licenses, under `firmware/upstream-latest/{sys-botbase,usb-botbase}/`; `manifest.json` records the full commits, Git tree IDs, file counts and comparison with the pinned baseline.
+
+The initial audited snapshots in `firmware/upstream/` and the maintained implementation in `firmware/botbase/` are never modified by this workflow. No upstream scripts or workflows run. Git blob hashes and executable bits are verified before committing; unsupported entries (including new gitlinks or symlinks), missing licenses and concurrent push conflicts fail closed. Unchanged snapshots produce no commit. A changed upstream head is a tracking update only, not a compatibility or release decision. Review diffs, protocol changes, licenses, build and hardware evidence before adopting upstream changes into the maintained firmware.
