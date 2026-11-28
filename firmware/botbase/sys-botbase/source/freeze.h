@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #define FREEZE_DIC_LENGTH 255
+#define FREEZE_BATCH_CAP (64u*1024u)
 
 typedef struct {
     char state;
@@ -29,5 +30,8 @@ uint8_t clearFreezes(void);
 typedef bool (*FreezeWriteFn)(void* context,uint64_t address,const uint8_t* data,size_t length);
 typedef bool (*FreezeStopFn)(void* context);
 typedef struct { size_t attempted, succeeded; } FreezeCycleResult;
+typedef struct { size_t eligible, groups, bytes; } FreezeBatchEstimate;
+/* Estimate only: never writes, reorders, or changes legacy failure semantics. */
+FreezeBatchEstimate freeze_estimate_batches(uint64_t heap,uint64_t title,size_t cap);
 FreezeCycleResult freeze_apply_cycle(uint64_t heap,uint64_t title,FreezeWriteFn write,FreezeStopFn stop,void* context);
 #endif

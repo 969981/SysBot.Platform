@@ -18,8 +18,9 @@ void freeze_worker(void* arg)
     while(!atomic_load(&runtimeStopping)) {
         u64 delay=100000000;
         mutexLock(&freezeMutex);
-        if(freeze_thr_state==Idle && getFreezeCount(false)>0) freeze_thr_state=Active;
-        if(freeze_thr_state==Active && getFreezeCount(false)>0) {
+        int active=getFreezeCount(false);
+        if(freeze_thr_state==Idle && active>0) freeze_thr_state=Active;
+        if(freeze_thr_state==Active && active>0) {
             u64 pid=0;
             if(R_FAILED(pmdmntGetApplicationProcessId(&pid))) pid=0;
             u64 title=pid?getTitleId(pid):0;

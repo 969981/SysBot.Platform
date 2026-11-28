@@ -12,7 +12,16 @@
 #include "sbp2_screen.h"
 #include "sbp2_write.h"
 
-/* screen command handlers; dispatch is owned by command_registry.def. */
+/* screen command handlers; dispatch is owned by command_registry.def.
+ * Share capture only: Legacy accepts raw successful bytes; SBP/2 also
+ * validates JPEG and adds a length prefix. */
+static bool capture_screen(uint8_t* buffer,size_t capacity,u64* size)
+{
+    *size=0;
+    Result rc=capsscCaptureForDebug(buffer,capacity,size);
+    if(R_FAILED(rc) || *size>capacity){*size=0;return false;}
+    return true;
+}
 
 int command_pixelPeek(int argc, char** argv)
 {
@@ -24,12 +33,7 @@ int command_pixelPeek(int argc, char** argv)
         if (!buf) { response_empty(); return 0; }
         u64 outSize = 0;
 
-        Result rc = capsscCaptureForDebug(buf, bSize, &outSize);
-
-        if (R_FAILED(rc) && debugResultCodes)
-            printf("capssc, 1204: %d\n", rc);
-
-        if (R_FAILED(rc) || outSize > bSize) outSize = 0;
+        (void)capture_screen(buf,bSize,&outSize);
         response_bytes(buf, outSize, false);
 
         free(buf);
@@ -88,7 +92,6 @@ bool sbp2_capture_jpeg(uint8_t* out,size_t capacity)
 {
     if(!out||capacity!=SBP2_SCREEN_CAP)return false;
     u64 size=0;
-    Result rc=capsscCaptureForDebug(out,SBP2_JPEG_CAP,&size);
-    if(R_FAILED(rc)||size>SBP2_JPEG_CAP||!sbp2_jpeg_valid(out,(size_t)size))return false;
+    if(!capture_screen(out,SBP2_JPEG_CAP,&size)||!sbp2_jpeg_valid(out,(size_t)size))return false;
     memmove(out+4,out,(size_t)size);sw_put32(out,(uint32_t)size);return true;
 }
