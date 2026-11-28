@@ -84,7 +84,11 @@ def verify_install(path, entries):
             if z.read(name) != data:
                 raise ValueError("Installation ZIP data mismatch")
 
-def package(kind, out, commit, run_id):
+PLATFORM_VARIANTS = {"legacy": (0, 0), "fast-core": (1, 0), "merge": (1, 1)}
+
+def package(kind, out, commit, run_id, variant=None):
+    if variant is not None and (kind != "platform" or variant not in PLATFORM_VARIANTS):
+        raise ValueError("Invalid platform build variant")
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise ValueError("Full commit SHA required")
     actual = subprocess.check_output(["git","rev-parse","HEAD"], cwd=ROOT, text=True).strip()
@@ -107,7 +111,7 @@ def package(kind, out, commit, run_id):
     license_bytes = (src/"LICENSE").read_bytes()
     if b"GNU GENERAL PUBLIC LICENSE" not in license_bytes:
         raise ValueError("Missing GPL license")
-    stem = f"{kind}-{commit[:12]}"
+    stem = f"{kind}-{variant}-{commit[:12]}" if variant else f"{kind}-{commit[:12]}"
     installs = []
     for mode in modes:
         entries = installation_entries(kind, mode, payloads["nsp"], toolbox)
@@ -123,6 +127,7 @@ def package(kind, out, commit, run_id):
     (out/"LICENSE").write_bytes(license_bytes)
     (out/"INSTALL.txt").write_text(
         "CI candidate; not hardware-verified or an official release.\n"
+        + (f"Platform variant: {variant}; experimental read paths are not hardware-verified.\n" if variant else "") +
         "Select exactly ONE install ZIP. All packages share program ID "+TITLE+".\n"
         "Power off, back up the existing module directory, remove the old module directory,\n"
         "extract the selected install ZIP into the SD root, then restart.\n"
@@ -137,6 +142,11 @@ def package(kind, out, commit, run_id):
         metadata["firmware_version"] = versions["firmware"]
         metadata["protocol_version"] = versions["protocol"]
         metadata["channel"] = versions["channel"]
+        if variant is not None:
+            fast, merge = PLATFORM_VARIANTS[variant]
+            metadata["build_variant"] = variant
+            metadata["build_flags"] = {"LEGACY_FAST_READS": fast, "LEGACY_MERGE_READS": merge}
+            metadata["build_flags_source"] = "explicit build invocation; not runtime attestation"
     if kind in ("latest-tcp", "latest-koi"):
         upstream = json.loads((ROOT/"firmware/upstream-latest/manifest.json").read_text())
         name = "sys-botbase" if kind == "latest-tcp" else "usb-botbase"
@@ -151,8 +161,9 @@ def main():
     p.add_argument("--output",type=Path,required=True)
     p.add_argument("--commit",required=True)
     p.add_argument("--run-id",default="local")
+    p.add_argument("--variant",choices=PLATFORM_VARIANTS)
     a=p.parse_args()
-    package(a.target,a.output,a.commit,a.run_id)
+    package(a.target,a.output,a.commit,a.run_id,a.variant)
 
 if __name__=="__main__":
     main()

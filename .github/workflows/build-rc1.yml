@@ -1,0 +1,67 @@
+name: Build V2.5.2 RC1 candidates
+on:
+  push:
+    branches: [feat/legacy-performance-v2.5.2]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sdk:
+    if: github.ref == 'refs/heads/feat/legacy-performance-v2.5.2'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Build exact SDK, runtime DLL and CLI
+        run: |
+          set -euo pipefail
+          docker build --target sdk -t sysbot-rc-sdk .
+          mkdir -p "$RUNNER_TEMP/rc-sdk"
+          for target in sdk cli cli-win-x64; do
+            docker run --rm -v "$PWD:/source:ro" -v "$RUNNER_TEMP/rc-sdk:/out" sysbot-rc-sdk "$target"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rc-sdk-${{ github.sha }}
+          path: ${{ runner.temp }}/rc-sdk/
+          if-no-files-found: error
+          retention-days: 30
+  firmware:
+    if: github.ref == 'refs/heads/feat/legacy-performance-v2.5.2'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [legacy, fast-core, merge]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Clean build and package one variant
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/rc-firmware"
+          docker run --rm -v "$PWD:/workspace" -v "$RUNNER_TEMP/rc-firmware:/out" -w /workspace devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282 bash scripts/build_rc_firmware.sh "${{ matrix.variant }}" /out/variant "$GITHUB_RUN_ID"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rc-firmware-${{ matrix.variant }}-${{ github.sha }}
+          path: ${{ runner.temp }}/rc-firmware/variant/
+          if-no-files-found: error
+          retention-days: 30
+  stage:
+    needs: [sdk, firmware]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: rc-*-${{ github.sha }}
+          path: incoming
+      - name: Verify and stage all candidate artifacts
+        run: python3 scripts/stage_rc1.py incoming staged "$GITHUB_SHA" "$GITHUB_RUN_ID"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: V2.5.2-RC1-candidates-${{ github.sha }}
+          path: staged/
+          if-no-files-found: error
+          retention-days: 30

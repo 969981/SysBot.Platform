@@ -27,10 +27,17 @@ class ReleaseGateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d)/"run.json"
             write_json(p,base)
-            self.assertEqual(run("validate_release.py",p,SHA).returncode,0)
+            # Existing main preview gate must not accept RC versions. Exercise a separate preview fixture.
+            preview={**VERSIONS,"sdk":"2.5.0-preview.1","cli":"2.5.0-preview.1","firmware":"2.5.0-preview.1","channel":"preview"}
+            write_json(Path(d)/"versions.json",preview)
+            def preview_gate():
+                return subprocess.run([sys.executable,str(ROOT/"scripts/validate_release.py"),str(p),SHA],cwd=d,capture_output=True,text=True).returncode
+            self.assertEqual(preview_gate(),0)
+            if VERSIONS["channel"]=="rc":
+                self.assertNotEqual(run("validate_release.py",p,SHA).returncode,0)
             for field,value in [("head_sha","b"*40),("head_branch","feat/test"),("event","pull_request"),("conclusion","failure"),("path","other.yml")]:
                 write_json(p,{**base,field:value})
-                self.assertNotEqual(run("validate_release.py",p,SHA).returncode,0)
+                self.assertNotEqual(preview_gate(),0)
     def test_artifact_identity_and_checksums(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d); incoming=root/"incoming";incoming.mkdir()

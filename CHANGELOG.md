@@ -1,5 +1,11 @@
 # Changelog
 
+## V2.5.2-RC1 — 2.5.2-rc.1 (2026-11-28)
+
+- PERF-01–34: buffered TCP, bounded read context, optional adjacent merge and larger reads, USB buffer reuse, NEON/runtime HEX, low-allocation commands and small-frame fast path; legacy protocol/CLR identity retained.
+- c28260e 7/7 CI, 1000-sample ABBA shows improved five priority TCP scenarios; some USB/isolated pointer encoding metrics remain mixed. No physical certification.
+- Candidate SDK/CLI and Legacy/Fast Core/Merge firmware packaging and exact-SHA qualification; no public release. See [RC1 guide](docs/development/V2.5.2-RC1.md).
+
 ## V2.5 — 2.5.0-preview.1 (2026-11-28)
 
 - 统一 Koi 派生固件：55 个命令，独立 TCP/USB transport、公共 registry/dispatcher、9 domain/4 backend、Runtime Core 与 ResponseSink。
