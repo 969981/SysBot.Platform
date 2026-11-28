@@ -587,28 +587,50 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
         }
     }
 
+    private sealed record ReadPerformanceSettings(int ChunkBytes, bool SkipDelay);
+    private ReadPerformanceSettings? readPerformance;
+
+    /// <summary>Explicit opt-in for a caller-confirmed Platform TCP firmware.
+    /// Does not alter MaximumTransferSize, write pacing or the legacy default.
+    /// Configure before starting I/O; no automatic firmware detection or replay.</summary>
+    public void ConfigureReadPerformance(BotbaseProfile profile, int maxReadChunkBytes, bool skipInterChunkDelay = false)
+    {
+        if (profile != BotbaseProfile.PlatformTcp1)
+            throw new NotSupportedException("Explicit Platform TCP firmware is required.");
+        if (maxReadChunkBytes < 1 || maxReadChunkBytes > 2 * 1024 * 1024)
+            throw new ArgumentOutOfRangeException(nameof(maxReadChunkBytes));
+        Volatile.Write(ref readPerformance, new ReadPerformanceSettings(maxReadChunkBytes, skipInterChunkDelay));
+    }
+
+    public void ResetReadPerformance() => Volatile.Write(ref readPerformance, null);
+
     private async Task<byte[]> Read(ICommandBuilder b, ulong offset, int length, CancellationToken token)
     {
         TransportBounds.ValidateMemoryRange(b.Type, offset, length);
         if (MaximumTransferSize <= 0 || DelayFactor <= 0 || BaseDelay < 0)
             throw new InvalidOperationException("Invalid TCP transfer settings.");
-        if (length <= MaximumTransferSize)
+        var performance = Volatile.Read(ref readPerformance);
+        int readChunk = performance?.ChunkBytes ?? MaximumTransferSize;
+        if (length <= readChunk)
         {
             var cmd = b.Peek(offset, length);
             return await ReadBytesFromCmdAsync(cmd, length, token).ConfigureAwait(false);
         }
 
         byte[] result = new byte[length];
-        for (int i = 0; i < length; i += MaximumTransferSize)
+        for (int i = 0; i < length; i += readChunk)
         {
-            int len = MaximumTransferSize;
+            int len = readChunk;
             int delta = length - i;
             if (delta < MaximumTransferSize)
                 len = delta;
 
             var cmd = b.Peek(offset + (uint)i, len);
             await ReadBytesFromCmdAsync(cmd, len, token, result, i).ConfigureAwait(false);
-            await Task.Delay((MaximumTransferSize / DelayFactor) + BaseDelay, token).ConfigureAwait(false);
+            if (performance?.SkipDelay != true)
+                await Task.Delay((readChunk / DelayFactor) + BaseDelay, token).ConfigureAwait(false);
+            else
+                token.ThrowIfCancellationRequested();
         }
         return result;
     }

@@ -87,6 +87,12 @@ jobs:
           /tmp/botbase-dispatch-tests
           cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/legacy_performance_tests.c firmware/botbase/sys-botbase/source/tcp_line_reader.c firmware/botbase/sys-botbase/source/read_buffer.c firmware/botbase/sys-botbase/source/wire.c -o /tmp/botbase-legacy-performance-tests
           /tmp/botbase-legacy-performance-tests
+          cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/legacy_read_plan_tests.c firmware/botbase/sys-botbase/source/legacy_read_plan.c firmware/botbase/sys-botbase/source/wire.c -o /tmp/botbase-legacy-read-plan-tests
+          /tmp/botbase-legacy-read-plan-tests
+      - name: Compile experimental opt-in read variants (not packaged)
+        run: |
+          docker pull devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282
+          docker run --rm -v "$PWD:/workspace" -w /workspace/firmware/botbase devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282 sh -c 'make LEGACY_FAST_READS=1 LEGACY_MERGE_READS=1 && make clean'
       - name: Build platform firmware
         run: |
           docker pull devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282

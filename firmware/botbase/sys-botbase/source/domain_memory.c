@@ -9,6 +9,7 @@
 #include "ntp.h"
 #include "transport.h"
 #include "response.h"
+#include "legacy_read_context.h"
 
 /* memory command handlers; dispatch is owned by command_registry.def. */
 
@@ -18,6 +19,11 @@ int command_peek(int argc, char** argv)
 
         if (argc != 3)
             return 0;
+
+        if (BOTBASE_FAST_READS) {
+            legacy_fast_peek(LEGACY_HEAP,parseStringToInt(argv[1]),parseStringToInt(argv[2]),true);
+            return 0;
+        }
 
         MetaData meta = getMetaData();
         if (meta.main_nso_base == 0)
@@ -38,6 +44,17 @@ int command_peekMulti(int argc, char** argv)
 
         if (argc < 3 || argc % 2 == 0)
             return 0;
+
+        if (BOTBASE_FAST_READS) {
+            size_t count=(size_t)(argc-1)/2;
+            u64 offsets[count],sizes[count];
+            for(size_t i=0;i<count;++i) {
+                offsets[i]=parseStringToInt(argv[2*i+1]);
+                sizes[i]=parseStringToInt(argv[2*i+2]);
+            }
+            legacy_fast_multi(LEGACY_HEAP,offsets,sizes,count);
+            return 0;
+        }
 
         MetaData meta = getMetaData();
         if (meta.main_nso_base == 0)
@@ -66,6 +83,11 @@ int command_peekAbsolute(int argc, char** argv)
         if (argc != 3)
             return 0;
 
+        if (BOTBASE_FAST_READS) {
+            legacy_fast_peek(LEGACY_ABSOLUTE,parseStringToInt(argv[1]),parseStringToInt(argv[2]),true);
+            return 0;
+        }
+
         u64 offset = parseStringToInt(argv[1]);
         u64 size = parseStringToInt(argv[2]);
         peekInfinite(offset, size);
@@ -78,6 +100,17 @@ int command_peekAbsoluteMulti(int argc, char** argv)
 
         if (argc < 3 || argc % 2 == 0)
             return 0;
+
+        if (BOTBASE_FAST_READS) {
+            size_t count=(size_t)(argc-1)/2;
+            u64 offsets[count],sizes[count];
+            for(size_t i=0;i<count;++i) {
+                offsets[i]=parseStringToInt(argv[2*i+1]);
+                sizes[i]=parseStringToInt(argv[2*i+2]);
+            }
+            legacy_fast_multi(LEGACY_ABSOLUTE,offsets,sizes,count);
+            return 0;
+        }
 
         u64 itemCount = (argc - 1) / 2;
         u64 offsets[itemCount];
@@ -99,6 +132,11 @@ int command_peekMain(int argc, char** argv)
         if (argc != 3)
             return 0;
 
+        if (BOTBASE_FAST_READS) {
+            legacy_fast_peek(LEGACY_MAIN,parseStringToInt(argv[1]),parseStringToInt(argv[2]),true);
+            return 0;
+        }
+
         MetaData meta = getMetaData();
         if (meta.main_nso_base == 0)
         {
@@ -118,6 +156,17 @@ int command_peekMainMulti(int argc, char** argv)
 
         if (argc < 3 || argc % 2 == 0)
             return 0;
+
+        if (BOTBASE_FAST_READS) {
+            size_t count=(size_t)(argc-1)/2;
+            u64 offsets[count],sizes[count];
+            for(size_t i=0;i<count;++i) {
+                offsets[i]=parseStringToInt(argv[2*i+1]);
+                sizes[i]=parseStringToInt(argv[2*i+2]);
+            }
+            legacy_fast_multi(LEGACY_MAIN,offsets,sizes,count);
+            return 0;
+        }
 
         MetaData meta = getMetaData();
         if (meta.main_nso_base == 0)

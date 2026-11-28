@@ -203,6 +203,41 @@ public sealed class SwitchSocketAsyncProtocolRegressionTests
     }
 
     [Test]
+    public async Task OptInReadPerformance_UsesLargerBlocksAndResetKeepsLegacySettings()
+    {
+        var (listener, bot, cts) = Setup();
+        using (cts)
+        {
+            try
+            {
+                bot.MaximumTransferSize = 2;
+                Assert.Throws<NotSupportedException>(() => bot.ConfigureReadPerformance(BotbaseProfile.OriginalTcp25, 4));
+                Assert.Throws<ArgumentOutOfRangeException>(() => bot.ConfigureReadPerformance(BotbaseProfile.PlatformTcp1, 2 * 1024 * 1024 + 1));
+                bot.ConfigureReadPerformance(BotbaseProfile.PlatformTcp1, 4, true);
+                Assert.That(bot.MaximumTransferSize, Is.EqualTo(2));
+                bot.Connect();
+                using var peer = await listener.AcceptTcpClientAsync(cts.Token);
+                await using var stream = peer.GetStream();
+                var server = Task.Run(async () =>
+                {
+                    foreach (var (size,reply) in new[] { (4,"01020304\n"),(1,"05\n"),(2,"0102\n"),(2,"0304\n"),(1,"05\n") })
+                    {
+                        string line = await ReadLine(stream, cts.Token);
+                        Assert.That(line, Does.StartWith("peekAbsolute "));
+                        Assert.That(line.Split(' ')[^1], Is.EqualTo(size.ToString()));
+                        await stream.WriteAsync(Encoding.ASCII.GetBytes(reply), cts.Token);
+                    }
+                }, cts.Token);
+                Assert.That(await bot.ReadBytesAbsoluteAsync(0x1000,5,cts.Token), Is.EqualTo(new byte[]{1,2,3,4,5}));
+                bot.ResetReadPerformance();
+                Assert.That(await bot.ReadBytesAbsoluteAsync(0x1000,5,cts.Token), Is.EqualTo(new byte[]{1,2,3,4,5}));
+                await server;
+            }
+            finally { listener.Stop(); }
+        }
+    }
+
+    [Test]
     public async Task EarlyLfShortFrame_IsConsumedAndNextCommandRemainsSynchronized()
     {
         var (listener, bot, cts) = Setup();

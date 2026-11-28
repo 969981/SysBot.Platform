@@ -19,7 +19,9 @@ ARCH	:=	-march=armv8-a -mtune=cortex-a57 -mtp=soft -fPIE
 CFLAGS	:=	-g -Wall -O2 -ffunction-sections \
 			$(ARCH) $(DEFINES)
 
-CFLAGS	+=	$(INCLUDE) -D__SWITCH__
+LEGACY_FAST_READS ?= 0
+LEGACY_MERGE_READS ?= 0
+CFLAGS	+=	$(INCLUDE) -D__SWITCH__ -DBOTBASE_FAST_READS=$(LEGACY_FAST_READS) -DBOTBASE_MERGE_READS=$(LEGACY_MERGE_READS)
 
 CXXFLAGS	:= $(CFLAGS) -fno-rtti -fno-exceptions -std=gnu++11
 

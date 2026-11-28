@@ -9,6 +9,7 @@
 #include "ntp.h"
 #include "transport.h"
 #include "response.h"
+#include "legacy_read_context.h"
 
 /* pointer command handlers; dispatch is owned by command_registry.def. */
 
@@ -80,6 +81,13 @@ int command_pointerPeek(int argc, char** argv)
 
         if (argc < 4)
             return 0;
+        if (BOTBASE_FAST_READS) {
+            if(argc>67) { response_empty(); return 0; }
+            LegacyPointerRead request={.size=parseStringToInt(argv[1]),.finalJump=parseStringToSignedLong(argv[argc-1]),.count=(size_t)argc-3};
+            for(size_t i=0;i<request.count;++i) request.jumps[i]=parseStringToSignedLong(argv[i+2]);
+            legacy_fast_pointer_batch(&request,1);
+            return 0;
+        }
 
         s64 finalJump = parseStringToSignedLong(argv[argc - 1]);
         u64 size = parseStringToInt(argv[1]);
@@ -107,6 +115,22 @@ int command_pointerPeekMulti(int argc, char** argv)
                 if (fields < 3 || fields > 66 || ++parts > 40) { response_empty(); return 0; }
                 fields = 0;
             } else ++fields;
+        }
+        if (BOTBASE_FAST_READS) {
+            LegacyPointerRead requests[40];
+            size_t item=0, start=1;
+            for(int i=1;i<=argc;++i) {
+                if(i==argc || !strcmp(argv[i],"*")) {
+                    LegacyPointerRead* request=&requests[item++];
+                    request->size=parseStringToSignedLong(argv[start]);
+                    request->finalJump=parseStringToSignedLong(argv[i-1]);
+                    request->count=(size_t)i-start-2;
+                    for(size_t j=0;j<request->count;++j) request->jumps[j]=parseStringToSignedLong(argv[start+j+1]);
+                    start=(size_t)i+1;
+                }
+            }
+            legacy_fast_pointer_batch(requests,item);
+            return 0;
         }
         // legacy array capacity
         u64 offsets[40];
