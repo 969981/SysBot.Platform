@@ -26,6 +26,11 @@ jobs:
       - run: python scripts/test_benchmark_report.py artifacts/performance
       - run: python scripts/test_compare_device_benchmarks.py
       - run: python scripts/test_analyze_freeze_profile.py
+      - name: Freeze explicit pause policy
+        if: runner.os == 'Linux'
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/freeze_pause_policy_tests.c -o /tmp/freeze-pause-policy-tests
+          /tmp/freeze-pause-policy-tests
       - name: Freeze lock classification and counters
         if: runner.os == 'Linux'
         run: |

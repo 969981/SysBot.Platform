@@ -75,6 +75,14 @@ int command_configure(int argc, char** argv)
             freeze_worker_profile_log();
         }
 
+        if (!strcmp(argv[1], "freezePauseSticky") &&
+            (!strcmp(argv[2],"0") || !strcmp(argv[2],"1"))) {
+            freeze_worker_pause_configure(!strcmp(argv[2],"1"));
+        }
+        if (!strcmp(argv[1], "freezePauseStats") && !strcmp(argv[2],"1")) {
+            freeze_worker_pause_log();
+        }
+
         if (!strcmp(argv[1], "readUnlockExperimental") &&
             (!strcmp(argv[2],"0") || !strcmp(argv[2],"1"))) {
             response_read_unlock_configure(!strcmp(argv[2],"1"));

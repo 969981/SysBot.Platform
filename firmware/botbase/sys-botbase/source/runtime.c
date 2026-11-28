@@ -82,10 +82,10 @@ void botbase_dispatch_line(char* line)
     if(!atomic_load(&runtimeStopping)){
         response_defer_begin();
         parseArgs(line,&argmain);
-        if(getFreezeCount(false)==0) freeze_thr_state=Idle;
+        freeze_worker_after_dispatch();
         if(token)freeze_profile_dispatch_record(token,line,armTicksToNs(acquired-start),
             armTicksToNs(armGetSystemTick()-acquired));
-    }else if(getFreezeCount(false)==0) freeze_thr_state=Idle;
+    }else freeze_worker_after_dispatch();
     mutexUnlock(&freezeMutex);
     /* Legacy transport still owns the single bound sink until unbind.
      * Only an immutable, completed read buffer may survive this lock. */

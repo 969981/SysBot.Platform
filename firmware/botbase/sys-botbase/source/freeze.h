@@ -52,4 +52,11 @@ uint64_t freeze_profile_dispatch_token(void);
 void freeze_profile_dispatch_record(uint64_t token,const char* line,uint64_t wait_ns,uint64_t hold_ns);
 void freeze_worker_clear_fault(void);
 bool freeze_worker_can_resume(void);
+/* Under freezeMutex, explicit pause can survive an empty map (opt-in). */
+void freeze_worker_pause_configure(bool enable);
+void freeze_worker_pause_log(void);
+void freeze_worker_pause(void);
+void freeze_worker_resume(void);
+void freeze_worker_after_dispatch(void);
+void freeze_worker_after_clear(void);
 #endif
