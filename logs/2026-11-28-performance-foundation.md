@@ -74,3 +74,6 @@ a59e8ef 36/38 CI passed; original/V25/RC2 4KiB PokeMain Windows 708.4645/395.198
 
 ## RC2 host performance evidence
 06e81b3 TCP loopback Windows/Linux cleanup timeout, primary error not visible. Fixed harness cleanup and diagnostic stages, restored old isolated dependencies, added 24-row worker A/B per OS and combined exact-commit evidence validation. New CI pending. No physical USB measurement; no default change, version bump, merge or release.
+
+## RC2 USB results and TCP dependency fix
+ee0e2fb: 36 passed, 4 failed (two ACNH historical replacement, two TCP benchmark), 1 evidence skipped. Both USB A/B passed. Original TCP seven scenarios passed; V2.5 NLog 5 runtime dependency missing in isolated build output. RC2 TCP not reached. Fixed copy-local runtime dependencies and preflight, added partial checkpoints. USB 4KiB / 8 concurrency / 0ms dedicated throughput +45.1% Windows, +28.7% Linux; sequential slower. Default unchanged. Historical ImageSharp vulnerability warnings confined to isolated benchmark; no decoding. No release/version bump.

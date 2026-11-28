@@ -38,8 +38,15 @@ jobs:
           cp "$d/old-deps-out/"*.dll "$d/old/"
           rm "$d/old/OldDependencies.dll"
           git worktree add --detach "$d/stable" 5d330cbe85216f04d1fb7389e5f10aacf7240810
-          dotnet build "$d/stable/src/SysBot.Base/SysBot.Base.csproj" -c Release -o "$d/v25"
-          dotnet build src/SysBot.Base/SysBot.Base.csproj -c Release -o "$d/rc2"
+          # Class-library build does not copy NuGet runtime assets by default.
+          # Each AssemblyLoadContext must receive its own transitive runtime dependencies.
+          dotnet build "$d/stable/src/SysBot.Base/SysBot.Base.csproj" -c Release -o "$d/v25" -p:CopyLocalLockFileAssemblies=true
+          dotnet build src/SysBot.Base/SysBot.Base.csproj -c Release -o "$d/rc2" -p:CopyLocalLockFileAssemblies=true
+          for name in old v25 rc2; do
+            test -s "$d/$name/SysBot.Base.dll"
+            test -s "$d/$name/NLog.dll"
+            ls -l "$d/$name/"*.dll
+          done
           git rev-parse HEAD > artifacts/legacy-rc2/commit.txt
           dotnet run --project benchmarks/LegacyAssemblyBench -c Release -- "$d/old/SysBot.Base.dll" "$d/v25/SysBot.Base.dll" "$d/rc2/SysBot.Base.dll" artifacts/legacy-rc2/encoder-comparison.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

@@ -35,6 +35,13 @@ internal static class TcpLoopbackBench
             };
             var asm=alc.LoadFromAssemblyPath(path);
             Console.WriteLine($"Loopback assembly {label}: {asm.FullName}");
+            // Fail before opening sockets if direct runtime references cannot resolve.
+            foreach(var reference in asm.GetReferencedAssemblies()){
+                var resolved=alc.LoadFromAssemblyName(reference);
+                Console.WriteLine($"Dependency {label}: {reference.FullName} -> {resolved.FullName}");
+                if(reference.Name=="NLog"&&resolved.GetName().Version?.Major!=reference.Version?.Major)
+                    throw new FileLoadException("Incorrect NLog major version in isolated context.");
+            }
             var configType=asm.GetType("SysBot.Base.SwitchConnectionConfig",true)!;
             var config=Activator.CreateInstance(configType)!;
             using var deadline=new CancellationTokenSource(TimeSpan.FromMinutes(3));
@@ -127,8 +134,13 @@ internal static class TcpLoopbackBench
                 try{await server.WaitAsync(TimeSpan.FromSeconds(10));}
                 catch(Exception ex) when(primary!=null){Console.Error.WriteLine($"Secondary server error {label}: {ex}");}
             }
+            // Preserve completed versions even if a later assembly cannot be loaded.
+            // The full-report filename is created only after every version passes.
+            var checkpoint=new{schema=1,environment="localhost_tcp_synthetic",hardware_verified=false,complete=false,completed_versions=labels.Take(index+1).ToArray(),rows};
+            File.WriteAllText(Path.Combine(Path.GetDirectoryName(output)!,"tcp-loopback-partial.json"),JsonSerializer.Serialize(checkpoint,new JsonSerializerOptions{WriteIndented=true}));
         }
         var report=new{schema=1,environment="localhost_tcp_synthetic",hardware_verified=false,client_chunk_bytes=Chunk,base_delay=0,delay_factor=int.MaxValue,tcp_no_delay=true,allocation_bytes_measured=false,notes="Synthetic screenshot envelope, not JPEG decode; latency includes server and host network stack; not physical device performance.",rows};
         string json=JsonSerializer.Serialize(report,new JsonSerializerOptions{WriteIndented=true});File.WriteAllText(output,json);Console.WriteLine(json);
+        File.Delete(Path.Combine(Path.GetDirectoryName(output)!,"tcp-loopback-partial.json"));
     }
 }
