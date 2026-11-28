@@ -70,7 +70,8 @@ public sealed class Sbp2TransportTests
         private readonly Queue<byte> response=new();
         private Sbp2Header? pending;
         public bool IsOpen{get;private set;}
-        public bool FailRead, WrongEpoch, ShortWrite;
+        public bool FailRead, WrongEpoch, ShortWrite, EnableWrites, DropWriteAck;
+        public int WriteOperations;
         public int Requests;
         public Action? BeforeRead;
         public void Open(){IsOpen=true;pending=null;response.Clear();}
@@ -92,6 +93,25 @@ public sealed class Sbp2TransportTests
         {
             var req=pending!.Value;pending=null;Requests++;
             Assert.That(data.Length,Is.EqualTo(req.PayloadLength));
+            if(req.Command==(ushort)Sbp2Command.Hello && EnableWrites)
+            {
+                var negotiated=Respond(req,data);
+                BinaryPrimitives.WriteUInt32LittleEndian(negotiated.Body,0x16f);
+                foreach(byte b in Encode(negotiated.Header).Concat(negotiated.Body))response.Enqueue(b);
+                return;
+            }
+            if(req.Command==(ushort)Sbp2Command.WriteMemory || req.Command==(ushort)Sbp2Command.WriteBatch)
+            {
+                Assert.That(EnableWrites,Is.True);
+                Assert.That(Sbp2WriteCodec.TryValidate((Sbp2Command)req.Command,data,65536,out int count,out bool verify),Is.True);
+                WriteOperations++;
+                if(DropWriteAck)return;
+                byte[] ack=new byte[8+4*count];
+                BinaryPrimitives.WriteUInt32LittleEndian(ack.AsSpan(4),(uint)count);
+                for(int i=0;i<count;i++)BinaryPrimitives.WriteUInt32LittleEndian(ack.AsSpan(8+4*i),verify?2u:1u);
+                foreach(byte b in Encode(req with{Flags=1,PayloadLength=(uint)ack.Length}).Concat(ack))response.Enqueue(b);
+                return;
+            }
             var r=Respond(req,data);
             if(FailRead && req.Command!=(ushort)Sbp2Command.Hello)
                 r=(r.Header with{Status=(ushort)Sbp2Status.ReadFailed,PayloadLength=0},Array.Empty<byte>());
@@ -224,5 +244,33 @@ public sealed class Sbp2TransportTests
             Assert.That(await transport.ReadAsync(Sbp2Command.ReadMain,body),Has.Length.EqualTo(4));
         }
         finally {transport.Disconnect();}
+    }
+    [Test]
+    public async Task ExplicitWriteAckAndMissingAckNeverReplay()
+    {
+        var usb=new BinaryUsb{EnableWrites=true};
+        using var client=new SwitchClient(new Sbp2SwitchTransport(usb,true),allowMutation:true);
+        client.Connect();
+        var identity=new Sbp2DeviceIdentity(1,2,0,3,4,new string('A',64));
+        var items=new[]{new Sbp2WriteItem(16,new byte[]{1}),new Sbp2WriteItem(18,new byte[]{2})};
+        var ack=await client.Memory.WriteAcknowledgedAsync(identity,items);
+        Assert.That(ack.AllSucceeded,Is.True);
+        Assert.That(ack.Items,Is.EqualTo(new[]{Sbp2WriteItemStatus.Verified,Sbp2WriteItemStatus.Verified}));
+        Assert.That(usb.WriteOperations,Is.EqualTo(1));
+        usb.DropWriteAck=true;
+        var ex=Assert.ThrowsAsync<Sbp2WriteOutcomeUnknownException>(async()=>await client.Memory.WriteAcknowledgedAsync(identity,items));
+        Assert.That(ex!.RequestId,Is.EqualTo(3));Assert.That(ex.SessionEpoch,Is.EqualTo(42));
+        Assert.That(client.Connected,Is.False);
+        Assert.That(usb.WriteOperations,Is.EqualTo(2));
+    }
+    [Test]
+    public void BinaryWritesRemainDisabledWithoutBothOptIns()
+    {
+        var usb=new BinaryUsb();
+        using var client=new SwitchClient(new Sbp2SwitchTransport(usb,true),allowMutation:true);
+        client.Connect();
+        var identity=new Sbp2DeviceIdentity(1,2,0,3,4,new string('A',64));
+        Assert.ThrowsAsync<NotSupportedException>(async()=>await client.Memory.WriteAcknowledgedAsync(identity,new[]{new Sbp2WriteItem(16,new byte[]{1})}));
+        Assert.That(usb.WriteOperations,Is.Zero);
     }
 }
