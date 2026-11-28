@@ -1,0 +1,51 @@
+name: Cleanup reviewed merged branches
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/cleanup-merged-branches.yml']
+permissions:
+  contents: write
+jobs:
+  cleanup:
+    if: github.repository == '969981/SysBot.Platform' && github.actor == '969981' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - name: Delete only reviewed merged branches at exact heads
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin main
+          main=$(git rev-parse origin/main)
+          git merge-base --is-ancestor f7292d6144eb9d1dac1f0b6d2182e96f41e52e64 "$main"
+          branches=(
+            'feat/runtime-response-sink:196e8c47a88a9f2099a9cda8de83d68cbbfb947b'
+            'feat/sdk-protocol-baseline:fbd02c8bb33f8fa2882e616da66e29c5c5dc2f02'
+            'feat/sdk-release-cli:23e8d0e72dbee7dd2a1dd94857107ff186724bce'
+            'feat/unified-firmware-core:b56fd8104eec7d5655a1882ec9d5b19c1796cba9'
+            'feat/unified-transport-protocol:e2293cacaeb2dfec66c38ad8526f52a108376651'
+            'fix/usb-binary-api-compatibility:c987a355a3735afa210e22ca2591191e8da37706'
+          )
+          leases=()
+          deletes=()
+          for entry in "${branches[@]}"; do
+            branch=${entry%:*}
+            expected=${entry##*:}
+            ref="refs/heads/$branch"
+            actual=$(git ls-remote --heads origin "$ref" | cut -f1)
+            if [[ -z "$actual" ]]; then
+              echo "Already absent: $branch"
+              continue
+            fi
+            [[ "$actual" == "$expected" ]] || { echo "Branch changed: $branch"; exit 1; }
+            git merge-base --is-ancestor "$expected" "$main" || { echo "Unmerged branch: $branch"; exit 1; }
+            leases+=("--force-with-lease=$ref:$expected")
+            deletes+=(":$ref")
+          done
+          if (( ${#deletes[@]} )); then
+            git push --atomic "${leases[@]}" origin "${deletes[@]}"
+          fi
+          git ls-remote --heads origin
