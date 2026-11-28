@@ -24,6 +24,7 @@ def same_payload(rows,group_keys,hash_key):
     for _,g in itertools.groupby(sorted(rows,key=lambda r:tuple(r[k] for k in group_keys)),key=lambda r:tuple(r[k] for k in group_keys)):
         hashes={r[hash_key] for r in g}
         assert len(hashes)==1 and sha(next(iter(hashes)))
+packaged_hash=hashlib.sha256(Path(sys.argv[4]).read_bytes()).hexdigest().upper() if len(sys.argv)==5 else None
 summary=[]
 for os in ("windows-latest","ubuntu-latest"):
     enc=load("legacy-rc2-"+os,"encoder-comparison.json","host_offline_command_encoder")
@@ -43,10 +44,12 @@ for os in ("windows-latest","ubuntu-latest"):
         assert r["commands_per_operation"]==(4 if r["scenario"]=="main_read" and r["payload_bytes"]==16384 else 1)
     check(usb["rows"],("mode","delay_ms","concurrency","payload_bytes"),itertools.product(("dedicated","threadpool"),(0,1),(1,8),(8,256,4096)),16,128)
     assert sha(usb["assembly_sha256"]) and usb["endpoint_fragment_bytes"]==64
+    assert usb["assembly_sha256"].upper()==assemblies["platform-rc2"].upper(), "USB and TCP must measure the same candidate bytes"
+    if packaged_hash:assert assemblies["platform-rc2"].upper()==packaged_hash, "Candidate benchmark does not use packaged DLL"
     for r in usb["rows"]:
         assert number(r["operations_per_second"]) and r["operations_per_second"]>0 and number(r["mib_per_second"]) and r["mib_per_second"]>0
         assert r["endpoint_thread_count"]>=1
         if r["mode"]=="dedicated":assert r["endpoint_thread_count"]==1
     summary.append({"os":os,"encoder_rows":len(enc["rows"]),"tcp_rows":len(tcp["rows"]),"usb_rows":len(usb["rows"]),"assembly_sha256":assemblies,"usb_assembly_sha256":usb["assembly_sha256"]})
-result={"schema":1,"commit":commit,"host_performance_evidence_complete":True,"hardware_verified":False,"publish_allowed":False,"review_only":True,"platforms":summary,"remaining_gates":["review latency and throughput results","core regression and API checks","HOME-Live candidate acceptance","physical USB pacing and worker validation","physical Switch and licensing review"]}
+result={"schema":1,"commit":commit,"host_performance_evidence_complete":True,"hardware_verified":False,"publish_allowed":False,"review_only":True,"platforms":summary,"packaged_sdk_sha256":packaged_hash,"packaged_sdk_tested":packaged_hash is not None,"remaining_gates":["review latency and throughput results","core regression and API checks","HOME-Live candidate acceptance","physical USB pacing and worker validation","physical Switch and licensing review"]}
 out.write_text(json.dumps(result,indent=2)+"\n");print(out.read_text())

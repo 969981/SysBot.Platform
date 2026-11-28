@@ -80,3 +80,6 @@ ee0e2fb: 36 passed, 4 failed (two ACNH historical replacement, two TCP benchmark
 
 ## RC2 candidate preparation
 bafdf01: 39/41 jobs passed, both TCP/USB benchmark platforms and aggregate evidence gate passed (46119475909). 150 total rows, 20244 formal samples. 16KiB main read Windows old/V25/RC2 24894.788/765.238/440.834 us; Linux 24386.706/462.126/227.898 us. Windows 8B regression vs V25 noted. Package versions now 2.6.0-rc.2, unchanged CLR identity and wire defaults; candidate stage requires exact head host evidence in same run, review-only. No merge, physical validation or publication. HOME-Live matrix still needs actual runnable CI.
+
+## RC2 artifact verification and binary identity gate
+1a24039 39/41 jobs passed; RC2 candidate 12/12, artifact 15253311064 downloaded and all checksums including 8 install ZIPs verified. SDK/NuGet/CLI DLL identical hash 4B17315F..., benchmark DLL separately compiled hash 5F3A9130... (same source commit). Tightened candidate workflow to build first and benchmark actual packaged DLL, aggregate and stage require identical hashes. HOME-Live 7281871 three-mode runs had zero runner/steps; no compilation verdict. No main/develop merge, real device testing or release.

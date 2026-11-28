@@ -7,7 +7,10 @@ permissions:
   contents: read
 jobs:
   performance:
+    needs: build
     uses: ./.github/workflows/rc2-performance-evidence.yml
+    with:
+      packaged: true
   build:
     name: RC2 / ${{ matrix.target }}
     runs-on: ubuntu-latest

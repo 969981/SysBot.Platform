@@ -1,14 +1,22 @@
 name: V2.6 RC2 performance evidence
 on:
   workflow_call:
+    inputs:
+      packaged:
+        type: boolean
+        default: false
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   legacy:
     uses: ./.github/workflows/legacy-rc2-benchmark.yml
+    with:
+      packaged: ${{ inputs.packaged || false }}
   usb:
     uses: ./.github/workflows/usb-worker-benchmark.yml
+    with:
+      packaged: ${{ inputs.packaged || false }}
   evidence:
     needs: [legacy, usb]
     runs-on: ubuntu-latest
@@ -20,7 +28,14 @@ jobs:
         with:
           path: incoming
       - name: Validate complete reports for exact candidate
-        run: python3 scripts/validate_rc2_evidence.py incoming "$(git rev-parse HEAD)" rc2-evidence.json
+        env:
+          PACKAGED: ${{ inputs.packaged || false }}
+        run: |
+          if [ "$PACKAGED" = true ]; then
+            python3 scripts/validate_rc2_evidence.py incoming "$(git rev-parse HEAD)" rc2-evidence.json incoming/rc2-build-sdk/dll/SysBot.Base.dll
+          else
+            python3 scripts/validate_rc2_evidence.py incoming "$(git rev-parse HEAD)" rc2-evidence.json
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: rc2-performance-evidence

@@ -17,6 +17,13 @@ def main(incoming,out,sha,evidence_path):
     assert evidence["publish_allowed"] is False and evidence["review_only"] is True
     assert len(evidence["platforms"])==2 and {p["os"] for p in evidence["platforms"]}=={"windows-latest","ubuntu-latest"}
     assert all(p["encoder_rows"]==30 and p["tcp_rows"]==21 and p["usb_rows"]==24 for p in evidence["platforms"])
+    sdk_path=incoming/"rc2-build-sdk"/"dll"/"SysBot.Base.dll"
+    sdk_hash=digest(sdk_path).upper()
+    assert evidence["packaged_sdk_tested"] is True and evidence["packaged_sdk_sha256"].upper()==sdk_hash
+    for platform in evidence["platforms"]:
+        assert platform["assembly_sha256"]["platform-rc2"].upper()==sdk_hash
+        assert platform["usb_assembly_sha256"].upper()==sdk_hash
+    assert digest(incoming/"rc2-build-cli-win-x64"/"app"/"SysBot.Base.dll").upper()==sdk_hash
     out.mkdir(exist_ok=False)
     inventory=[]
     for target in sorted(targets):
@@ -51,6 +58,6 @@ def main(incoming,out,sha,evidence_path):
                 if p.is_file():z.write(p,p.relative_to(root).as_posix())
         inventory.append({"target":target,"file":bundle.name,"sha256":digest(bundle),"bytes":bundle.stat().st_size})
     (out/"rc2-evidence.json").write_bytes(evidence_path.read_bytes())
-    (out/"manifest.json").write_text(json.dumps({"commit":sha,"versions":versions,"artifacts":inventory,"review_only":True,"hardware_verified":False,"release":False,"publish_allowed":False,"host_performance_evidence_sha256":digest(out/"rc2-evidence.json"),"pending_gates":["core regression and API review","cross-repository HOME-Live","physical Switch","license and redistribution review"],"historical_acnh_direct_replacement":"known incompatible; no migration in scope"},indent=2)+"\n")
+    (out/"manifest.json").write_text(json.dumps({"commit":sha,"versions":versions,"artifacts":inventory,"review_only":True,"hardware_verified":False,"release":False,"publish_allowed":False,"host_performance_evidence_sha256":digest(out/"rc2-evidence.json"),"packaged_sdk_sha256":sdk_hash,"pending_gates":["core regression and API review","cross-repository HOME-Live","physical Switch","license and redistribution review"],"historical_acnh_direct_replacement":"known incompatible; no migration in scope"},indent=2)+"\n")
     (out/"SHA256SUMS").write_text("".join(digest(p)+"  "+p.name+"\n" for p in sorted(out.iterdir())))
 if __name__=="__main__":main(Path(sys.argv[1]),Path(sys.argv[2]),sys.argv[3],Path(sys.argv[4]))
