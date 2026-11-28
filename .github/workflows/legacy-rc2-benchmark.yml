@@ -1,0 +1,85 @@
+name: Legacy RC2 assembly benchmark
+on:
+  workflow_call:
+    inputs:
+      packaged:
+        type: boolean
+        default: false
+      native_wire:
+        type: boolean
+        default: false
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.native_wire && '["ubuntu-latest"]' || '["ubuntu-latest","windows-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: inputs.packaged == true
+        with:
+          name: rc2-build-sdk
+          path: packaged-sdk
+      - name: Build actual C Legacy response fixture
+        if: inputs.native_wire == true
+        shell: bash
+        run: |
+          s=firmware/botbase/sys-botbase/source
+          cc -std=c11 -Wall -Wextra -Werror -I "$s" firmware/botbase/tests/legacy_response_fixture.c "$s/response.c" "$s/performance_metrics.c" -o "$RUNNER_TEMP/legacy-response-fixture"
+          echo "BOTBASE_NATIVE_RESPONSE_FIXTURE=$RUNNER_TEMP/legacy-response-fixture" >> "$GITHUB_ENV"
+          cc -O2 -std=c11 -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200809L -I firmware/botbase/tests/tcp_host -I "$s" firmware/botbase/tests/tcp_host/legacy_tcp_service.c "$s/transport_tcp.c" "$s/legacy_tcp_reader.c" "$s/wire.c" "$s/response.c" "$s/performance_metrics.c" "$s/freeze.c" -o "$RUNNER_TEMP/legacy-tcp-service"
+          echo "BOTBASE_NATIVE_TCP_SERVICE=$RUNNER_TEMP/legacy-tcp-service" >> "$GITHUB_ENV"
+      - name: Build and compare three actual assemblies
+        env:
+          PACKAGED: ${{ inputs.packaged || false }}
+        shell: bash
+        run: |
+          set -euxo pipefail
+          d="$PWD/.legacy-bench"
+          mkdir -p "$d"/{old,v25,rc2} artifacts/legacy-rc2
+          git clone --no-checkout https://github.com/969981/SysBot.ACNHOrders.git "$d/acnh"
+          git -C "$d/acnh" checkout --detach 11b61e8868752ba8fbd990837f90dd72104d1045
+          test "$(git -C "$d/acnh" hash-object deps/SysBot.Base.dll)" = f8847c1a0d7f343fb03b427f6b0520401a1dbb7c
+          cp "$d/acnh/deps/SysBot.Base.dll" "$d/old/"
+          # Original app uses NLog 4.7.6; restore it separately rather than bind to V2.5 NLog 5.
+          mkdir -p "$d/old-deps"
+          printf '%s\n' '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework><CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies></PropertyGroup><ItemGroup><PackageReference Include="NLog" Version="4.7.6" /><PackageReference Include="LibUsbDotNet" Version="2.2.29" /><PackageReference Include="SixLabors.ImageSharp" Version="2.1.12" /></ItemGroup></Project>' > "$d/old-deps/OldDependencies.csproj"
+          dotnet build "$d/old-deps/OldDependencies.csproj" -c Release -o "$d/old-deps-out"
+          cp "$d/old-deps-out/"*.dll "$d/old/"
+          rm "$d/old/OldDependencies.dll"
+          git worktree add --detach "$d/stable" 5d330cbe85216f04d1fb7389e5f10aacf7240810
+          # Class-library build does not copy NuGet runtime assets by default.
+          # Each AssemblyLoadContext must receive its own transitive runtime dependencies.
+          dotnet build "$d/stable/src/SysBot.Base/SysBot.Base.csproj" -c Release -o "$d/v25" -p:CopyLocalLockFileAssemblies=true
+          if [ "$PACKAGED" = true ]; then
+            (cd packaged-sdk && sha256sum -c SHA256SUMS)
+            cp packaged-sdk/dll/* "$d/rc2/"
+          else
+            dotnet build src/SysBot.Base/SysBot.Base.csproj -c Release -o "$d/rc2" -p:CopyLocalLockFileAssemblies=true
+          fi
+          for name in old v25 rc2; do
+            test -s "$d/$name/SysBot.Base.dll"
+            test -s "$d/$name/NLog.dll"
+            ls -l "$d/$name/"*.dll
+          done
+          git rev-parse HEAD > artifacts/legacy-rc2/commit.txt
+          dotnet run --project benchmarks/LegacyAssemblyBench -c Release -- "$d/old/SysBot.Base.dll" "$d/v25/SysBot.Base.dll" "$d/rc2/SysBot.Base.dll" artifacts/legacy-rc2/encoder-comparison.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: legacy-rc2-${{ matrix.os }}
+          path: artifacts/legacy-rc2/
+          if-no-files-found: error

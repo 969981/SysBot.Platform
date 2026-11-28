@@ -70,6 +70,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - run: python3 scripts/validate_protocol.py
+      - run: python3 scripts/generate_sbp2_registry.py --check
       - run: python3 scripts/generate_protocol_docs.py --check
       - run: python3 -m unittest discover -s scripts -p test_package_firmware.py -v
       - run: python3 -m unittest discover -s scripts -p test_release_gate.py -v
@@ -83,8 +84,26 @@ jobs:
         run: |
           cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/wire_tests.c firmware/botbase/sys-botbase/source/wire.c firmware/botbase/sys-botbase/source/args.c -o /tmp/botbase-wire-tests
           /tmp/botbase-wire-tests
-          cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/dispatch_response_tests.c firmware/botbase/sys-botbase/source/dispatcher.c firmware/botbase/sys-botbase/source/response.c firmware/botbase/sys-botbase/source/wire.c -o /tmp/botbase-dispatch-tests
+          cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/dispatch_response_tests.c firmware/botbase/sys-botbase/source/dispatcher.c firmware/botbase/sys-botbase/source/response.c firmware/botbase/sys-botbase/source/performance_metrics.c firmware/botbase/sys-botbase/source/wire.c -o /tmp/botbase-dispatch-tests
           /tmp/botbase-dispatch-tests
+          cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/memory_plan_tests.c firmware/botbase/sys-botbase/source/memory_plan.c firmware/botbase/sys-botbase/source/wire.c -o /tmp/botbase-memory-tests
+          /tmp/botbase-memory-tests
+          cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/sbp2_frame_tests.c firmware/botbase/sys-botbase/source/sbp2_frame.c -o /tmp/sbp2-frame-tests
+          /tmp/sbp2-frame-tests protocol/sbp2-header-vectors.tsv
+          cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/sbp2_session_tests.c firmware/botbase/sys-botbase/source/sbp2_session.c firmware/botbase/sys-botbase/source/sbp2_frame.c -o /tmp/sbp2-session-tests
+          /tmp/sbp2-session-tests protocol/sbp2-payload-vectors.tsv
+          cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/request_runtime_tests.c firmware/botbase/sys-botbase/source/request_runtime.c firmware/botbase/sys-botbase/source/sbp2_session.c firmware/botbase/sys-botbase/source/sbp2_frame.c firmware/botbase/sys-botbase/source/memory_plan.c firmware/botbase/sys-botbase/source/wire.c -o /tmp/request-runtime-tests
+          /tmp/request-runtime-tests
+          cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/request_scheduler_tests.c firmware/botbase/sys-botbase/source/request_scheduler.c -o /tmp/request-scheduler-tests
+          /tmp/request-scheduler-tests
+          cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/sbp2_write_tests.c firmware/botbase/sys-botbase/source/sbp2_session.c firmware/botbase/sys-botbase/source/sbp2_frame.c -o /tmp/sbp2-write-tests
+          /tmp/sbp2-write-tests
+          cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/controller_session_tests.c -o /tmp/controller-session-tests
+          /tmp/controller-session-tests
+          cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/freeze_core_tests.c firmware/botbase/sys-botbase/source/freeze.c -o /tmp/freeze-core-tests
+          /tmp/freeze-core-tests
+          cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/tests/hid_mock -I firmware/botbase/sys-botbase/source firmware/botbase/tests/hid_native_tests.c -o /tmp/hid-native-tests
+          /tmp/hid-native-tests
       - name: Build platform firmware
         run: |
           docker pull devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282
@@ -101,6 +120,20 @@ jobs:
         with:
           name: firmware-platform-${{ github.sha }}
           path: dist/platform/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+      - name: Package opt-in Legacy fast candidate
+        run: |
+          python3 scripts/package_firmware.py --target platform-fast --output dist/platform-fast --commit "$(git rev-parse HEAD)" --run-id "$GITHUB_RUN_ID"
+          (cd dist/platform-fast && sha256sum -c SHA256SUMS)
+          python3 -c 'import json; from pathlib import Path; a=json.loads(Path("dist/platform/manifest.json").read_text()); b=json.loads(Path("dist/platform-fast/manifest.json").read_text()); assert a["nsp_sha256"]==b["nsp_sha256"] and b["experimental"] and not b["hardware_verified"] and [i["mode"] for i in b["installations"]]==["wifi-event-fast"]'
+      - name: Upload opt-in Legacy fast candidate
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: firmware-platform-fast-${{ github.sha }}
+          path: dist/platform-fast/
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
@@ -125,7 +158,7 @@ jobs:
           mkdir -p dist/sdk
           dotnet pack src/SysBot.Base/SysBot.Base.csproj -c Release -o dist/sdk -p:PackageVersion="$sdk" -p:RepositoryCommit="$commit" -p:ContinuousIntegrationBuild=true
           dotnet pack src/SysBot.Cli/SysBot.Cli.csproj -c Release -o dist/sdk -p:PackageVersion="$cli" -p:RepositoryCommit="$commit" -p:ContinuousIntegrationBuild=true
-          git archive --format=zip --output=dist/sdk/sdk-source.zip HEAD src tests LICENSE README.md versions.json SysBot.Platform.slnx scripts/test_cli_smoke.py
+          git archive --format=zip --output=dist/sdk/sdk-source.zip HEAD src tests protocol/sbp2-header-vectors.tsv protocol/sbp2-payload-vectors.tsv LICENSE README.md versions.json SysBot.Platform.slnx scripts/test_cli_smoke.py
           cp LICENSE versions.json dist/sdk/
           cp docs/development/RELEASE.md dist/sdk/
           printf '%s\n' "$commit" > dist/sdk/COMMIT

@@ -81,15 +81,13 @@ int command_pointerPeek(int argc, char** argv)
         if (argc < 4)
             return 0;
 
-        s64 finalJump = parseStringToSignedLong(argv[argc - 1]);
-        u64 size = parseStringToInt(argv[1]);
-        u64 count = argc - 3;
-        s64 jumps[count];
-        for (int i = 2; i < argc - 1; i++)
-            jumps[i - 2] = parseStringToSignedLong(argv[i]);
-        u64 solved = followMainPointer(jumps, count);
-        if (!solved || !botbase_add_offset(solved, finalJump, &solved)) { response_empty(); return 0; }
-        peek(solved, size);
+        if (argc > 67) { response_empty(); return 0; }
+        PointerReadRequest request={0};
+        request.finalJump=parseStringToSignedLong(argv[argc-1]);
+        request.size=parseStringToInt(argv[1]);
+        request.count=(size_t)argc-3;
+        for(size_t i=0;i<request.count;i++) request.jumps[i]=parseStringToSignedLong(argv[i+2]);
+        peekPointerBatch(&request,1,false);
     return 0;
 }
 
@@ -108,46 +106,22 @@ int command_pointerPeekMulti(int argc, char** argv)
                 fields = 0;
             } else ++fields;
         }
-        // legacy array capacity
-        u64 offsets[40];
-        u64 sizes[40];
-        u64 itemCount = 0;
-
-        u64 currIndex = 1;
-        u64 lastIndex = 1;
-
-        while (currIndex < argc)
-        {
-            // count first
-            char* thisArg = argv[currIndex];
-            while (strcmp(thisArg, "*"))
-            {
-                currIndex++;
-                if (currIndex < argc)
-                    thisArg = argv[currIndex];
-                else
-                    break;
+        PointerReadRequest requests[40]={0};
+        size_t item=0;
+        int first=1;
+        for(int i=1;i<=argc;i++) {
+            if(i==argc || !strcmp(argv[i],"*")) {
+                PointerReadRequest* r=&requests[item++];
+                r->size=parseStringToInt(argv[first]);
+                r->count=(size_t)(i-first-2);
+                r->finalJump=parseStringToSignedLong(argv[i-1]);
+                for(size_t j=0;j<r->count;j++) r->jumps[j]=parseStringToSignedLong(argv[first+1+j]);
+                first=i+1;
             }
-
-            u64 thisCount = currIndex - lastIndex;
-
-            s64 finalJump = parseStringToSignedLong(argv[currIndex - 1]);
-            u64 size = parseStringToSignedLong(argv[lastIndex]);
-            u64 count = thisCount - 2;
-            s64 jumps[count];
-            for (int i = 1; i < count + 1; i++)
-                jumps[i - 1] = parseStringToSignedLong(argv[i + lastIndex]);
-            u64 solved = followMainPointer(jumps, count);
-            if (!solved || !botbase_add_offset(solved, finalJump, &solved)) { response_empty(); return 0; }
-
-            offsets[itemCount] = solved;
-            sizes[itemCount] = size;
-            itemCount++;
-            currIndex++;
-            lastIndex = currIndex;
         }
-
-        peekMulti(offsets, sizes, itemCount);
+        /* Legacy reads may observe mutable pointers. Keep independent chain
+         * resolution; prefix reuse is available to an explicit future protocol. */
+        peekPointerBatch(requests,item,false);
     return 0;
 }
 
@@ -155,7 +129,7 @@ int command_pointerPoke(int argc, char** argv)
 {
     (void)argc; (void)argv;
 
-        if (argc < 4)
+        if (argc < 4 || argc > 67)
             return 0;
 
         s64 finalJump = parseStringToSignedLong(argv[argc - 1]);
@@ -163,12 +137,9 @@ int command_pointerPoke(int argc, char** argv)
         s64 jumps[count];
         for (int i = 2; i < argc - 1; i++)
             jumps[i - 2] = parseStringToSignedLong(argv[i]);
-        u64 solved = followMainPointer(jumps, count);
-        if (!solved || !botbase_add_offset(solved, finalJump, &solved)) return 0;
-
         u64 size;
         u8* data = parseStringToByteBuffer(argv[1], &size);
-        poke(solved, size, data);
+        pokeMainPointer(jumps,count,finalJump,size,data);
         free(data);
     return 0;
 }

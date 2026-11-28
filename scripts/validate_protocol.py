@@ -31,13 +31,13 @@ registry = candidate / 'command_registry.def'
 if registry.exists():
     entries = re.findall(r'^BOTBASE_COMMAND\((\w+), (\w+), ([01])\)$', registry.read_text(encoding='utf-8'), re.M)
     names_ = [name for name, domain, reply in entries]
-    assert len(names_) == len(set(names_)) == 55
-    assert set(names_) == koi | {'getCapabilities', 'getProtocolVersion'}
-    native_reply = {c['name'] for c in wire if c['effect'] == 'read'} | {'getSwitchTime', 'setSwitchTime', 'resetSwitchTime', 'getCapabilities', 'getProtocolVersion'}
+    assert len(names_) == len(set(names_)) == 56
+    assert set(names_) == koi | {'getCapabilities', 'getProtocolVersion', 'getPerformanceMetrics'}
+    native_reply = {c['name'] for c in wire if c['effect'] == 'read'} | {'getSwitchTime', 'setSwitchTime', 'resetSwitchTime', 'getCapabilities', 'getProtocolVersion', 'getPerformanceMetrics'}
     assert {name for name, domain, reply in entries if reply == '1'} == native_reply
     for name, domain, reply in entries:
         source = (candidate / f'domain_{domain}.c').read_text(encoding='utf-8')
         assert len(re.findall(r'\bint command_' + re.escape(name) + r'\s*\(', source)) == 1, name
     handlers = [name for p in candidate.glob('domain_*.c') for name in re.findall(r'\bint command_(\w+)\s*\(', p.read_text(encoding='utf-8'))]
     assert sorted(handlers) == sorted(names_)
-    print('Platform candidate: 55 registry handlers, reply flags and domain definitions consistent.')
+    print('Platform candidate: 56 registry handlers, reply flags and domain definitions consistent.')

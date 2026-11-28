@@ -27,6 +27,11 @@ bool isUSB(void);
 bool handle_connection(void);
 void handle_disconnect(void);
 bool usb = false;
+static bool binary_v2 = false;
+static bool dual_v2 = false;
+static bool binary_writes=false,binary_hid=false;
+static bool usb_initialized=false, socket_initialized=false;
+static Result transport_init_result;
 int fd_count = 0;
 
 // we aren't an applet
@@ -97,7 +102,7 @@ void __appInit(void)
 
     bool success = handle_connection();
     if (!success)
-        fatalThrow(rc);
+        fatalThrow(transport_init_result);
 
     rc = capsscInitialize();
     if (R_FAILED(rc))
@@ -123,7 +128,8 @@ void __appExit(void)
 int main(void)
 {
     if (!runtime_start()) return 1;
-    if (usb) usbMainLoop();
+    if (binary_v2) sbp2MainLoop(usb,dual_v2,binary_writes,binary_hid);
+    else if (usb) usbMainLoop();
     else wifiMainLoop();
     runtime_stop();
     return 0;
@@ -133,14 +139,30 @@ void botbase_send_text(const char* text) { response_text(text); }
 
 bool isUSB(void)
 {
-    char str[16] = {0};
+    char str[32] = {0};
     FILE* config = fopen("sdmc:/atmosphere/contents/430000000000000B/config.cfg", "r");
     if (config)
     {
         if (fgets(str, sizeof(str), config)) str[strcspn(str, "\r\n")] = 0;
         fclose(config);
-        if (strcmp(strlwr(str), "wifi") == 0)
+        strlwr(str);
+        const char* suffix=NULL;
+        if(!strncmp(str,"wifi2",5)||!strncmp(str,"dual2",5))suffix=str+5;
+        else if(!strncmp(str,"usb2",4))suffix=str+4;
+        if(suffix && (!*suffix||!strcmp(suffix,"-write")||!strcmp(suffix,"-hid")||!strcmp(suffix,"-write-hid"))){
+            binary_v2=true;binary_writes=strstr(suffix,"-write")!=NULL;binary_hid=strstr(suffix,"-hid")!=NULL;
+            dual_v2=!strncmp(str,"dual2",5);
+            return strncmp(str,"wifi2",5)!=0;
+        }
+        if(!strcmp(str,"wifi-event") || !strcmp(str,"wifi-event-nodelay") ||
+           !strcmp(str,"wifi-event-coalesce") || !strcmp(str,"wifi-event-fast")){
+            legacyEventDriven=true;
+            legacyTcpNoDelay=!strcmp(str,"wifi-event-nodelay") || !strcmp(str,"wifi-event-fast");
+            legacyTcpCoalesce=!strcmp(str,"wifi-event-coalesce") || !strcmp(str,"wifi-event-fast");
+            mainLoopSleepTime=0; /* explicit mode only; configure can still override */
             return false;
+        }
+        if(!strcmp(str,"wifi"))return false;
     }
     return true;
 }
@@ -149,23 +171,23 @@ bool handle_connection()
 {
     Result rc;
     usb = isUSB();
-    if (usb)
-        rc = usbCommsInitialize();
-    else rc = socketInitializeDefault();
-
+    bool ok=true;
+    if (usb || dual_v2) {
+        rc=usbCommsInitialize();usb_initialized=R_SUCCEEDED(rc);ok=usb_initialized;
+    }
+    if (ok && (!usb || dual_v2)) {
+        rc=socketInitializeDefault();socket_initialized=R_SUCCEEDED(rc);ok=socket_initialized;
+    }
     fsExit();
     fsdevUnmountAll();
-
-    if (R_FAILED(rc))
-        return false;
-    return true;
+    if(!ok){transport_init_result=rc;handle_disconnect();}
+    return ok;
 }
 
 void handle_disconnect()
 {
-    if (usb)
-        usbCommsExit();
-    else socketExit();
+    if(usb_initialized){usbCommsExit();usb_initialized=false;}
+    if(socket_initialized){socketExit();socket_initialized=false;}
 }
 
 bool isConnectedToInternet(USBResponse* response)

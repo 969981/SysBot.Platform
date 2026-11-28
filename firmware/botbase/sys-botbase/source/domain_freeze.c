@@ -60,6 +60,7 @@ int command_freezeClear(int argc, char** argv)
     (void)argc; (void)argv;
 
         clearFreezes();
+        freeze_worker_clear_fault();
         freeze_thr_state = Idle;
     return 0;
 }
@@ -74,6 +75,6 @@ freeze_thr_state = Pause;
 int command_freezeUnpause(int argc, char** argv)
 {
     (void)argc; (void)argv;
-freeze_thr_state = Active;
+if(freeze_worker_can_resume()) freeze_thr_state = Active;
     return 0;
 }

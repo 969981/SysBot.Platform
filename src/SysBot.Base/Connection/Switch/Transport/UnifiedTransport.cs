@@ -8,7 +8,7 @@ using System.Threading.Tasks;
 
 namespace SysBot.Base;
 
-public enum BotbaseProfile { OriginalTcp25, KoiTcp25, KoiUsb25, PlatformTcp1, PlatformUsb1 }
+public enum BotbaseProfile { OriginalTcp25, KoiTcp25, KoiUsb25, PlatformTcp1, PlatformUsb1, PlatformTcp2, PlatformUsb2 }
 public enum CommandAvailability { StaticCandidate, Unsupported, KnownDefect }
 
 /// <summary>Explicit selection only; version 2.5 does not identify a firmware family.</summary>
@@ -32,11 +32,15 @@ public sealed class BotbaseCapabilities
         Profile = profile;
     }
     public BotbaseProfile Profile { get; }
-    public bool UseCRLF => Profile is not (BotbaseProfile.KoiUsb25 or BotbaseProfile.PlatformUsb1);
-    public bool IsPlatform => Profile is BotbaseProfile.PlatformTcp1 or BotbaseProfile.PlatformUsb1;
+    public bool IsBinary => Profile is BotbaseProfile.PlatformTcp2 or BotbaseProfile.PlatformUsb2;
+    public bool IsTcp => Profile is BotbaseProfile.OriginalTcp25 or BotbaseProfile.KoiTcp25 or BotbaseProfile.PlatformTcp1 or BotbaseProfile.PlatformTcp2;
+    public bool UseCRLF => IsTcp && !IsBinary;
+    public bool IsPlatform => Profile is BotbaseProfile.PlatformTcp1 or BotbaseProfile.PlatformUsb1 or BotbaseProfile.PlatformTcp2 or BotbaseProfile.PlatformUsb2;
     public CommandAvailability GetAvailability(string command)
     {
-        if (command is "getCapabilities" or "getProtocolVersion")
+        if(IsBinary) return command is "getTitleID" or "getTitleVersion" or "getBuildID" or "getHeapBase" or "getMainNsoBase" or "getPerformanceMetrics" or "peek" or "peekMain" or "peekAbsolute" or "peekMulti" or "peekMainMulti" or "peekAbsoluteMulti" or "pointerPeek" or "pointerPeekMulti"
+            ? CommandAvailability.StaticCandidate : CommandAvailability.Unsupported;
+        if (command is "getCapabilities" or "getProtocolVersion" or "getPerformanceMetrics")
             return IsPlatform ? CommandAvailability.StaticCandidate : CommandAvailability.Unsupported;
         if (!NativeCommands.Contains(command) || (Profile == BotbaseProfile.OriginalTcp25 && TimeCommands.Contains(command)))
             return CommandAvailability.Unsupported;
@@ -44,7 +48,7 @@ public sealed class BotbaseCapabilities
             return CommandAvailability.KnownDefect;
         return CommandAvailability.StaticCandidate;
     }
-    public bool IsReadOnly(string command) => ReadCommands.Contains(command) || (IsPlatform && command is "getCapabilities" or "getProtocolVersion");
+    public bool IsReadOnly(string command) => ReadCommands.Contains(command) || (IsPlatform && command is "getCapabilities" or "getProtocolVersion" or "getPerformanceMetrics");
     public bool ExpectsReply(string command) => IsReadOnly(command) || TimeCommands.Contains(command);
 }
 
@@ -70,6 +74,7 @@ public sealed class SwitchTransport : ISwitchTransport
     {
         ArgumentNullException.ThrowIfNull(config);
         Capabilities = new(profile);
+        if(Capabilities.IsBinary) throw new ArgumentException("Use Sbp2SwitchTransport for binary profiles.",nameof(profile));
         if (config.UseCRLF != Capabilities.UseCRLF)
             throw new ArgumentException("Firmware profile and transport differ.", nameof(profile));
         connection = config.CreateAsynchronous();
@@ -79,7 +84,7 @@ public sealed class SwitchTransport : ISwitchTransport
     {
         connection = usb ?? throw new ArgumentNullException(nameof(usb));
         Capabilities = new(profile);
-        if (Capabilities.UseCRLF) throw new ArgumentException("USB profile required.", nameof(profile));
+        if (Capabilities.IsBinary || Capabilities.UseCRLF) throw new ArgumentException("Legacy USB profile required.", nameof(profile));
     }
     public BotbaseCapabilities Capabilities { get; }
     public bool Connected => connection.Connected &&

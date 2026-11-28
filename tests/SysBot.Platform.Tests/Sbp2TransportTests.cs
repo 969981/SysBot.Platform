@@ -1,0 +1,343 @@
+using System.Buffers.Binary;
+using System.Net;
+using System.Net.Sockets;
+using NUnit.Framework;
+using SysBot.Base;
+using SysBot.Base.Protocol;
+
+namespace SysBot.Platform.Tests;
+
+[TestFixture]
+public sealed class Sbp2TransportTests
+{
+    private static (Sbp2Header Header,byte[] Body) Respond(Sbp2Header req,byte[] body,uint epoch=42)
+    {
+        if(req.Command==(ushort)Sbp2Command.Hello)
+        {
+            Assert.That(req.SessionEpoch,Is.Zero);
+            Assert.That(body.Length,Is.EqualTo(8));
+            byte[] selected=new byte[16];
+            BinaryPrimitives.WriteUInt32LittleEndian(selected,15);
+            BinaryPrimitives.WriteUInt32LittleEndian(selected.AsSpan(4),65536);
+            return (req with{Flags=1,SessionEpoch=epoch,PayloadLength=16},selected);
+        }
+        Assert.That(req.SessionEpoch,Is.EqualTo(epoch));
+        if(!Sbp2PayloadCodec.TryReadSize((Sbp2Command)req.Command,body,65536,out uint length,out _))
+            throw new InvalidDataException("Unexpected read payload.");
+        byte[] data=Enumerable.Range(0,(int)length).Select(i=>(byte)i).ToArray();
+        return (req with{Flags=1,PayloadLength=length},data);
+    }
+    private static byte[] Encode(Sbp2Header header)
+    {
+        byte[] bytes=new byte[32];Assert.That(Sbp2FrameCodec.TryEncode(header,bytes),Is.True);return bytes;
+    }
+    [Test]
+    public async Task TcpFacadeReadsFragmentedRawFrames()
+    {
+        using var listener=new TcpListener(IPAddress.Loopback,0);
+        listener.Start();
+        using var stop=new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var server=Task.Run(async()=>
+        {
+            using var peer=await listener.AcceptTcpClientAsync(stop.Token);
+            using var stream=peer.GetStream();
+            for(int i=0;i<4;i++)
+            {
+                byte[] bytes=new byte[32];await stream.ReadExactlyAsync(bytes,stop.Token);
+                var req=Sbp2FrameCodec.Decode(bytes);
+                Assert.That(req.RequestId,Is.EqualTo(i+1));
+                var body=new byte[(int)req.PayloadLength];await stream.ReadExactlyAsync(body,stop.Token);
+                var response=Respond(req,body);
+                foreach(var part in new[]{Encode(response.Header),response.Body})
+                    for(int pos=0;pos<part.Length;pos+=3)
+                        await stream.WriteAsync(part.AsMemory(pos,Math.Min(3,part.Length-pos)),stop.Token);
+            }
+        },stop.Token);
+        try
+        {
+            using var c=new SwitchClient(new SwitchConnectionConfig{Protocol=SwitchProtocol.WiFi,IP="127.0.0.1",Port=((IPEndPoint)listener.LocalEndpoint).Port},BotbaseProfile.PlatformTcp2);
+            c.Connect();
+            Assert.That(c.BinaryNegotiation?.MaxPayload,Is.EqualTo(65536));
+            Assert.That(await c.Memory.ReadMainAsync(0x100,4,stop.Token),Is.EqualTo(new byte[]{0,1,2,3}));
+            Assert.That(await c.Memory.ReadMultiAsync(SwitchOffsetType.Main,new Dictionary<ulong,int>{{16,3},{32,2}},stop.Token),Is.EqualTo(new byte[]{0,1,2,3,4}));
+            Assert.That(await c.Pointer.ReadBinaryBatchAsync(new[]{new Sbp2Pointer(3,new long[]{16,-8}),new Sbp2Pointer(3,new long[]{16,24})},true,stop.Token),Has.Length.EqualTo(6));
+            await server;
+        }
+        finally {stop.Cancel();}
+    }
+    private sealed class BinaryUsb : IUsbEndpointChannel
+    {
+        private readonly Queue<byte> response=new();
+        private Sbp2Header? pending;
+        public bool IsOpen{get;private set;}
+        public bool FailRead, WrongEpoch, ShortWrite, EnableWrites, DropWriteAck;
+        public int WriteOperations;
+        public bool EnableHid,EnableRuntime,DropHidAck,EnableScreenshot;
+        public int HidOperations;
+        public int Requests;
+        public Action? BeforeRead;
+        public void Open(){IsOpen=true;pending=null;response.Clear();}
+        public void Close(){IsOpen=false;pending=null;response.Clear();}
+        public int Write(byte[] data,int timeoutMs)
+        {
+            if(!IsOpen)throw new IOException("Closed");
+            if(ShortWrite)return data.Length-1;
+            if(pending is null)
+            {
+                Assert.That(response,Is.Empty);
+                pending=Sbp2FrameCodec.Decode(data);
+                if(pending.Value.PayloadLength==0)Complete(Array.Empty<byte>());
+            }
+            else Complete(data);
+            return data.Length;
+        }
+        private void Complete(byte[] data)
+        {
+            var req=pending!.Value;pending=null;Requests++;
+            Assert.That(data.Length,Is.EqualTo(req.PayloadLength));
+            if(req.Command==(ushort)Sbp2Command.Hello && (EnableWrites||EnableHid||EnableRuntime||EnableScreenshot))
+            {
+                var negotiated=Respond(req,data);
+                uint offered=(EnableWrites?0x16fu:15u)|(EnableHid?3072u:0u)|(EnableRuntime?512u:0u)|(EnableScreenshot?4096u:0u);
+                BinaryPrimitives.WriteUInt32LittleEndian(negotiated.Body,offered & BinaryPrimitives.ReadUInt32LittleEndian(data));
+                if(EnableScreenshot)BinaryPrimitives.WriteUInt32LittleEndian(negotiated.Body.AsSpan(4),2097152);
+                foreach(byte b in Encode(negotiated.Header).Concat(negotiated.Body))response.Enqueue(b);
+                return;
+            }
+            if(req.Command==(ushort)Sbp2Command.WriteMemory || req.Command==(ushort)Sbp2Command.WriteBatch)
+            {
+                Assert.That(EnableWrites,Is.True);
+                Assert.That(Sbp2WriteCodec.TryValidate((Sbp2Command)req.Command,data,65536,out int count,out bool verify),Is.True);
+                WriteOperations++;
+                if(DropWriteAck)return;
+                byte[] ack=new byte[8+4*count];
+                BinaryPrimitives.WriteUInt32LittleEndian(ack.AsSpan(4),(uint)count);
+                for(int i=0;i<count;i++)BinaryPrimitives.WriteUInt32LittleEndian(ack.AsSpan(8+4*i),verify?2u:1u);
+                foreach(byte b in Encode(req with{Flags=1,PayloadLength=(uint)ack.Length}).Concat(ack))response.Enqueue(b);
+                return;
+            }
+            if(req.Command==(ushort)Sbp2Command.CaptureScreenshot){
+                Assert.That(EnableScreenshot && data.Length==0,Is.True);
+                byte[] shot={4,0,0,0,255,216,255,217};
+                foreach(byte b in Encode(req with{Flags=1,PayloadLength=8}).Concat(shot))response.Enqueue(b);
+                return;
+            }
+            if(req.Command==(ushort)Sbp2Command.HidSequence){
+                Assert.That(EnableHid && Sbp2HidCodec.ValidateSequence(data),Is.True);HidOperations++;
+                foreach(byte b in Encode(req with{Flags=1,PayloadLength=4}).Concat(new byte[4]))response.Enqueue(b);
+                return;
+            }
+            if(req.Command==(ushort)Sbp2Command.HidControl){
+                Assert.That(EnableHid && Sbp2HidCodec.Validate(data),Is.True);HidOperations++;
+                if(DropHidAck)return;
+                foreach(byte b in Encode(req with{Flags=1,PayloadLength=4}).Concat(new byte[4]))response.Enqueue(b);
+                return;
+            }
+            if(req.Command==(ushort)Sbp2Command.GetRuntimeMetrics){
+                Assert.That(EnableRuntime,Is.True);byte[] stats=new byte[144];
+                BinaryPrimitives.WriteUInt64LittleEndian(stats.AsSpan(88),2097152);
+                foreach(byte b in Encode(req with{Flags=1,PayloadLength=144}).Concat(stats))response.Enqueue(b);
+                return;
+            }
+            var r=Respond(req,data);
+            if(FailRead && req.Command!=(ushort)Sbp2Command.Hello)
+                r=(r.Header with{Status=(ushort)Sbp2Status.ReadFailed,PayloadLength=0},Array.Empty<byte>());
+            if(WrongEpoch && req.Command!=(ushort)Sbp2Command.Hello)r=(r.Header with{SessionEpoch=43},r.Body);
+            foreach(byte b in Encode(r.Header).Concat(r.Body))response.Enqueue(b);
+        }
+        public int Read(byte[] data,int offset,int count,int timeoutMs)
+        {
+            BeforeRead?.Invoke();
+            int n=Math.Min(3,Math.Min(count,response.Count));
+            for(int i=0;i<n;i++)data[offset+i]=response.Dequeue();
+            return n;
+        }
+    }
+    [Test]
+    public async Task UsbFragmentsReadErrorsAndFaultIsolation()
+    {
+        var usb=new BinaryUsb();
+        using var c=new SwitchClient(new Sbp2SwitchTransport(usb),allowMutation:true);
+        c.Connect();
+        Assert.That(await c.Memory.ReadAbsoluteAsync(0x100,5),Is.EqualTo(new byte[]{0,1,2,3,4}));
+        usb.FailRead=true;
+        var ex=Assert.ThrowsAsync<Sbp2CommandException>(async()=>await c.Memory.ReadMainAsync(0x100,4));
+        Assert.That(ex!.Status,Is.EqualTo(Sbp2Status.ReadFailed));
+        Assert.That(c.Connected,Is.True);
+        int requests=usb.Requests;
+        Assert.ThrowsAsync<NotSupportedException>(async()=>await c.Memory.WriteMainAsync(0x100,new byte[]{1}));
+        Assert.That(usb.Requests,Is.EqualTo(requests));
+        usb.FailRead=false;usb.WrongEpoch=true;
+        Assert.ThrowsAsync<InvalidDataException>(async()=>await c.Memory.ReadMainAsync(0x100,4));
+        Assert.That(c.Connected,Is.False);
+        Assert.That(usb.IsOpen,Is.False);
+    }
+    [Test]
+    public void UsbShortWriteClosesAndLegacyRejectsBinaryProfiles()
+    {
+        var usb=new BinaryUsb();
+        using var c=new SwitchClient(new Sbp2SwitchTransport(usb));
+        c.Connect();usb.ShortWrite=true;
+        Assert.ThrowsAsync<IOException>(async()=>await c.Memory.ReadMainAsync(0x100,4));
+        Assert.That(c.Connected,Is.False);
+        Assert.Throws<ArgumentException>(()=>new SwitchTransport(new SwitchConnectionConfig{Protocol=SwitchProtocol.WiFi,IP="127.0.0.1"},BotbaseProfile.PlatformTcp2));
+    }
+    [Test]
+    public async Task QueuedCancellationDoesNotSendOrFaultActiveRequest()
+    {
+        var usb=new BinaryUsb();
+        var transport=new Sbp2SwitchTransport(usb);
+        transport.Connect();
+        using var entered=new ManualResetEventSlim();
+        using var release=new ManualResetEventSlim();
+        using var cancel=new CancellationTokenSource();
+        var body=Sbp2PayloadCodec.EncodeRead(Sbp2MemoryBase.Main,new(256,4));
+        usb.BeforeRead=()=>{entered.Set();if(!release.Wait(TimeSpan.FromSeconds(3)))throw new TimeoutException("Test gate");};
+        var active=transport.ReadAsync(Sbp2Command.ReadMain,body);
+        try
+        {
+            Assert.That(entered.Wait(TimeSpan.FromSeconds(2)),Is.True);
+            var queued=transport.ReadAsync(Sbp2Command.ReadMain,body,cancel.Token);
+            cancel.Cancel();
+            try {await queued;Assert.Fail("Queued request must cancel.");}
+            catch(OperationCanceledException){}
+            Assert.That(usb.Requests,Is.EqualTo(2));
+        }
+        finally {release.Set();}
+        try
+        {
+            Assert.That(await active,Is.EqualTo(new byte[]{0,1,2,3}));
+            Assert.That(transport.Connected,Is.True);
+        }
+        finally {transport.Disconnect();}
+    }
+    [Test]
+    public async Task QueuedRequestCannotContinueAfterFaultedGeneration()
+    {
+        var usb=new BinaryUsb();
+        var transport=new Sbp2SwitchTransport(usb);
+        transport.Connect();usb.WrongEpoch=true;
+        using var entered=new ManualResetEventSlim();
+        using var release=new ManualResetEventSlim();
+        var body=Sbp2PayloadCodec.EncodeRead(Sbp2MemoryBase.Main,new(256,4));
+        usb.BeforeRead=()=>{entered.Set();if(!release.Wait(TimeSpan.FromSeconds(3)))throw new TimeoutException("Test gate");};
+        var active=transport.ReadAsync(Sbp2Command.ReadMain,body);
+        Task<byte[]>? queued=null;
+        try
+        {
+            Assert.That(entered.Wait(TimeSpan.FromSeconds(2)),Is.True);
+            queued=transport.ReadAsync(Sbp2Command.ReadMain,body);
+        }
+        finally {release.Set();}
+        Assert.ThrowsAsync<InvalidDataException>(async()=>await active);
+        Assert.ThrowsAsync<IOException>(async()=>await queued!);
+        Assert.That(usb.Requests,Is.EqualTo(2));
+        usb.BeforeRead=null;usb.WrongEpoch=false;
+        transport.Connect();
+        try {Assert.That(await transport.ReadAsync(Sbp2Command.ReadMain,body),Has.Length.EqualTo(4));}
+        finally {transport.Disconnect();}
+    }
+    [Test]
+    public async Task QueueAdmissionIsBoundedBeforePayloadClone()
+    {
+        var usb=new BinaryUsb();
+        var transport=new Sbp2SwitchTransport(usb);
+        transport.Connect();
+        using var entered=new ManualResetEventSlim();
+        using var release=new ManualResetEventSlim();
+        using var cancel=new CancellationTokenSource();
+        var body=Sbp2PayloadCodec.EncodeRead(Sbp2MemoryBase.Main,new(256,4));
+        usb.BeforeRead=()=>{entered.Set();if(!release.Wait(TimeSpan.FromSeconds(3)))throw new TimeoutException("Test gate");};
+        var active=transport.ReadAsync(Sbp2Command.ReadMain,body);
+        var queued=new List<Task<byte[]>>();
+        try
+        {
+            Assert.That(entered.Wait(TimeSpan.FromSeconds(2)),Is.True);
+            for(int i=0;i<15;i++)queued.Add(transport.ReadAsync(Sbp2Command.ReadMain,body,cancel.Token));
+            Assert.ThrowsAsync<InvalidOperationException>(async()=>await transport.ReadAsync(Sbp2Command.ReadMain,body));
+            cancel.Cancel();
+            foreach(var task in queued)
+            {
+                try{await task;Assert.Fail("Queued request must cancel.");}
+                catch(OperationCanceledException){}
+            }
+            Assert.That(usb.Requests,Is.EqualTo(2));
+        }
+        finally {cancel.Cancel();release.Set();}
+        try
+        {
+            Assert.That(await active,Has.Length.EqualTo(4));
+            usb.BeforeRead=null;
+            Assert.That(await transport.ReadAsync(Sbp2Command.ReadMain,body),Has.Length.EqualTo(4));
+        }
+        finally {transport.Disconnect();}
+    }
+    [Test]
+    public async Task ExplicitWriteAckAndMissingAckNeverReplay()
+    {
+        var usb=new BinaryUsb{EnableWrites=true};
+        using var client=new SwitchClient(new Sbp2SwitchTransport(usb,true),allowMutation:true);
+        client.Connect();
+        var identity=new Sbp2DeviceIdentity(1,2,0,3,4,new string('A',64));
+        var items=new[]{new Sbp2WriteItem(16,new byte[]{1}),new Sbp2WriteItem(18,new byte[]{2})};
+        var ack=await client.Memory.WriteAcknowledgedAsync(identity,items);
+        Assert.That(ack.AllSucceeded,Is.True);
+        Assert.That(ack.Items,Is.EqualTo(new[]{Sbp2WriteItemStatus.Verified,Sbp2WriteItemStatus.Verified}));
+        Assert.That(usb.WriteOperations,Is.EqualTo(1));
+        usb.DropWriteAck=true;
+        var ex=Assert.ThrowsAsync<Sbp2WriteOutcomeUnknownException>(async()=>await client.Memory.WriteAcknowledgedAsync(identity,items));
+        Assert.That(ex!.RequestId,Is.EqualTo(3));Assert.That(ex.SessionEpoch,Is.EqualTo(42));
+        Assert.That(client.Connected,Is.False);
+        Assert.That(usb.WriteOperations,Is.EqualTo(2));
+    }
+    [Test]
+    public void BinaryWritesRemainDisabledWithoutBothOptIns()
+    {
+        var usb=new BinaryUsb();
+        using var client=new SwitchClient(new Sbp2SwitchTransport(usb,true),allowMutation:true);
+        client.Connect();
+        var identity=new Sbp2DeviceIdentity(1,2,0,3,4,new string('A',64));
+        Assert.ThrowsAsync<NotSupportedException>(async()=>await client.Memory.WriteAcknowledgedAsync(identity,new[]{new Sbp2WriteItem(16,new byte[]{1})}));
+        Assert.That(usb.WriteOperations,Is.Zero);
+    }
+    [Test]
+    public async Task BinaryControllerAndRuntimeMetricsUseTypedNegotiation()
+    {
+        var usb=new BinaryUsb{EnableHid=true,EnableRuntime=true};
+        using var c=new SwitchClient(new Sbp2SwitchTransport(usb,true),allowMutation:true);
+        c.Connect();
+        Assert.That(await c.Controller.AcquireBinaryAsync(),Is.EqualTo(Sbp2ControllerResult.Applied));
+        Assert.That(await c.Controller.SetBinaryStateAsync(new(Sbp2Buttons.A,120,-120)),Is.EqualTo(Sbp2ControllerResult.Applied));
+        Assert.That((await c.Device.GetRuntimeMetricsAsync()).PeakReserved,Is.EqualTo(2097152));
+        Assert.That(await c.Controller.ResetBinaryAsync(),Is.EqualTo(Sbp2ControllerResult.Applied));
+        usb.DropHidAck=true;
+        Assert.ThrowsAsync<Sbp2HidOutcomeUnknownException>(async()=>await c.Controller.ReleaseBinaryAsync());
+        Assert.That(c.Connected,Is.False);
+        Assert.That(usb.HidOperations,Is.EqualTo(4));
+    }
+    [Test]
+    public async Task ReadOnlyBinaryCanQueryMetricsButNotControl()
+    {
+        var usb=new BinaryUsb{EnableHid=true,EnableRuntime=true};
+        using var c=new SwitchClient(new Sbp2SwitchTransport(usb));
+        c.Connect();
+        Assert.That((await c.Device.GetRuntimeMetricsAsync()).PeakReserved,Is.EqualTo(2097152));
+        Assert.Throws<InvalidOperationException>(()=>c.Controller.AcquireBinaryAsync());
+        Assert.That(usb.HidOperations,Is.Zero);
+        Assert.Throws<ArgumentException>(()=>Sbp2HidCodec.Encode(Sbp2ControllerOperation.SetState,new(Sbp2Buttons.A,-32768)));
+        Assert.Throws<ArgumentException>(()=>Sbp2HidCodec.Encode(Sbp2ControllerOperation.Reset,new(Sbp2Buttons.A)));
+    }
+    [Test]
+    public async Task ScreenshotVariableLengthAndBoundedSequence()
+    {
+        var usb=new BinaryUsb{EnableHid=true,EnableScreenshot=true};
+        using var c=new SwitchClient(new Sbp2SwitchTransport(usb,true),allowMutation:true);
+        c.Connect();
+        Assert.That(await c.Screen.CaptureAsync(),Is.EqualTo(new byte[]{255,216,255,217}));
+        Assert.That(await c.Controller.AcquireBinaryAsync(),Is.EqualTo(Sbp2ControllerResult.Applied));
+        Assert.That(await c.Controller.SequenceBinaryAsync(new[]{new Sbp2ControllerStep(50,new(Sbp2Buttons.A)),new Sbp2ControllerStep(50,default)}),Is.EqualTo(Sbp2ControllerResult.Applied));
+        Assert.Throws<InvalidDataException>(()=>Sbp2ScreenshotCodec.Decode(new byte[]{5,0,0,0,255,216,255,217}));
+        Assert.Throws<ArgumentException>(()=>Sbp2HidCodec.EncodeSequence(Enumerable.Repeat(new Sbp2ControllerStep(250,default),5).ToArray()));
+        Assert.That(usb.HidOperations,Is.EqualTo(2));
+    }
+}

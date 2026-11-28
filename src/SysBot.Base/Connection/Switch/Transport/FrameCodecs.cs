@@ -1,3 +1,4 @@
+using System.Buffers;
 using System;
 using System.Buffers.Binary;
 using System.IO;
@@ -66,15 +67,19 @@ public static class TcpFrameCodec
         if (frame.Length != checked(expectedBytes * 2 + 1) || frame[^1] != (byte)'\n')
             throw new InvalidDataException("Unexpected TCP hex frame length or missing LF.");
         var bytes = new byte[expectedBytes];
-        static int Nibble(byte ch)
-        {
-            if (ch >= '0' && ch <= '9') return ch - '0';
-            if (ch >= 'a' && ch <= 'f') return ch - 'a' + 10;
-            if (ch >= 'A' && ch <= 'F') return ch - 'A' + 10;
-            throw new InvalidDataException("Invalid TCP hexadecimal payload.");
-        }
-        for (int i = 0; i < bytes.Length; i++)
-            bytes[i] = (byte)((Nibble(frame[2 * i]) << 4) | Nibble(frame[2 * i + 1]));
+        DecodeHexInto(frame,bytes);
         return bytes;
+    }
+
+    /// <summary>Decode a complete LF frame into caller-owned exact-size storage.
+    /// Destination content is undefined if the frame is invalid.</summary>
+    public static void DecodeHexInto(ReadOnlySpan<byte> frame,Span<byte> destination)
+    {
+        if(destination.Length>TransportBounds.MaxFrameBytes)throw new ArgumentOutOfRangeException(nameof(destination));
+        if(frame.Length!=checked(destination.Length*2+1)||frame[^1]!=(byte)'\n')
+            throw new InvalidDataException("Unexpected TCP hex frame length or missing LF.");
+        var status=Convert.FromHexString(frame[..^1],destination,out int consumed,out int written);
+        if(status!=OperationStatus.Done||consumed!=frame.Length-1||written!=destination.Length)
+            throw new InvalidDataException("Invalid TCP hexadecimal payload.");
     }
 }

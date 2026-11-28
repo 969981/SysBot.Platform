@@ -8,6 +8,11 @@ namespace SysBot.Base;
 /// <summary>Additional legacy command encoders; availability is determined by firmware profile.</summary>
 public static partial class SwitchCommand
 {
+    // Additive historical encoder signatures. All encoding stays in the Span implementation.
+    public static byte[] Poke(uint offset, byte[] data, bool crlf = true) => Poke(offset, (ReadOnlySpan<byte>)data, crlf);
+    public static byte[] PokeMain(ulong offset, byte[] data, bool crlf = true) => PokeMain(offset, (ReadOnlySpan<byte>)data, crlf);
+    public static byte[] PokeAbsolute(ulong offset, byte[] data, bool crlf = true) => PokeAbsolute(offset, (ReadOnlySpan<byte>)data, crlf);
+
     private static string Number(long value) => value.ToString(CultureInfo.InvariantCulture);
     private static byte[] CheckedEncode(string command, bool crlf)
     {

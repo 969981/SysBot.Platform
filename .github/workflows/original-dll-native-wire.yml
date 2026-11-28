@@ -1,0 +1,12 @@
+name: Original DLL native Legacy wire acceptance
+on:
+  push:
+    branches: ['feat/unified-firmware-core-v2.6']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  original-dll:
+    uses: ./.github/workflows/legacy-rc2-benchmark.yml
+    with:
+      native_wire: true

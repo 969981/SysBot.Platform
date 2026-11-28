@@ -140,7 +140,7 @@ case "$target" in
       python3 scripts/test_cli_smoke.py "$work/tools/sysbot"
     fi
 
-    git archive --format=zip --output="$out/sdk-source.zip" HEAD src tests LICENSE README.md versions.json SysBot.Platform.slnx
+    git archive --format=zip --output="$out/sdk-source.zip" HEAD src tests protocol/sbp2-header-vectors.tsv protocol/sbp2-payload-vectors.tsv LICENSE README.md versions.json SysBot.Platform.slnx
     cp LICENSE versions.json "$out/"
     ;;
   cli|cli-win-x64)
@@ -151,6 +151,7 @@ case "$target" in
     ;;
   docs)
     python3 scripts/validate_protocol.py
+    python3 scripts/generate_sbp2_registry.py --check
     python3 scripts/generate_protocol_docs.py
     python3 scripts/generate_protocol_docs.py --check
     cp -a docs "$out/"
@@ -166,6 +167,7 @@ case "$target" in
     dotnet build SysBot.Platform.slnx -c Release --no-restore
     dotnet test SysBot.Platform.slnx -c Release --no-build --logger trx --results-directory "$out"
     python3 scripts/validate_protocol.py
+    python3 scripts/generate_sbp2_registry.py --check
     python3 scripts/generate_protocol_docs.py --check
     python3 -m unittest discover -s scripts -p test_package_firmware.py -v
     python3 -m unittest discover -s scripts -p test_release_gate.py -v

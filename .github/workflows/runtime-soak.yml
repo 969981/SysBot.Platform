@@ -1,0 +1,36 @@
+name: Native runtime soak
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/runtime-soak.yml'
+      - 'benchmarks/native/**'
+      - 'firmware/botbase/sys-botbase/source/**'
+  workflow_dispatch:
+    inputs:
+      iterations:
+        description: Synthetic requests per worker (128 to 1000000)
+        required: true
+        default: '100000'
+permissions:
+  contents: read
+jobs:
+  soak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Build and run host-only runtime
+        env:
+          ITERATIONS: ${{ inputs.iterations || '100000' }}
+        run: |
+          mkdir -p artifacts/soak
+          cc -O2 -std=c11 -Wall -Wextra -Werror -pthread -I firmware/botbase/sys-botbase/source benchmarks/native/runtime_benchmark.c firmware/botbase/sys-botbase/source/{sbp2_frame,sbp2_session,request_runtime,request_scheduler,memory_plan,wire,performance_metrics}.c -o /tmp/runtime-benchmark
+          timeout 2400 /tmp/runtime-benchmark "$ITERATIONS" > artifacts/soak/native-runtime.json
+          python3 scripts/test_native_benchmark.py artifacts/soak/native-runtime.json
+          cat artifacts/soak/native-runtime.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: runtime-soak
+          path: artifacts/soak/
+          if-no-files-found: error

@@ -1,13 +1,14 @@
 #define _POSIX_C_SOURCE 200809L
 #include "dispatcher.h"
 #include "response.h"
+#include "performance_metrics.h"
 #include "wire.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 
-static uint8_t output[128];
+static uint8_t output[20000];
 static size_t output_size;
 static int writes;
 static bool fail_write;
@@ -88,6 +89,78 @@ int main(void)
     response_bind((ResponseSink){true,capture,NULL}); output_size=0; writes=0;
     response_begin(); response_bool(true);
     assert(writes==1 && output_size==1 && output[0]==1 && response_unbind());
-    puts("55 registry entries and isolated TCP/USB response sinks passed");
+    uint8_t data[9000];
+    for(size_t i=0;i<sizeof(data);i++) data[i]=(uint8_t)i;
+    response_bind((ResponseSink){false,capture,NULL}); output_size=0; writes=0;
+    response_begin(); response_bytes(data,sizeof(data),false);
+    assert(response_unbind() && output_size==sizeof(data)*2+1 && writes==4);
+    const char* alphabet="0123456789ABCDEF";
+    for(size_t i=0;i<sizeof(data);i++) {
+        assert(output[i*2]==(uint8_t)alphabet[data[i]>>4]);
+        assert(output[i*2+1]==(uint8_t)alphabet[data[i]&15]);
+    }
+    assert(output[output_size-1]=='\n');
+    for(size_t n=0;n<=65;n++) {
+        response_bind((ResponseSink){false,capture,NULL});output_size=0;writes=0;
+        response_bytes(data+1,n,true);
+        assert(response_unbind() && output_size==2*n+1);
+        const char* lower="0123456789abcdef";
+        for(size_t i=0;i<n;i++){
+            assert(output[2*i]==(uint8_t)lower[data[i+1]>>4]);
+            assert(output[2*i+1]==(uint8_t)lower[data[i+1]&15]);
+        }
+    }
+    /* Fixed legacy wire fixtures. The C sink tests encoding/framing only;
+     * original DLL against physical hardware remains a separate gate. */
+    response_bind((ResponseSink){false,capture,NULL}); output_size=0; writes=0;
+    response_text("2.5"); response_begin();
+    response_hex64(UINT64_C(0x123456789ABCDEF0)); response_begin();
+    response_hex64(0); response_begin();
+    const uint8_t fixture[]={0x00,0xAB,0xFF};
+    response_bytes(fixture,sizeof(fixture),false); response_begin();
+    response_empty();
+    const char* wire_fixture="2.5\n123456789ABCDEF0\n0000000000000000\n00ABFF\n\n";
+    assert(response_unbind() && output_size==strlen(wire_fixture) && !memcmp(output,wire_fixture,output_size));
+    response_bind((ResponseSink){true,capture,NULL}); output_size=0; writes=0;
+    response_hex64(UINT64_C(0x123456789ABCDEF0)); response_begin();
+    response_bytes(fixture,sizeof(fixture),false);
+    const uint8_t usb_fixture[]={0xF0,0xDE,0xBC,0x9A,0x78,0x56,0x34,0x12,0x00,0xAB,0xFF};
+    assert(response_unbind() && output_size==sizeof(usb_fixture) && !memcmp(output,usb_fixture,output_size));
+    /* Final LF coalescing changes only sink call boundaries, never bytes. */
+    response_set_tcp_coalesce(true);
+    const size_t sizes[]={0,1,4095,4096,4097,8192,9000};
+    for(size_t k=0;k<sizeof(sizes)/sizeof(sizes[0]);k++){
+        size_t n=sizes[k];
+        for(int lower=0;lower<2;lower++){
+            response_bind((ResponseSink){false,capture,NULL});output_size=0;writes=0;
+            response_bytes(data,n,lower!=0);
+            assert(response_unbind() && output_size==n*2+1 && writes==(int)(n?(n+4095)/4096:1));
+            const char* digits=lower?"0123456789abcdef":"0123456789ABCDEF";
+            for(size_t i=0;i<n;i++){
+                assert(output[2*i]==(uint8_t)digits[data[i]>>4] && output[2*i+1]==(uint8_t)digits[data[i]&15]);
+            }
+            assert(output[n*2]=='\n');
+        }
+    }
+    response_bind((ResponseSink){false,capture,NULL});output_size=0;writes=0;
+    response_freeze_count(10);
+    assert(response_unbind() && writes==1 && output_size==3 && !memcmp(output,"0A\n",3));
+    response_bind((ResponseSink){false,capture,NULL});output_size=0;writes=0;
+    response_empty();
+    assert(response_unbind() && writes==1 && output_size==1 && output[0]=='\n');
+    response_bind((ResponseSink){true,capture,NULL});output_size=0;writes=0;
+    response_bytes(data,4097,false);
+    assert(response_unbind() && writes==1 && output_size==4097 && !memcmp(output,data,4097));
+    response_bind((ResponseSink){false,capture,NULL});output_size=0;writes=0;fail_write=true;
+    response_bytes(data,9000,false);
+    assert(!response_unbind() && writes==1);
+    fail_write=false;response_set_tcp_coalesce(false);
+    char metrics[243];
+    perf_record(PERF_READ,perf_now(),true);
+    assert(!perf_format(metrics,242));
+    assert(perf_format(metrics,sizeof(metrics)));
+    assert(strlen(metrics)==242 && !strncmp(metrics,"M1",2));
+    assert(!strncmp(metrics+2+3*32,"0000000000000001",16));
+    puts("56 registry entries, metrics and isolated TCP/USB response sinks passed");
     return 0;
 }

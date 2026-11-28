@@ -7,7 +7,7 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>sysbot</ToolCommandName>
     <PackageId>SysBot.Platform.Cli</PackageId>
-    <Version>2.5.0-preview.1</Version>
+    <Version>2.6.0-rc.2</Version>
     <!-- Preserve CLR identity for existing compiled consumers. -->
     <AssemblyVersion>1.0.0.0</AssemblyVersion>
     <Authors>SysBot.Platform contributors</Authors>

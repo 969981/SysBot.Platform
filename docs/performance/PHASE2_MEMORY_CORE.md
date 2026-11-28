@@ -1,0 +1,10 @@
+# V2.6 Phase 2A — High Performance Memory Core
+Phase 1 head 1f2b8166605dd3714f168d3bdf8d4db9c6f778af: 9/9 push and 9/9 PR passed. The following is an implementation increment, pending CI and hardware evidence.
+- HEX encoder stack chunk 512 -> 8192 bytes: 256 -> 4096 raw bytes per invocation; theoretical 8192 -> 512 data callbacks for 2 MiB, plus LF. The wire bytes and case remain unchanged. Not a measured speedup.
+- A single 64 KiB reusable static buffer lease, zeroed on release; larger or overlapping allocations use malloc. 2 MiB response cap unchanged. All error paths release ownership; no partial response.
+- Read-only context attaches to a specific application PID, verifies before/after, obtains only main/heap base, avoids full GetTitleVersion/BuildID metadata for peek requests. No persistent pointer or process cache. Existing write paths unchanged. PID checks do not establish atomic game state.
+- Ordered multi-read merges only immediately contiguous spans up to 64 KiB, no extra ranges, no reorder or duplicate elimination. If a combined read fails, retry original individual read-only spans; emit only after complete success. Live data is not an atomic snapshot.
+- Pointer read and pointer multi-read use one attached context for resolution and data read. Portable prefix resolver supports explicit request-local reuse; legacy paths deliberately disable reuse because mutable chains may be observed at different times. Enable only through a future negotiated protocol and documented stable-fixture semantics.
+- SDK removes duplicate HEX prevalidation; existing DecodeHex validates the payload, full-frame boundary and fault handling unchanged. Existing receive ArrayPool remains; SIMD and additional allocation optimization pending.
+- Preserve legacy single-read chunk size until hardware evidence; no cap increase. No changes to upstream firmware, writes, versions or new commands.
+Host tests cover merge count/fallback, overflow, pool lease/clear, prefix read count/equivalence and output framing. Real device before/after benchmark with identical fixture and environment remains required.

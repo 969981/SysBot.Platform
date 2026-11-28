@@ -59,6 +59,15 @@ int command_configure(int argc, char** argv)
             freezeRate = fFreezeRate;
         }
 
+        /* New opt-in settings; original configure commands and no-ACK wire unchanged. */
+        if (!strcmp(argv[1], "freezeBatchExperimental") &&
+            (!strcmp(argv[2],"0") || !strcmp(argv[2],"1"))) {
+            freeze_worker_configure(!strcmp(argv[2],"1"));
+        }
+        if (!strcmp(argv[1], "freezeStats") && !strcmp(argv[2],"1")) {
+            freeze_worker_log_stats();
+        }
+
         if (!strcmp(argv[1], "controllerType")) {
             detachController();
             u8 fControllerType = (u8)parseStringToInt(argv[2]);

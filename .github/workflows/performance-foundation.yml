@@ -1,0 +1,58 @@
+name: Performance foundation
+on:
+  push:
+    branches: [main, 'feat/**', 'fix/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline:
+    name: Offline performance / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet build benchmarks/SysBot.Benchmarks/SysBot.Benchmarks.csproj -c Release
+      - run: dotnet run --project src/SysBot.Cli -c Release -- benchmark --iterations 100 --output artifacts/performance
+      - run: python scripts/test_benchmark_report.py artifacts/performance
+      - run: python scripts/test_compare_device_benchmarks.py
+      - run: python scripts/test_device_benchmark.py dotnet run --project src/SysBot.Cli -c Release --no-build --
+      - name: C simulator binary CLI smoke
+        if: runner.os == 'Linux'
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source simulator/sbp2_simulator.c firmware/botbase/sys-botbase/source/{sbp2_frame,sbp2_session,request_runtime,memory_plan,wire,performance_metrics}.c -o /tmp/sbp2-simulator
+          python3 scripts/test_sbp2_device_benchmark.py /tmp/sbp2-simulator dotnet run --project src/SysBot.Cli -c Release --no-build --
+      - name: Native runtime benchmark and three-client stress
+        if: runner.os == 'Linux'
+        run: |
+          cc -O2 -std=c11 -Wall -Wextra -Werror -pthread -I firmware/botbase/sys-botbase/source benchmarks/native/runtime_benchmark.c firmware/botbase/sys-botbase/source/{sbp2_frame,sbp2_session,request_runtime,request_scheduler,memory_plan,wire,performance_metrics}.c -o /tmp/runtime-benchmark
+          timeout 120 /tmp/runtime-benchmark 10000 > artifacts/performance/native-runtime.json
+          python3 scripts/test_native_benchmark.py artifacts/performance/native-runtime.json
+          cat artifacts/performance/native-runtime.json
+      - name: Actual C Legacy TCP reader and pacing benchmark
+        if: runner.os == 'Linux'
+        run: |
+          s=firmware/botbase/sys-botbase/source
+          cc -O2 -std=c11 -Wall -Wextra -Werror -pthread -I "$s" benchmarks/native/legacy_tcp_benchmark.c "$s/legacy_tcp_reader.c" "$s/wire.c" -o /tmp/legacy-tcp-benchmark
+          timeout 30 /tmp/legacy-tcp-benchmark > artifacts/performance/legacy-tcp-native.json
+          python3 -m json.tool artifacts/performance/legacy-tcp-native.json
+      - name: Legacy fast production-loop million-command stress
+        if: runner.os == 'Linux'
+        run: |
+          s=firmware/botbase/sys-botbase/source
+          cc -O2 -std=c11 -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200809L -I firmware/botbase/tests/tcp_host -I "$s" firmware/botbase/tests/tcp_host/legacy_tcp_service.c "$s/transport_tcp.c" "$s/legacy_tcp_reader.c" "$s/wire.c" "$s/response.c" "$s/performance_metrics.c" "$s/freeze.c" -o /tmp/legacy-tcp-service
+          timeout 300 python3 scripts/test_legacy_tcp_stress.py /tmp/legacy-tcp-service --clients 8 --commands 1000000 --output artifacts/performance/legacy-tcp-stress.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: performance-${{ matrix.os }}-${{ github.sha }}
+          path: artifacts/performance/
+          if-no-files-found: error

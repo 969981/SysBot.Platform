@@ -12,5 +12,12 @@
     <PackageReference Include="NUnit3TestAdapter" Version="4.5.0" />
     <PackageReference Include="NUnit.Analyzers" Version="3.9.0" />
     <ProjectReference Include="../../src/SysBot.Base/SysBot.Base.csproj" />
+    <ProjectReference Include="../../src/SysBot.ACNH.Adapter/SysBot.ACNH.Adapter.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="../../protocol/sbp2-header-vectors.tsv" Link="sbp2-header-vectors.tsv" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="../../protocol/sbp2-payload-vectors.tsv" Link="sbp2-payload-vectors.tsv" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -5,21 +5,27 @@ using System.Net.Sockets;
 using System.Text.Json;
 using SysBot.Base;
 
+if (args.Length > 0 && args[0] == "benchmark") return await BenchmarkCli.RunAsync(args[1..]);
+if (args.Length > 0 && args[0] == "soak-device") return await DeviceSoakCli.RunAsync(args[1..]);
+if (args.Length > 0 && args[0] == "benchmark-device") return await DeviceBenchmarkCli.RunAsync(args[1..]);
 return await DiagnosticCli.RunAsync(args);
 
 internal static class DiagnosticCli
 {
     private const string Help = """
         sysbot profiles
-        sysbot diagnose --profile OriginalTcp25|KoiTcp25|KoiUsb25|PlatformTcp1|PlatformUsb1
+        sysbot benchmark [--iterations N] [--output DIR]
+        sysbot benchmark-device --help
+        sysbot soak-device --help
+        sysbot diagnose --profile OriginalTcp25|KoiTcp25|KoiUsb25|PlatformTcp1|PlatformUsb1|PlatformTcp2|PlatformUsb2
                         --ip IPv4 [--port 6000] | --usb-address N
-                        [--timeout 5] [--expected-title HEX16] [--game-info] [--json]
+                        [--timeout 5] [--expected-title HEX16] [--game-info] [--json] [--screenshot]
         Explicit firmware profile required. Read-only; no scanning, clock queries, writes or retries.
         --timeout bounds each query; connection/driver cleanup have separate SDK deadlines.
         Exit codes: 0 success, 2 arguments, 3 connection, 4 diagnostic/identity mismatch, 130 cancelled.
         """;
     internal sealed record Options(BotbaseProfile Profile, SwitchConnectionConfig Config, int Timeout,
-        ulong? ExpectedTitle, bool GameInfo, bool Json);
+        ulong? ExpectedTitle, bool GameInfo, bool Json, bool Screenshot=false);
     internal static Options Parse(string[] args)
     {
         var values = new Dictionary<string,string>(StringComparer.Ordinal);
@@ -27,7 +33,7 @@ internal static class DiagnosticCli
         for (int i=0;i<args.Length;i++)
         {
             var k=args[i];
-            if (k is "--game-info" or "--json")
+            if (k is "--game-info" or "--json" or "--screenshot")
             {
                 if (!flags.Add(k)) throw new ArgumentException("Duplicate option: "+k);
             }
@@ -42,7 +48,8 @@ internal static class DiagnosticCli
             !Enum.GetNames<BotbaseProfile>().Contains(p,StringComparer.OrdinalIgnoreCase) ||
             !Enum.TryParse<BotbaseProfile>(p,true,out var profile))
             throw new ArgumentException("Explicit named profile required.");
-        bool tcp = new BotbaseCapabilities(profile).UseCRLF;
+        var profileCaps=new BotbaseCapabilities(profile);
+        bool tcp = profileCaps.IsTcp;
         int IntOption(string name,int fallback,int min,int max)
         {
             if (!values.TryGetValue(name,out var s)) return fallback;
@@ -72,7 +79,7 @@ internal static class DiagnosticCli
                 throw new ArgumentException("Expected title must be 16 HEX digits.");
             title=v;
         }
-        return new(profile,config,IntOption("--timeout",5,1,30),title,flags.Contains("--game-info"),flags.Contains("--json"));
+        return new(profile,config,IntOption("--timeout",5,1,30),title,flags.Contains("--game-info"),flags.Contains("--json"),flags.Contains("--screenshot"));
     }
 
     internal static async Task<int> RunAsync(string[] args)
@@ -84,7 +91,7 @@ internal static class DiagnosticCli
             foreach(var p in Enum.GetValues<BotbaseProfile>())
             {
                 var caps=new BotbaseCapabilities(p);
-                Console.WriteLine($"{p}: {(caps.UseCRLF?"TCP":"USB")}, {(caps.IsPlatform?"platform extensions":"legacy; no extension probing")}");
+                Console.WriteLine($"{p}: {(caps.IsTcp?"TCP":"USB")}, {(caps.IsBinary?"SBP/2 read-only SDK":caps.IsPlatform?"platform extensions":"legacy; no extension probing")}");
             }
             return 0;
         }
@@ -133,6 +140,28 @@ internal static class DiagnosticCli
                 { throw new TimeoutException("Diagnostic query deadline exceeded."); }
             }
             var c=client;
+            if(c.Capabilities.IsBinary)
+            {
+                if(o.GameInfo)throw new NotSupportedException("Binary game-info metadata not implemented.");
+                var identity=await Check("binary_identity",c.Device.GetBinaryIdentityAsync);
+                if(o.ExpectedTitle.HasValue && identity.TitleId!=o.ExpectedTitle.Value)
+                    throw new InvalidDataException("Title identity mismatch.");
+                report["protocol_version"]=2;
+                report["negotiated"]=c.BinaryNegotiation;
+                if((c.BinaryNegotiation!.Value.Capabilities&SysBot.Base.Protocol.Sbp2Capability.Metrics)!=0)
+                    await Check("firmware_metrics",c.Device.GetPerformanceMetricsAsync);
+                if((c.BinaryNegotiation!.Value.Capabilities&SysBot.Base.Protocol.Sbp2Capability.RuntimeMetrics)!=0)
+                    await Check("runtime_metrics",c.Device.GetRuntimeMetricsAsync);
+                else checks.Add(new {name="runtime_metrics",status="skipped",reason="Not negotiated"});
+                if(o.Screenshot)await Check("screenshot_envelope",async t=>{
+                    byte[] jpeg=await c.Screen.CaptureAsync(t);
+                    return new {bytes=jpeg.Length,sha256=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(jpeg))};
+                });
+                if(await Check("binary_identity_recheck",c.Device.GetBinaryIdentityAsync)!=identity)
+                    throw new InvalidDataException("Identity changed during diagnosis.");
+            }
+            else
+            {
             await Check("botbase_version",c.Device.GetVersionAsync);
             if(c.Capabilities.IsPlatform)
             {
@@ -161,6 +190,8 @@ internal static class DiagnosticCli
             }
             await Check("battery",c.Device.GetBatteryPercentAsync);
             await Check("system_language",c.Device.GetLanguageAsync);
+            if(o.Screenshot)await Check("screenshot_envelope",async t=>{byte[] jpeg=await c.Screen.CaptureAsync(t);return new {bytes=jpeg.Length,sha256=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(jpeg))};});
+            }
         }
         catch(Exception ex)
         {

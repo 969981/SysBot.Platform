@@ -16,7 +16,8 @@ IMAGE = "devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187
 TARGETS = {
     "legacy-tcp": ("firmware/upstream/sys-botbase", ("wifi",)),
     "legacy-koi": ("firmware/upstream/usb-botbase", ("wifi", "usb")),
-    "platform": ("firmware/botbase", ("wifi", "usb")),
+    "platform": ("firmware/botbase", ("wifi", "usb", "wifi2", "usb2", "dual2")),
+    "platform-fast": ("firmware/botbase", ("wifi-event-fast",)),
     "latest-tcp": ("firmware/upstream-latest/sys-botbase", ("wifi",)),
     "latest-koi": ("firmware/upstream-latest/usb-botbase", ("wifi", "usb")),
 }
@@ -132,11 +133,15 @@ def package(kind, out, commit, run_id):
     metadata = {"schema":1,"target":kind,"commit":commit,"actions_run":run_id,"program_id":TITLE,
                 "toolchain_image":IMAGE,"hardware_verified":False,"release":False,
                 "nsp_entries":contents,"nsp_sha256":sha(payloads["nsp"]),"installations":installs}
-    if kind == "platform":
+    if kind in ("platform", "platform-fast"):
         versions = json.loads((ROOT/"versions.json").read_text())
         metadata["firmware_version"] = versions["firmware"]
         metadata["protocol_version"] = versions["protocol"]
+        metadata["supported_protocols"] = versions.get("supported_protocols",[1])
         metadata["channel"] = versions["channel"]
+    if kind == "platform-fast":
+        metadata["experimental"] = True
+        metadata["profile"] = "legacy_tcp_event_nodelay_coalesce"
     if kind in ("latest-tcp", "latest-koi"):
         upstream = json.loads((ROOT/"firmware/upstream-latest/manifest.json").read_text())
         name = "sys-botbase" if kind == "latest-tcp" else "usb-botbase"

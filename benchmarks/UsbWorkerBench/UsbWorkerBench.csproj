@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><Optimize>true</Optimize></PropertyGroup>
+  <ItemGroup Condition="'$(CandidateDirectory)' == ''">
+    <ProjectReference Include="../../src/SysBot.Base/SysBot.Base.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(CandidateDirectory)' != ''">
+    <Reference Include="SysBot.Base"><HintPath>$(CandidateDirectory)/SysBot.Base.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="NLog"><HintPath>$(CandidateDirectory)/NLog.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="LibUsbDotNet.LibUsbDotNet"><HintPath>$(CandidateDirectory)/LibUsbDotNet.LibUsbDotNet.dll</HintPath><Private>true</Private></Reference>
+  </ItemGroup>
+  <Target Name="RequirePackagedSdk" BeforeTargets="ResolveReferences" Condition="'$(CandidateDirectory)' != ''">
+    <Error Condition="!Exists('$(CandidateDirectory)/SysBot.Base.dll')" Text="Packaged SDK missing." />
+    <Error Condition="!Exists('$(CandidateDirectory)/NLog.dll') Or !Exists('$(CandidateDirectory)/LibUsbDotNet.LibUsbDotNet.dll')" Text="Packaged runtime dependency missing." />
+  </Target>
+</Project>

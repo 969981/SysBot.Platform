@@ -1,10 +1,13 @@
+#include "performance_metrics.h"
 #include "response.h"
+#include "hex_encode.h"
 #include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
 
 static ResponseSink sink;
-static bool emitted, failed;
+static bool emitted, failed, tcp_coalesce;
+void response_set_tcp_coalesce(bool enabled){tcp_coalesce=enabled;}
 void response_bind(ResponseSink value) { sink = value; emitted = failed = false; }
 bool response_unbind(void) { bool ok = !failed; sink = (ResponseSink){0}; return ok; }
 bool response_failed(void) { return failed; }
@@ -12,7 +15,10 @@ void response_begin(void) { emitted = false; }
 bool response_emitted(void) { return emitted; }
 static void write_part(const void* data, size_t size)
 {
-    if (!failed && (!sink.write || !sink.write(sink.context, data, size))) failed = true;
+    if (failed) return;
+    uint64_t start = perf_now();
+    if (!sink.write || !sink.write(sink.context, data, size)) failed = true;
+    perf_record(PERF_SINK, start, failed);
 }
 static bool start(void)
 {
@@ -22,6 +28,11 @@ static bool start(void)
 }
 static void line(const char* data, size_t size)
 {
+    /* Small text/number replies can share one sink call; no unbounded copy. */
+    if(tcp_coalesce && !sink.binary && size && size<=256){
+        char buffer[257];memcpy(buffer,data,size);buffer[size]='\n';
+        write_part(buffer,size+1);return;
+    }
     if (size) write_part(data, size);
     write_part("\n", 1);
 }
@@ -46,15 +57,19 @@ void response_bytes(const void* data, size_t size, bool lower_hex)
     if (!start()) return;
     if (sink.binary) { write_part(data, size); return; }
     const uint8_t* bytes = data;
-    const char* alphabet = lower_hex ? "0123456789abcdef" : "0123456789ABCDEF";
-    char chunk[512];
+    char chunk[8193]; /* 4 KiB raw plus optional final LF. */
     for (size_t pos = 0; pos < size && !failed;) {
-        size_t n = size - pos > sizeof(chunk)/2 ? sizeof(chunk)/2 : size-pos;
-        for (size_t i = 0; i < n; ++i) {
-            chunk[2*i] = alphabet[bytes[pos+i] >> 4];
-            chunk[2*i+1] = alphabet[bytes[pos+i] & 15];
+        size_t n = size - pos > 4096u ? 4096u : size-pos;
+        uint64_t start = perf_now();
+        botbase_hex_encode(bytes+pos,chunk,n,lower_hex);
+        perf_record(PERF_ENCODE, start, false);
+        pos += n;
+        if(tcp_coalesce && pos==size){
+            chunk[n*2]='\n';
+            write_part(chunk,n*2+1);
+            return;
         }
-        write_part(chunk, n*2); pos += n;
+        write_part(chunk,n*2);
     }
     write_part("\n", 1);
 }

@@ -194,7 +194,7 @@ public static partial class SwitchCommand
     /// <param name="crlf">Line terminator (unused by USB protocol)</param>
     /// <returns>Encoded command bytes</returns>
     public static byte[] PointerPoke(IEnumerable<long> jumps, byte[] data, bool crlf = true)
-        => Encode($"pointerPoke 0x{ToHex(data)}{Encode(jumps)}", crlf);
+        => EncodeHexCommand("pointerPoke 0x", data ?? throw new ArgumentNullException(nameof(data)), Encode(jumps), crlf);
 
     /// <summary>
     /// Requests the Bot to solve the pointer traversals defined by <see cref="jumps"/> and send the final offset relative to the heap region.
@@ -213,7 +213,7 @@ public static partial class SwitchCommand
     /// <param name="crlf">Line terminator (unused by USB protocol)</param>
     /// <returns>Encoded command bytes</returns>
     public static byte[] Poke(uint offset, ReadOnlySpan<byte> data, bool crlf = true)
-        => Encode($"poke 0x{offset:X8} 0x{ToHex(data)}", crlf);
+        => EncodeHexCommand($"poke 0x{offset:X8} 0x", data, "", crlf);
 
     /// <summary>
     /// Sends the Bot <see cref="data"/> to be written to absolute <see cref="offset"/>.
@@ -223,7 +223,7 @@ public static partial class SwitchCommand
     /// <param name="crlf">Line terminator (unused by USB protocol)</param>
     /// <returns>Encoded command bytes</returns>
     public static byte[] PokeAbsolute(ulong offset, ReadOnlySpan<byte> data, bool crlf = true)
-        => Encode($"pokeAbsolute 0x{offset:X16} 0x{ToHex(data)}", crlf);
+        => EncodeHexCommand($"pokeAbsolute 0x{offset:X16} 0x", data, "", crlf);
 
     /// <summary>
     /// Sends the Bot <see cref="data"/> to be written to main <see cref="offset"/>.
@@ -233,7 +233,7 @@ public static partial class SwitchCommand
     /// <param name="crlf">Line terminator (unused by USB protocol)</param>
     /// <returns>Encoded command bytes</returns>
     public static byte[] PokeMain(ulong offset, ReadOnlySpan<byte> data, bool crlf = true)
-        => Encode($"pokeMain 0x{offset:X16} 0x{ToHex(data)}", crlf);
+        => EncodeHexCommand($"pokeMain 0x{offset:X16} 0x", data, "", crlf);
 
     /// <summary>
     /// Releases the held <see cref="SwitchButton"/>.
@@ -302,15 +302,21 @@ public static partial class SwitchCommand
     private static string Encode(IReadOnlyDictionary<ulong, int> offsetSizeDictionary)
         => string.Concat(offsetSizeDictionary.Select(z => $" 0x{z.Key:X16} {z.Value}"));
 
-    private static string ToHex(byte[] data)
-                => string.Concat(data.Select(z => $"{z:X2}"));
+    private static string ToHex(byte[] data) => Convert.ToHexString(data);
+    private static string ToHex(ReadOnlySpan<byte> data) => Convert.ToHexString(data);
 
-    private static string ToHex(ReadOnlySpan<byte> data)
+    // Keep the historical wire format; avoid payload-sized UTF-16 strings.
+    private static byte[] EncodeHexCommand(string prefix, ReadOnlySpan<byte> data, string suffix, bool crlf)
     {
-        var result = new StringBuilder(data.Length * 2);
-        foreach (var b in data)
-            result.Append(b.ToString("X2"));
-        return result.ToString();
+        int start=Encoder.GetByteCount(prefix), end=Encoder.GetByteCount(suffix);
+        byte[] result=new byte[checked(start+data.Length*2+end+(crlf?2:0))];
+        Encoder.GetBytes(prefix.AsSpan(),result.AsSpan());
+        ReadOnlySpan<byte> hex="0123456789ABCDEF"u8;
+        int pos=start;
+        foreach(byte b in data){result[pos++]=hex[b>>4];result[pos++]=hex[b&15];}
+        pos+=Encoder.GetBytes(suffix.AsSpan(),result.AsSpan(pos));
+        if(crlf){result[pos++]=13;result[pos]=10;}
+        return result;
     }
 
     /*

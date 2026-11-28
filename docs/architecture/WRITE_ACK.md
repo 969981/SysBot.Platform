@@ -1,0 +1,9 @@
+# Phase 5C — write acknowledgement candidate
+
+Default binary modes remain read-only. Explicit wifi2-write, usb2-write or dual2-write plus client opt-in are required. These are unauthenticated device endpoints; use only authorized isolated devices. No automatic failover or retry.
+
+Capture the complete identity and verified intended addresses at application level. The request carries the exact 72-byte identity; the backend reads the same snapshot with its owned ProcessSession and rejects mismatch before applying any item. Absolute nonoverlapping ranges only, maximum 40 items, 4 KiB per item, 21128 bytes request. This is not a compare-and-swap against old memory contents. The scheduler keeps device execution serialized. Identity/PID checked before and after operations. All payload validation occurs before first mutation. Verification reads bounded chunks and compares bytes. Game threads can modify memory independently.
+
+ACK distinguishes executed, verified, not attempted, uncertain, and verification failed; a valid ACK with stopped outcome is not success. Stop at first failure, report remaining items not attempted. No rollback. A native failed write may have modified bytes. Missing/malformed response after transmission begins raises Sbp2WriteOutcomeUnknownException in SDK, closes the channel, and requires explicit reconciliation. A queued request rejected before Begin sends nothing. Neither verified memory nor ACK proves application/cloud save persistence. Never replay automatically. Caller owns higher-level application transactions.
+
+C tests cover malformed/overlap, identity rejection, verified/partial/uncertain results and replay rejection with synthetic memory only. C# codec tests cover bounds and ACK consistency. Physical write tests, concurrent dual-channel write testing and HOME-Live integration remain pending.

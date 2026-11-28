@@ -209,11 +209,16 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
         Log("Connecting to device...");
         try
         {
-            IAsyncResult result = Connection.BeginConnect(Info.IP, Info.Port, null, null);
-            using var completion = result.AsyncWaitHandle;
-            if (!completion.WaitOne(5000, true))
-                throw new TimeoutException("Failed to connect to device within 5 seconds.");
-            Connection.EndConnect(result);
+            // Do not dispose the APM wait handle: its producer may still be signaling it.
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            try
+            {
+                Connection.ConnectAsync(Info.IP, Info.Port, deadline.Token).AsTask().GetAwaiter().GetResult();
+            }
+            catch (OperationCanceledException ex) when (deadline.IsCancellationRequested)
+            {
+                throw new TimeoutException("Failed to connect to device within 5 seconds.", ex);
+            }
             if (!Connection.Connected)
                 throw new IOException("Failed to connect to device.");
         }
@@ -238,19 +243,15 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
             if (!_transportDesynchronized && IsConnectionAlive())
             {
                 // A cancelled background read can leave an overlapped receive pending.
-                // BeginDisconnect then waits on that I/O forever, and because the call
-                // blocks synchronously the WaitOne cap below is never reached: the
+                // A graceful disconnect may wait on that I/O indefinitely: the
                 // session hangs on "Disconnecting from device..." (observed when
                 // disconnecting mid box-scan). Run the graceful close on a worker and
                 // bound the whole operation; Dispose() in the finally always aborts it.
                 var graceful = Task.Run(() =>
                 {
-                    IAsyncResult result = socket.BeginDisconnect(false, null, null);
-                    using var completion = result.AsyncWaitHandle;
-                    if (!completion.WaitOne(GracefulDisconnectTimeout, true))
-                        throw new TimeoutException(
-                            $"Failed to disconnect from device within {GracefulDisconnectTimeout.TotalSeconds:0}s.");
-                    socket.EndDisconnect(result);
+                    // The outer worker deadline bounds this call. Avoid the APM
+                    // wait handle ownership race during rapid connect/disconnect cycles.
+                    socket.Disconnect(false);
                     if (socket.Connected)
                         throw new IOException("Failed to disconnect from device.");
                 });
@@ -328,11 +329,7 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
             await SendCommandCoreAsync(SwitchCommand.PixelPeek(), token).ConfigureAwait(false);
             await Task.Delay((Connection.ReceiveBufferSize / DelayFactor) + BaseDelay, token)
                 .ConfigureAwait(false);
-            byte[] data = await FlexRead(token).ConfigureAwait(false);
-            if (data.Length == 0 || data[^1] != (byte)'\n')
-                throw new IOException("Incomplete sys-botbase PixelPeek response.");
-            if ((data.Length - 1) % 2 != 0) throw new InvalidDataException("Odd-length screenshot HEX frame.");
-            return TcpFrameCodec.DecodeHex(data, (data.Length - 1) / 2);
+            return await FlexRead(token).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -563,21 +560,17 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(_responseTimeout);
-        using var response = new MemoryStream();
-        byte[] chunk = new byte[8192];
+        var response = new StreamingHexFrame(MaxPixelResponseBytes);
+        byte[] chunk = ArrayPool<byte>.Shared.Rent(8192);
         try
         {
-            while (response.Length < MaxPixelResponseBytes)
+            while (response.WireBytes < MaxPixelResponseBytes)
             {
-                int limit = (int)Math.Min(chunk.Length, MaxPixelResponseBytes - response.Length);
+                int limit = Math.Min(8192, MaxPixelResponseBytes - response.WireBytes);
                 int received = await Connection.ReceiveAsync(chunk.AsMemory(0, limit),
                     SocketFlags.None, deadline.Token).ConfigureAwait(false);
                 if (received <= 0) throw new IOException("PixelPeek response terminated early.");
-                int lf = Array.IndexOf(chunk, (byte)'\n', 0, received);
-                if (lf >= 0 && lf != received - 1)
-                    throw new IOException("Unexpected trailing bytes after PixelPeek response.");
-                response.Write(chunk, 0, received);
-                if (lf >= 0) return response.ToArray();
+                if(response.Append(chunk.AsSpan(0,received)))return response.Finish();
             }
             throw new IOException("PixelPeek response exceeded its size limit.");
         }
@@ -585,6 +578,7 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
         {
             throw new TimeoutException("PixelPeek response timed out.", ex);
         }
+        finally { ArrayPool<byte>.Shared.Return(chunk,clearArray:true); }
     }
 
     private async Task<byte[]> Read(ICommandBuilder b, ulong offset, int length, CancellationToken token)
@@ -607,8 +601,7 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
                 len = delta;
 
             var cmd = b.Peek(offset + (uint)i, len);
-            var bytes = await ReadBytesFromCmdAsync(cmd, len, token).ConfigureAwait(false);
-            bytes.CopyTo(result, i);
+            await ReadBytesFromCmdAsync(cmd, len, token, result.AsMemory(i,len)).ConfigureAwait(false);
             await Task.Delay((MaximumTransferSize / DelayFactor) + BaseDelay, token).ConfigureAwait(false);
         }
         return result;
@@ -617,10 +610,11 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
     internal Task<byte[]> QueryFixedBytesAsync(byte[] command, int length, CancellationToken token)
         => ReadBytesFromCmdAsync(command, length, token);
 
-    private async Task<byte[]> ReadBytesFromCmdAsync(byte[] cmd, int length, CancellationToken token)
+    private async Task<byte[]> ReadBytesFromCmdAsync(byte[] cmd, int length, CancellationToken token, Memory<byte>? destination=null)
     {
         if (length < 0 || length > TransportBounds.MaxFrameBytes)
             throw new ArgumentOutOfRangeException(nameof(length));
+        if(destination.HasValue&&destination.Value.Length!=length)throw new ArgumentException("Destination length mismatch.",nameof(destination));
         if (cmd.Length >= TransportBounds.MaxCommandBytes)
             throw new ArgumentOutOfRangeException(nameof(cmd), "Command exceeds legacy input buffer.");
         if (length == 0)
@@ -677,17 +671,9 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
                                 $"prefixHex={ResponsePrefixHex(buffer.AsSpan(0, received))}. " +
                                 "The LF boundary was consumed; the TCP stream remains synchronized.");
 
-                        for (int i = 0; i < size - 1; i++)
-                        {
-                            byte ch = buffer[i];
-                            if (!((ch >= (byte)'0' && ch <= (byte)'9') ||
-                                  (ch >= (byte)'a' && ch <= (byte)'f') ||
-                                  (ch >= (byte)'A' && ch <= (byte)'F')))
-                                throw new InvalidDataException(
-                                    $"Malformed sys-botbase hex response at character {i}; " +
-                                    $"command={commandName}; frameConsumed=true; reconnect not required.");
-                        }
-
+                        // The complete LF frame was consumed. DecodeHex validates every nibble;
+                        // avoid a second full payload traversal.
+                        if(destination.HasValue){TcpFrameCodec.DecodeHexInto(buffer.AsSpan(0,size),destination.Value.Span);return Array.Empty<byte>();}
                         return DecodeResult(buffer.AsMemory(0, size), length);
                     }
 

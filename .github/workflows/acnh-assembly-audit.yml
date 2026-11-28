@@ -1,0 +1,70 @@
+name: ACNH 2026 assembly audit
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/acnh-assembly-audit.yml'
+      - 'tools/AssemblyAudit/**'
+      - 'src/SysBot.Base/**'
+      - 'src/SysBot.ACNH.Adapter/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: Obtain exact historical and candidate assemblies
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p "$RUNNER_TEMP/assembly-audit"/{old,v25,rc1}
+          a="$RUNNER_TEMP/assembly-audit"
+          git clone --no-checkout https://github.com/969981/SysBot.ACNHOrders.git "$a/acnh"
+          git -C "$a/acnh" checkout --detach 11b61e8868752ba8fbd990837f90dd72104d1045
+          test "$(git -C "$a/acnh" rev-parse HEAD)" = 11b61e8868752ba8fbd990837f90dd72104d1045
+          test "$(git -C "$a/acnh" hash-object deps/SysBot.Base.dll)" = f8847c1a0d7f343fb03b427f6b0520401a1dbb7c
+          cp "$a/acnh/deps/SysBot.Base.dll" "$a/old/"
+          git worktree add --detach "$a/stable" 5d330cbe85216f04d1fb7389e5f10aacf7240810
+          dotnet build "$a/stable/src/SysBot.Base/SysBot.Base.csproj" -c Release -o "$a/v25"
+          dotnet build src/SysBot.Base/SysBot.Base.csproj -c Release -o "$a/rc1"
+          mkdir -p artifacts/assembly-audit
+          printf 'acnh=11b61e8868752ba8fbd990837f90dd72104d1045\nv25=5d330cbe85216f04d1fb7389e5f10aacf7240810\nrc1=%s\n' "$(git rev-parse HEAD)" > artifacts/assembly-audit/provenance.txt
+          dotnet --info > artifacts/assembly-audit/dotnet-info.txt
+      - name: Inventory and compare all CLR definitions and IL bodies
+        shell: bash
+        run: |
+          set -euxo pipefail
+          a="$RUNNER_TEMP/assembly-audit"
+          dotnet run --project tools/AssemblyAudit -c Release -- "$a/old/SysBot.Base.dll" "$a/v25/SysBot.Base.dll" "$a/rc1/SysBot.Base.dll" artifacts/assembly-audit
+      - name: Full ILSpy CSharp projects and IL disassembly
+        shell: bash
+        run: |
+          set -euxo pipefail
+          a="$RUNNER_TEMP/assembly-audit"
+          dotnet tool install ilspycmd --version 9.1.0.7988 --tool-path "$a/tools"
+          "$a/tools/ilspycmd" --version >> artifacts/assembly-audit/provenance.txt
+          for name in old v25 rc1; do
+            mkdir -p "artifacts/assembly-audit/decompiled/$name"
+            "$a/tools/ilspycmd" -p -o "artifacts/assembly-audit/decompiled/$name" "$a/$name/SysBot.Base.dll"
+            "$a/tools/ilspycmd" -il "$a/$name/SysBot.Base.dll" > "artifacts/assembly-audit/$name.il"
+            test -s "artifacts/assembly-audit/$name.il"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: acnh2026-assembly-audit-${{ github.event.pull_request.head.sha || github.sha }}
+          path: artifacts/assembly-audit/
+          if-no-files-found: error
+          retention-days: 14
