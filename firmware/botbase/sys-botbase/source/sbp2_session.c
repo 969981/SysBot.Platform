@@ -2,15 +2,16 @@
 #include "sbp2_write.h"
 #include "controller_session.h"
 #include "sbp2_screen.h"
+#include "freeze_dispatch.h"
 #include <string.h>
 static uint32_t u32(const uint8_t* p) { return (uint32_t)p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24); }
 static uint64_t u64(const uint8_t* p) { return (uint64_t)u32(p)|((uint64_t)u32(p+4)<<32); }
 static void put32(uint8_t* p,uint32_t n) { for(unsigned i=0;i<4;i++)p[i]=(uint8_t)(n>>(8*i)); }
 static uint32_t caps(uint32_t value) {
-    value &= SBP2_READ_CAPS|SBP2_META_CAPS|SBP2_CAP_DUAL_TRANSPORT|SBP2_WRITE_CAPS|SBP2_CAP_RUNTIME_METRICS|SBP2_CAP_HID_CONTROL|SBP2_CAP_HID_SEQUENCE|SBP2_CAP_SCREENSHOT;
+    value &= SBP2_READ_CAPS|SBP2_META_CAPS|SBP2_CAP_DUAL_TRANSPORT|SBP2_WRITE_CAPS|SBP2_CAP_RUNTIME_METRICS|SBP2_CAP_HID_CONTROL|SBP2_CAP_HID_SEQUENCE|SBP2_CAP_SCREENSHOT|SBP2_CAP_FREEZE_OWNERSHIP;
     if(!(value&SBP2_CAP_HID_CONTROL))value&=~SBP2_CAP_HID_SEQUENCE;
     if(!(value&SBP2_CAP_DEVICE_IDENTITY))value&=~SBP2_WRITE_CAPS;
-    if(!(value&SBP2_CAP_WRITE_ACK))value&=~SBP2_CAP_WRITE_READBACK;
+    if(!(value&SBP2_CAP_WRITE_ACK))value&=~(SBP2_CAP_WRITE_READBACK|SBP2_CAP_FREEZE_OWNERSHIP);
     if(!(value&SBP2_CAP_READ_POINTER)) value &= ~SBP2_CAP_POINTER_PREFIX_REUSE;
     return value;
 }
@@ -101,6 +102,7 @@ bool sbp2_dispatch(Sbp2Session* s,const Sbp2Header* r,const uint8_t* payload,siz
         if(s->max_payload<SBP2_RUNTIME_METRICS_SIZE)s->capabilities&=~SBP2_CAP_RUNTIME_METRICS;
         if(s->max_payload<SBP2_HID_SIZE)s->capabilities&=~SBP2_CAP_HID_CONTROL;
         if(s->max_payload<28)s->capabilities&=~SBP2_CAP_HID_SEQUENCE;
+        if(s->max_payload<FREEZE_SNAPSHOT_SIZE)s->capabilities&=~SBP2_CAP_FREEZE_OWNERSHIP;
         if(s->max_payload<SBP2_SCREEN_CAP)s->capabilities&=~SBP2_CAP_SCREENSHOT;
         s->last_request=r->request_id; s->active=true;
         response->session_epoch=s->epoch; response->payload_length=16;
@@ -140,6 +142,21 @@ bool sbp2_dispatch(Sbp2Session* s,const Sbp2Header* r,const uint8_t* payload,siz
             if(sbp2_jpeg_valid(out+4,size)){response->payload_length=4+size;return true;}
         }
         response->status=SBP2_STATUS_READ_FAILED;return true;
+    }
+    size_t freeze_size=freeze_command_size(r->command);
+    if(freeze_size){
+        bool mutation=false;
+        if(!(s->capabilities&SBP2_CAP_FREEZE_OWNERSHIP)||!backend){response->status=SBP2_STATUS_UNSUPPORTED_COMMAND;return true;}
+        if(!freeze_command_parse(r->command,payload,len,&mutation)){response->status=SBP2_STATUS_INVALID_ARGUMENT;return true;}
+        if(!out||capacity<freeze_size||freeze_size>s->max_payload){response->status=SBP2_STATUS_INTERNAL_ERROR;return true;}
+        Sbp2ReadPlan operation={.command=r->command,.bytes=(uint32_t)freeze_size,.payload=payload,.payload_length=len};
+        if(!backend(context,&operation,out,freeze_size)){
+            memset(out,0,freeze_size);
+            response->status=mutation?SBP2_STATUS_OUTCOME_UNKNOWN:SBP2_STATUS_READ_FAILED;
+            if(mutation)sbp2_session_close(s);
+            return true;
+        }
+        response->payload_length=(uint32_t)freeze_size;return true;
     }
     if(r->command==SBP2_CMD_HID_SEQUENCE){
         if(!(s->capabilities&SBP2_CAP_HID_SEQUENCE)||!backend){response->status=SBP2_STATUS_UNSUPPORTED_COMMAND;return true;}

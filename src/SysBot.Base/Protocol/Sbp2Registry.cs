@@ -21,6 +21,10 @@ public enum Sbp2Command : ushort
     HidControl = 48,
     HidSequence = 49,
     CaptureScreenshot = 50,
+    FreezeIdentity = 64,
+    FreezeOwnership = 65,
+    FreezeMap = 66,
+    FreezeSnapshot = 67,
 }
 
 public enum Sbp2Status : ushort
@@ -57,4 +61,5 @@ public enum Sbp2Capability : uint
     HidControl = 1024,
     HidSequence = 2048,
     Screenshot = 4096,
+    FreezeOwnership = 8192,
 }

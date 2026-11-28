@@ -29,7 +29,7 @@ void handle_disconnect(void);
 bool usb = false;
 static bool binary_v2 = false;
 static bool dual_v2 = false;
-static bool binary_writes=false,binary_hid=false;
+static bool binary_writes=false,binary_hid=false,binary_freeze=false;
 static bool usb_initialized=false, socket_initialized=false;
 static Result transport_init_result;
 int fd_count = 0;
@@ -128,7 +128,7 @@ void __appExit(void)
 int main(void)
 {
     if (!runtime_start()) return 1;
-    if (binary_v2) sbp2MainLoop(usb,dual_v2,binary_writes,binary_hid);
+    if (binary_v2) sbp2MainLoop(usb,dual_v2,binary_writes,binary_hid,binary_freeze);
     else if (usb) usbMainLoop();
     else wifiMainLoop();
     runtime_stop();
@@ -149,8 +149,8 @@ bool isUSB(void)
         const char* suffix=NULL;
         if(!strncmp(str,"wifi2",5)||!strncmp(str,"dual2",5))suffix=str+5;
         else if(!strncmp(str,"usb2",4))suffix=str+4;
-        if(suffix && (!*suffix||!strcmp(suffix,"-write")||!strcmp(suffix,"-hid")||!strcmp(suffix,"-write-hid"))){
-            binary_v2=true;binary_writes=strstr(suffix,"-write")!=NULL;binary_hid=strstr(suffix,"-hid")!=NULL;
+        if(suffix && (!*suffix||!strcmp(suffix,"-write")||!strcmp(suffix,"-hid")||!strcmp(suffix,"-write-hid")||!strcmp(suffix,"-write-freeze")||!strcmp(suffix,"-write-hid-freeze"))){
+            binary_v2=true;binary_writes=strstr(suffix,"-write")!=NULL;binary_hid=strstr(suffix,"-hid")!=NULL;binary_freeze=strstr(suffix,"-freeze")!=NULL;
             dual_v2=!strncmp(str,"dual2",5);
             return strncmp(str,"wifi2",5)!=0;
         }

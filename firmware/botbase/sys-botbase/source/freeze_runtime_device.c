@@ -3,11 +3,13 @@
 #include "freeze_runtime.h"
 #include "freeze_identity.h"
 #include "freeze_map_protocol.h"
+#include "sbp2_registry.h"
+#include "freeze_dispatch.h"
 #include <stdlib.h>
 #include <string.h>
 
 /* All entry points below require freezeMutex, except initialization which runs
- * before workers start. No transport currently calls the enable/execute hooks. */
+ * before workers start. Only explicit binary Freeze capability calls enable/execute hooks. */
 static FreezeRuntime runtime_freeze;
 static u64 bound_pid,bound_title;
 static bool same_identity(void){
@@ -132,4 +134,46 @@ finish:
     }else if(a->result==FM_FAULT){a->evidence=FO_UNKNOWN;a->count=a->bytes=0;}
     else a->evidence=fo_evidence(s,(FreezeNonce){0,0});
     return true;
+}
+
+/* Snapshot is a fixed zero-padded frame: map ACK followed by 255 metadata slots
+ * (offset u64, length u32, reserved u32), then packed values in the same order.
+ * The lock protects all map data from the worker and other commands. */
+bool runtime_freeze_dispatch_locked(uint16_t command,const uint8_t* p,size_t n,uint8_t* out,size_t capacity){
+    bool mutation;
+    if(!out||capacity!=freeze_command_size(command)||!freeze_command_parse(command,p,n,&mutation)||atomic_load(&runtimeStopping))return false;
+    memset(out,0,capacity);
+    if(command==SBP2_CMD_FREEZE_IDENTITY){
+        uint64_t pid=fo_get64(p+8),title=fo_get64(p+16);
+        if(mutation){
+            FreezeNonce boot;uint64_t incarnation;
+            if(!runtime_freeze_bind_locked(pid,title,&boot,&incarnation))return false;
+        }
+        runtime_freeze_sync_locked();
+        if(!runtime_freeze.enabled||pid!=bound_pid||title!=bound_title||!same_identity()||runtime_freeze.ownership.mode==FO_MODE_QUARANTINE)return false;
+        FreezeOwnership* s=&runtime_freeze.ownership;
+        fo_put64(out,s->boot.lo);fo_put64(out+8,s->boot.hi);fo_put64(out+16,s->process);
+        fo_put64(out+24,s->generation);fo_put64(out+32,pid);fo_put64(out+40,title);return true;
+    }
+    if(command==SBP2_CMD_FREEZE_OWNERSHIP){
+        FreezeRequest q;FreezeAck a;
+        if(!fo_parse(p,n,&q)||!runtime_freeze_execute_locked(&q,&a))return false;
+        fo_encode_ack(&a,out);return true;
+    }
+    FreezeMapRequest q;FreezeMapAck a;
+    if(!fm_parse(p,n,&q)||!runtime_freeze_map_locked(&q,&a))return false;
+    if(command==SBP2_CMD_FREEZE_SNAPSHOT&&a.result==FM_OBSERVED){
+        uint32_t index=0,bytes=0;
+        for(int i=0;i<FREEZE_DIC_LENGTH;i++)if(freezes[i].state){
+            FreezeBlock* b=&freezes[i];
+            if(index>=a.count||b->size>a.bytes-bytes)return false;
+            fo_put64(out+FM_ACK_SIZE+16u*index,b->address);
+            fo_put32(out+FM_ACK_SIZE+16u*index+8,(uint32_t)b->size);
+            memcpy(out+FM_ACK_SIZE+16u*FM_MAX_COUNT+bytes,b->vData,b->size);
+            ++index;bytes+=(uint32_t)b->size;
+        }
+        runtime_freeze_sync_locked();
+        if(index!=a.count||bytes!=a.bytes||runtime_freeze.ownership.mode==FO_MODE_QUARANTINE)return false;
+    }
+    fm_encode_ack(&a,out);return true;
 }

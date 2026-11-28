@@ -22,7 +22,7 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
     private readonly byte[] replyHeader=new byte[Sbp2FrameCodec.HeaderSize];
     private readonly IPAddress? ip;
     private readonly int port;
-    private readonly bool allowWrites;
+    private readonly bool allowWrites,allowFreeze;
     private readonly IUsbEndpointChannel? usb;
     private TcpClient? tcp;
     private NetworkStream? stream;
@@ -33,9 +33,11 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
     public bool Connected=>connected;
     public Sbp2Negotiation? Negotiated=>connected?session?.Negotiated:null;
     public Sbp2SwitchTransport(SwitchConnectionConfig config,BotbaseProfile profile):this(config,profile,false){}
-    public Sbp2SwitchTransport(SwitchConnectionConfig config,BotbaseProfile profile,bool allowWrites)
+    public Sbp2SwitchTransport(SwitchConnectionConfig config,BotbaseProfile profile,bool allowWrites):this(config,profile,allowWrites,false){}
+    public Sbp2SwitchTransport(SwitchConnectionConfig config,BotbaseProfile profile,bool allowWrites,bool allowFreeze)
     {
-        this.allowWrites=allowWrites;
+        if(allowFreeze&&!allowWrites)throw new ArgumentException("Freeze requires explicit mutation permission.");
+        this.allowFreeze=allowFreeze;this.allowWrites=allowWrites;
         ArgumentNullException.ThrowIfNull(config);
         Capabilities=new(profile);
         if(!Capabilities.IsBinary || Capabilities.IsTcp!=config.UseCRLF)throw new ArgumentException("Explicit matching binary profile required.");
@@ -50,9 +52,11 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
         else usb=new LibUsbEndpointChannel(port);
     }
     public Sbp2SwitchTransport(IUsbEndpointChannel endpoint):this(endpoint,false){}
-    public Sbp2SwitchTransport(IUsbEndpointChannel endpoint,bool allowWrites)
+    public Sbp2SwitchTransport(IUsbEndpointChannel endpoint,bool allowWrites):this(endpoint,allowWrites,false){}
+    public Sbp2SwitchTransport(IUsbEndpointChannel endpoint,bool allowWrites,bool allowFreeze)
     {
-        this.allowWrites=allowWrites;
+        if(allowFreeze&&!allowWrites)throw new ArgumentException("Freeze requires explicit mutation permission.");
+        this.allowFreeze=allowFreeze;this.allowWrites=allowWrites;
         usb=endpoint??throw new ArgumentNullException(nameof(endpoint));
         Capabilities=new(BotbaseProfile.PlatformUsb2);
     }
@@ -72,7 +76,7 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
                 await tcp.ConnectAsync(ip!,port,deadline.Token).ConfigureAwait(false);stream=tcp.GetStream();
             }
             session=new();
-            var header=session.BeginHello(Sbp2PayloadCodec.ReadCapabilities|Sbp2Capability.DeviceIdentity|Sbp2Capability.Metrics|Sbp2Capability.DualTransport|Sbp2Capability.RuntimeMetrics|Sbp2Capability.Screenshot|(allowWrites?(Sbp2Capability.WriteAck|Sbp2Capability.WriteReadback|Sbp2Capability.HidControl|Sbp2Capability.HidSequence):0),Sbp2FrameCodec.MaxPayload,out var payload);
+            var header=session.BeginHello(Sbp2PayloadCodec.ReadCapabilities|Sbp2Capability.DeviceIdentity|Sbp2Capability.Metrics|Sbp2Capability.DualTransport|Sbp2Capability.RuntimeMetrics|Sbp2Capability.Screenshot|(allowWrites?(Sbp2Capability.WriteAck|Sbp2Capability.WriteReadback|Sbp2Capability.HidControl|Sbp2Capability.HidSequence):0)|(allowFreeze?Sbp2Capability.FreezeOwnership:0),Sbp2FrameCodec.MaxPayload,out var payload);
             await Exchange(header,payload,deadline.Token).ConfigureAwait(false);
             connected=session.Active;
             if(!connected)throw new IOException("SBP/2 handshake failed.");
@@ -164,7 +168,7 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
     }
     // The session object itself is the local connection-generation token,
     // independent of a remote epoch which may repeat after a firmware reboot.
-    private sealed record RequestContext(Sbp2ClientSession Owner,Sbp2Command Command,byte[] Payload,bool Metadata,bool Write=false,int Count=0,bool Verify=false,bool Hid=false);
+    private sealed record RequestContext(Sbp2ClientSession Owner,Sbp2Command Command,byte[] Payload,bool Metadata,bool Write=false,int Count=0,bool Verify=false,bool Hid=false,Action<byte[]>? FreezeValidate=null,bool FreezeMutation=false);
     private Sbp2ClientSession CaptureOwner()
     {
         var owner=session;
@@ -232,6 +236,39 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
         try{return Sbp2HidCodec.Decode(await ExecuteAsync(new(owner,Sbp2Command.HidSequence,Sbp2HidCodec.EncodeSequence(steps),false,Hid:true),token).ConfigureAwait(false));}
         finally{admission.Release();}
     }
+    private async Task<byte[]> FreezeExchangeAsync(Sbp2Command command,byte[] payload,Action<byte[]> validate,bool mutation,CancellationToken token)
+    {
+        if(!allowFreeze)throw new InvalidOperationException("Binary Freeze is not explicitly enabled.");
+        token.ThrowIfCancellationRequested();var owner=CaptureOwner();
+        if(!admission.Wait(0))throw new InvalidOperationException("SBP/2 local request queue full.");
+        try{return await ExecuteAsync(new(owner,command,payload,false,FreezeValidate:validate,FreezeMutation:mutation),token).ConfigureAwait(false);}
+        finally{admission.Release();}
+    }
+    public async Task<Sbp2FreezeIdentity> FreezeIdentityAsync(ulong pid,ulong title,bool bind=false,CancellationToken token=default)
+    {
+        var b=await FreezeExchangeAsync(Sbp2Command.FreezeIdentity,Sbp2FreezeTransportCodec.EncodeIdentity(pid,title,bind),
+            x=>Sbp2FreezeTransportCodec.DecodeIdentity(x,pid,title),bind,token).ConfigureAwait(false);
+        return Sbp2FreezeTransportCodec.DecodeIdentity(b,pid,title);
+    }
+    public async Task<Sbp2FreezeAck> FreezeOwnershipAsync(Sbp2FreezeRequest q,CancellationToken token=default)
+    {
+        var b=await FreezeExchangeAsync(Sbp2Command.FreezeOwnership,Sbp2FreezeOwnershipCodec.Encode(q),
+            x=>Sbp2FreezeOwnershipCodec.Decode(x,q),q.Operation!=Sbp2FreezeOperation.Observe,token).ConfigureAwait(false);
+        return Sbp2FreezeOwnershipCodec.Decode(b,q);
+    }
+    public async Task<Sbp2FreezeMapAck> FreezeMapAsync(Sbp2FreezeMapRequest q,CancellationToken token=default)
+    {
+        var b=await FreezeExchangeAsync(Sbp2Command.FreezeMap,Sbp2FreezeMapCodec.Encode(q),
+            x=>Sbp2FreezeMapCodec.Decode(x,q),q.Operation!=Sbp2FreezeMapOperation.Count,token).ConfigureAwait(false);
+        return Sbp2FreezeMapCodec.Decode(b,q);
+    }
+    public async Task<Sbp2FreezeSnapshot> FreezeSnapshotAsync(Sbp2FreezeMapRequest q,CancellationToken token=default)
+    {
+        if(q.Operation!=Sbp2FreezeMapOperation.Count)throw new ArgumentException("Snapshot requires Count observation.");
+        var b=await FreezeExchangeAsync(Sbp2Command.FreezeSnapshot,Sbp2FreezeMapCodec.Encode(q),
+            x=>Sbp2FreezeTransportCodec.DecodeSnapshot(x,q),false,token).ConfigureAwait(false);
+        return Sbp2FreezeTransportCodec.DecodeSnapshot(b,q);
+    }
     private async Task<byte[]> ExecuteAsync(RequestContext request,CancellationToken token)
     {
         // The same deadline covers the queue and transfer. Cancellation
@@ -247,7 +284,7 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
             Sbp2Header header;
             try
             {
-                header=request.Command==Sbp2Command.CaptureScreenshot?request.Owner.BeginScreenshot():request.Command==Sbp2Command.HidSequence?request.Owner.BeginHidSequence(request.Payload):request.Hid?request.Owner.BeginHid(request.Payload):request.Write?request.Owner.BeginWrite(request.Command,request.Payload):request.Metadata?request.Owner.BeginMetadata(request.Command):
+                header=request.FreezeValidate!=null?request.Owner.BeginFreeze(request.Command,request.Payload):request.Command==Sbp2Command.CaptureScreenshot?request.Owner.BeginScreenshot():request.Command==Sbp2Command.HidSequence?request.Owner.BeginHidSequence(request.Payload):request.Hid?request.Owner.BeginHid(request.Payload):request.Write?request.Owner.BeginWrite(request.Command,request.Payload):request.Metadata?request.Owner.BeginMetadata(request.Command):
                     request.Owner.BeginRead(request.Command,request.Payload);
             }
             catch when(request.Owner.Faulted){CloseCore();throw;}
@@ -255,10 +292,16 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
                 var response=await Exchange(header,request.Payload,deadline.Token).ConfigureAwait(false);
                 if(request.Write)Sbp2WriteCodec.Decode(response,request.Count,request.Verify);
                 if(request.Hid)Sbp2HidCodec.Decode(response);
+                request.FreezeValidate?.Invoke(response);
                 return response;
             }
-            catch(Sbp2CommandException ex) when(request.Owner.Active && (!(request.Write||request.Hid) ||
+            catch(Sbp2CommandException ex) when(request.Owner.Active && (!(request.Write||request.Hid||request.FreezeMutation) ||
                 ex.Status is Sbp2Status.UnsupportedCommand or Sbp2Status.InvalidArgument or Sbp2Status.InternalError)){throw;}
+            catch(Exception ex) when(request.FreezeMutation)
+            {
+                try {CloseCore();} catch { }
+                throw new Sbp2FreezeOutcomeUnknownException(header.RequestId,header.SessionEpoch,ex);
+            }
             catch(Exception ex) when(request.Hid)
             {
                 try {CloseCore();} catch { }

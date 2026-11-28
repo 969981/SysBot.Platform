@@ -2,6 +2,7 @@
 #include "sbp2_write.h"
 #include "controller_session.h"
 #include "sbp2_screen.h"
+#include "freeze_dispatch.h"
 #include "memory_plan.h"
 #include <stdlib.h>
 #include <string.h>
@@ -51,6 +52,11 @@ size_t request_response_capacity(const RequestContext* r)
         if(r->header.command==SBP2_CMD_GET_PERFORMANCE_METRICS && (s->capabilities&SBP2_CAP_METRICS))cap=SBP2_METRICS_SIZE;
         if(r->header.command==SBP2_CMD_GET_RUNTIME_METRICS && (s->capabilities&SBP2_CAP_RUNTIME_METRICS))cap=SBP2_RUNTIME_METRICS_SIZE;
         if(r->header.command==SBP2_CMD_CAPTURE_SCREENSHOT&&(s->capabilities&SBP2_CAP_SCREENSHOT)&&!r->length)cap=SBP2_SCREEN_CAP;
+        if(s->capabilities&SBP2_CAP_FREEZE_OWNERSHIP){
+            bool mutation;
+            size_t bytes=freeze_command_size(r->header.command);
+            if(bytes&&bytes<=s->max_payload&&freeze_command_parse(r->header.command,r->payload,r->length,&mutation)&&bytes>cap)cap=bytes;
+        }
         Sbp2WritePlan write;
         if((s->capabilities&SBP2_CAP_WRITE_ACK)&&sbp2_write_plan(r->header.command,r->payload,r->length,s->max_payload,&write)){
             size_t ack=8u+4u*write.count;if(ack>cap)cap=ack;

@@ -18,7 +18,11 @@
     "WriteBatch": 33,
     "HidControl": 48,
     "HidSequence": 49,
-    "CaptureScreenshot": 50
+    "CaptureScreenshot": 50,
+    "FreezeIdentity": 64,
+    "FreezeOwnership": 65,
+    "FreezeMap": 66,
+    "FreezeSnapshot": 67
   },
   "statuses": {
     "Ok": 0,
@@ -49,6 +53,7 @@
     "RuntimeMetrics": 512,
     "HidControl": 1024,
     "HidSequence": 2048,
-    "Screenshot": 4096
+    "Screenshot": 4096,
+    "FreezeOwnership": 8192
   }
 }
