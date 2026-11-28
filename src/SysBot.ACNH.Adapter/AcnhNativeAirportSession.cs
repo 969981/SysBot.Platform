@@ -109,6 +109,63 @@ public sealed class AcnhNativeAirportSession : IAsyncDisposable
             },token=>Heap(online,1,token),token=>Heap(code,5,token));
             return await new OrderRecoveryCoordinator(store,verifier).AssessAsync(device.OrderId,key.ToString(),transition,expectedCode,t).ConfigureAwait(false);
         },ct);
+    private sealed record OrvilleContext(OrvilleNormalDialogue Dialogue,Func<CancellationToken,Task<OrvilleObservation>> Observe,
+        Func<OrvilleNormalInput,Guid,CancellationToken,Task> Execute,DodoSessionVerifier Verifier);
+    private async Task<OrvilleContext> PrepareOrville(string journalDirectory,OrvilleNativeProfile profile,CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        if(!string.Equals(profile.BuildId,expected.BuildId,StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Dialogue profile does not match exact game build.");
+        var before=await Check(ct).ConfigureAwait(false);
+        async Task<string?> Identity(CancellationToken token)=>(await Check(token).ConfigureAwait(false))==before?key.ToString():null;
+        async Task RequireIdentity(CancellationToken token){
+            if(await Identity(token).ConfigureAwait(false)!=key.ToString())throw new IOException("Dialogue identity or generation changed.");
+        }
+        var anchor=new AirportAnchorVerifier(new SwitchClient(transport,false),profile.CoordinateJumps,key.ToString(),Identity,
+            profile.OrvilleAnchors,profile.OtherAnchors);
+        async Task RequireAnchor(CancellationToken token){
+            await RequireIdentity(token).ConfigureAwait(false);
+            if(await anchor.VerifyAsync(AirportDirection.Enter,token).ConfigureAwait(false)!=DestinationEvidence.Match)
+                throw new IOException("Orville anchor not verified.");
+        }
+        async Task<OrvilleObservation> Observe(CancellationToken token){
+            await RequireAnchor(token).ConfigureAwait(false);
+            var jpeg=await transport.CaptureScreenAsync(token).ConfigureAwait(false);
+            if(profile.Loading.IsLoading(jpeg))throw new InvalidDataException("Loading screen cannot establish dialogue state.");
+            var evidence=profile.Classify(jpeg)??throw new InvalidDataException("Unknown dialogue screenshot.");
+            await RequireAnchor(token).ConfigureAwait(false);await RequireIdentity(token).ConfigureAwait(false);
+            return new(key.ToString(),evidence.Boundary,Guid.NewGuid(),evidence.VerifiedOnlineRoute);
+        }
+        async Task Execute(OrvilleNormalInput input,Guid operationId,CancellationToken token){
+            if(operationId==Guid.Empty)throw new InvalidOperationException("Durable dialogue intent required.");
+            await RequireAnchor(token).ConfigureAwait(false);
+            var button=input switch{OrvilleNormalInput.A=>Sbp2Buttons.A,OrvilleNormalInput.B=>Sbp2Buttons.B,
+                OrvilleNormalInput.Up=>Sbp2Buttons.DUp,OrvilleNormalInput.Down=>Sbp2Buttons.DDown,
+                _=>throw new ArgumentOutOfRangeException(nameof(input))};
+            if(await transport.ControllerAsync(Sbp2ControllerOperation.Acquire,default,token).ConfigureAwait(false)!=Sbp2ControllerResult.Applied)
+                throw new IOException("Dialogue controller lease not acknowledged.");
+            await RequireIdentity(token).ConfigureAwait(false);
+            // Exactly one bounded sequence. Firmware ends neutral and releases lease.
+            // Unknown outcome disconnects via Run; never resend.
+            if(await transport.ControllerSequenceAsync(new[]{new Sbp2ControllerStep(profile.HoldMs,new(button))},token).ConfigureAwait(false)!=Sbp2ControllerResult.Applied)
+                throw new IOException("Dialogue input not acknowledged.");
+            await RequireIdentity(token).ConfigureAwait(false);
+        }
+        Task<byte[]> Heap(uint offset,uint n,CancellationToken token)=>transport.ReadAsync(Sbp2Command.ReadHeap,Sbp2PayloadCodec.EncodeRead(Sbp2MemoryBase.Heap,new(offset,n)),token);
+        return new(new OrvilleNormalDialogue(journalDirectory,store,device,profile.Plan,profile.Fingerprint),Observe,Execute,
+            new DodoSessionVerifier(Identity,token=>Heap(profile.OnlineOffset,1,token),token=>Heap(profile.CodeOffset,5,token)));
+    }
+    /// <summary>Opt-in host candidate. Real native wire, caller-supplied semantic classifier;
+    /// one bounded input only. No automatic retry, text acceleration or publication.</summary>
+    public Task<OrvilleDialogueJournal> ExecuteOrvilleStepAsync(string journalDirectory,OrvilleNativeProfile profile,CancellationToken ct=default)
+        =>Run(async t=>{var c=await PrepareOrville(journalDirectory,profile,t).ConfigureAwait(false);
+            return await c.Dialogue.ExecuteNextAsync(c.Observe,c.Execute,t).ConfigureAwait(false);},ct);
+    public Task<OrvilleDialogueJournal> ReconcileOrvilleStepAsync(string journalDirectory,OrvilleNativeProfile profile,CancellationToken ct=default)
+        =>Run(async t=>{var c=await PrepareOrville(journalDirectory,profile,t).ConfigureAwait(false);
+            return await c.Dialogue.ReconcilePendingAsync(c.Observe,t).ConfigureAwait(false);},ct);
+    public Task<DodoSessionEvidence> VerifyOrvilleCompletionAsync(string journalDirectory,OrvilleNativeProfile profile,string expectedCode,CancellationToken ct=default)
+        =>Run(async t=>{var c=await PrepareOrville(journalDirectory,profile,t).ConfigureAwait(false);
+            return await c.Dialogue.VerifyCompletionAsync(c.Observe,c.Verifier,expectedCode,t).ConfigureAwait(false);},ct);
     public async ValueTask DisposeAsync(){
         await gate.WaitAsync().ConfigureAwait(false);
         try{if(!closed){closed=true;transport.Disconnect();}}finally{gate.Release();}

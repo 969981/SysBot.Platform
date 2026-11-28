@@ -36,7 +36,7 @@ static uint64_t writes,reads,attaches,detaches,commits,acquires,releases,dropped
 static uint8_t image[MAP_BYTES+32u];
 static uint64_t pid=1,title=7;
 static unsigned airport_case,scene_reads,screens,anchors,motions,hid_applies;
-static unsigned dodo_case,online_reads,code_reads;
+static unsigned dodo_case,online_reads,code_reads,orville_case;
 static ControllerSession controller;
 static uint8_t jpeg_loading[SBP2_JPEG_CAP],jpeg_normal[SBP2_JPEG_CAP];
 static size_t jpeg_loading_size,jpeg_normal_size;
@@ -76,14 +76,15 @@ static bool airport_backend(const Sbp2ReadPlan* p,uint8_t* out,size_t n){
                 return true;
             }
             if(q.jumps[1]==0&&n==64){
-                anchors++;out[0]=(inside&&airport_case!=2)?2:1;out[60]=3;return true;
+                anchors++;out[0]=orville_case?(orville_case==2?1:2):((inside&&airport_case!=2)?2:1);out[60]=3;return true;
             }
             return false;
         }
         case SBP2_CMD_CAPTURE_SCREENSHOT:{
             assert(n==SBP2_SCREEN_CAP);screens++;
-            const uint8_t* jpeg=loading?jpeg_loading:jpeg_normal;
-            size_t size=loading?jpeg_loading_size:jpeg_normal_size;
+            bool second=orville_case?motions>0:loading;
+            const uint8_t* jpeg=second?jpeg_loading:jpeg_normal;
+            size_t size=second?jpeg_loading_size:jpeg_normal_size;
             assert(sbp2_jpeg_valid(jpeg,size)&&size<=n-4);
             fo_put32(out,(uint32_t)size);memcpy(out+4,jpeg,size);
             if(loading){inside=true;loading=false;}
@@ -97,7 +98,9 @@ static bool airport_backend(const Sbp2ReadPlan* p,uint8_t* out,size_t n){
         case SBP2_CMD_HID_SEQUENCE:{
             ControllerStep steps[HID_SEQUENCE_MAX];uint32_t count;
             assert(n==4&&controller_sequence_parse(p->payload,p->payload_length,steps,&count));
-            assert(freeze_thr_state==Pause&&motions==0);
+            assert(motions==0);
+            if(orville_case){assert(freeze_thr_state==Idle&&count==1&&steps[0].state.buttons==1&&steps[0].ms==80);}
+            else assert(freeze_thr_state==Pause);
             ControllerResult result=controller_sequence(&controller,device.protocol.epoch,perf_now(),steps,count,apply_controller,wait_controller,NULL);
             if(result==HID_APPLIED)motions++;
             fo_put32(out,result);return true;
@@ -148,7 +151,7 @@ int bridge_init(void){
     freeze_thr_state=Idle;atomic_store(&runtimeStopping,false);
     memset(image,0,sizeof(image));writes=reads=attaches=detaches=commits=acquires=releases=dropped=backend_calls=0;
     scheduler=(RequestScheduler){0};epoch=drop_command=drop_op=0;corrupt=false;opened=false;pid=1;title=7;
-    jpeg_loading_size=jpeg_normal_size=0;dodo_case=online_reads=code_reads=0;
+    jpeg_loading_size=jpeg_normal_size=0;dodo_case=online_reads=code_reads=orville_case=0;
     airport_case=scene_reads=screens=anchors=motions=hid_applies=0;controller=(ControllerSession){0};neutral=true;inside=loading=false;
     initFreezes();assert(freezes);freeze_worker_reset();
     assert(!pthread_create(&worker,NULL,run_worker,NULL));started=true;return 1;
@@ -157,6 +160,7 @@ void bridge_airport(unsigned scenario){
     mutexLock(&freezeMutex);assert(started&&!opened&&scenario>=1&&scenario<=3);
     airport_case=scenario;title=UINT64_C(0x01006F8002326000);mutexUnlock(&freezeMutex);
 }
+void bridge_orville(unsigned scenario){mutexLock(&freezeMutex);assert(started&&!opened&&airport_case&&scenario>=1&&scenario<=4);orville_case=scenario;mutexUnlock(&freezeMutex);}
 void bridge_dodo(unsigned scenario){mutexLock(&freezeMutex);assert(started&&!opened&&airport_case&&scenario>=1&&scenario<=5);dodo_case=scenario;mutexUnlock(&freezeMutex);}
 void bridge_jpegs(const uint8_t* normal,size_t normal_n,const uint8_t* loading_bytes,size_t loading_n){
     mutexLock(&freezeMutex);

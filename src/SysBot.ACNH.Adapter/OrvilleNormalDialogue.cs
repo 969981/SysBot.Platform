@@ -36,6 +36,9 @@ public sealed class OrvilleNormalDialogue
         s.All(c=>c is >= 'a' and <= 'z' or >= '0' and <= '9' or '.' or '-');
     public OrvilleNormalDialogue(string directory,OrderCheckpointStore orders,DeviceLifecycleCoordinator.DeviceLifecycleLease device,
         IEnumerable<OrvilleNormalStep> verifiedPlan)
+        :this(directory,orders,device,verifiedPlan,null){}
+    internal OrvilleNormalDialogue(string directory,OrderCheckpointStore orders,DeviceLifecycleCoordinator.DeviceLifecycleLease device,
+        IEnumerable<OrvilleNormalStep> verifiedPlan,string? nativeProfileHash)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         this.orders=orders??throw new ArgumentNullException(nameof(orders));
@@ -50,7 +53,12 @@ public sealed class OrvilleNormalDialogue
             if((i>0&&plan[i-1].After!=plan[i].Before)||!boundaries.Add(plan[i].After))
                 throw new ArgumentException("Plan must be contiguous and acyclic.",nameof(verifiedPlan));
         }
-        hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n",plan.Select(s=>$"{s.Before}|{s.Input}|{s.After}")))));
+        var planText=string.Join("\n",plan.Select(s=>$"{s.Before}|{s.Input}|{s.After}"));
+        if(nativeProfileHash is not null){
+            if(nativeProfileHash.Length!=64||!nativeProfileHash.All(Uri.IsHexDigit))throw new ArgumentException("Invalid native profile hash.");
+            planText+="\nnative:"+nativeProfileHash;
+        }
+        hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(planText)));
         root=Path.GetFullPath(directory);Directory.CreateDirectory(root);
     }
     private string Key=>Path.Combine(root,Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(device.OrderId))));
