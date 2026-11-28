@@ -11,6 +11,7 @@
 /* All entry points below require freezeMutex, except initialization which runs
  * before workers start. Only explicit binary Freeze capability calls enable/execute hooks. */
 static FreezeRuntime runtime_freeze;
+static F2Transaction runtime_v2;
 static u64 bound_pid,bound_title;
 static bool same_identity(void){
     u64 pid=0;
@@ -27,6 +28,7 @@ static void enforce_fence(void){
     if(fr_fenced(&runtime_freeze))freeze_thr_state=Pause;
 }
 void runtime_freeze_reset(void){
+    f2_transaction_dispose(&runtime_v2);
     runtime_freeze=(FreezeRuntime){0};bound_pid=bound_title=0;
 }
 bool runtime_freeze_enable_locked(FreezeNonce boot,uint64_t incarnation,u64 pid,u64 title){
@@ -44,10 +46,12 @@ void runtime_freeze_sync_locked(void){
 bool runtime_freeze_fenced_locked(void){return fr_fenced(&runtime_freeze);}
 bool runtime_freeze_legacy_begin_locked(void){
     runtime_freeze_sync_locked();
+    if(!f2_v1_mutation_allowed(&runtime_v2))return false;
     bool allowed=fr_legacy_begin(&runtime_freeze);enforce_fence();return allowed;
 }
 bool runtime_freeze_execute_locked(const FreezeRequest* request,FreezeAck* ack){
     if(!request||!ack||!runtime_freeze.enabled||atomic_load(&runtimeStopping))return false;
+    if(runtime_v2.stage.candidate&&request->op!=FO_OBSERVE)return false;
     FreezeMode desired;
     *ack=fr_execute(&runtime_freeze,request,same_identity(),observed_mode(),&desired);
     if(desired==FO_MODE_EXTERNAL_PAUSE)freeze_thr_state=Pause;
@@ -87,14 +91,18 @@ static bool map_totals(uint32_t* count,uint32_t* bytes){
     }
     return true;
 }
-static bool map_heap_range(uint64_t offset,uint32_t size){
+static bool bound_heap_size(uint64_t* size){
     u64 pid=0,heap=0;
     if(!attachReadProcess(&pid))return false;
-    bool ok=pid==bound_pid&&same_identity()&&R_SUCCEEDED(svcGetInfo(&heap,InfoType_HeapRegionSize,debughandle,0))&&fm_range(offset,size,heap);
-    detach();return ok&&same_identity();
+    bool ok=pid==bound_pid&&same_identity()&&R_SUCCEEDED(svcGetInfo(&heap,InfoType_HeapRegionSize,debughandle,0));
+    detach();if(!ok||!same_identity()||!heap)return false;
+    *size=heap;return true;
+}
+static bool map_heap_range(uint64_t offset,uint32_t size){
+    uint64_t heap=0;return bound_heap_size(&heap)&&fm_range(offset,size,heap);
 }
 bool runtime_freeze_map_locked(const FreezeMapRequest* q,FreezeMapAck* a){
-    if(!q||!a||!runtime_freeze.enabled||atomic_load(&runtimeStopping))return false;
+    if(!q||!a||!runtime_freeze.enabled||atomic_load(&runtimeStopping)||!f2_v1_mutation_allowed(&runtime_v2))return false;
     runtime_freeze_sync_locked();
     FreezeOwnership* s=&runtime_freeze.ownership;
     *a=(FreezeMapAck){FM_FAULT,FO_UNKNOWN,s->boot,s->process,s->generation,0,0};
@@ -154,6 +162,21 @@ bool runtime_freeze_dispatch_locked(uint16_t command,const uint8_t* p,size_t n,u
         FreezeOwnership* s=&runtime_freeze.ownership;
         fo_put64(out,s->boot.lo);fo_put64(out+8,s->boot.hi);fo_put64(out+16,s->process);
         fo_put64(out+24,s->generation);fo_put64(out+32,pid);fo_put64(out+40,title);return true;
+    }
+    if(command==SBP2_CMD_FREEZE_MAP_V2){
+        if(!runtime_freeze.enabled)return false;
+        runtime_freeze_sync_locked();
+        uint64_t heap=0;bool valid=bound_heap_size(&heap);
+        /* Before the first V2 begin, require an empty or bounded V1 active map.
+         * V2-to-V2 replacement stays within two 512 KiB tables. */
+        uint32_t count=0,bytes=0;
+        if(!runtime_v2.v2_live&&!map_totals(&count,&bytes)){fo_quarantine(&runtime_freeze.ownership);enforce_fence();return false;}
+        if(!f2_dispatch(&runtime_v2,p,n,out,capacity,&runtime_freeze.ownership,bound_title,heap,&freezes,valid))return false;
+        if(fo_get32(out)==F2_OK&&fo_get32(out+4)==F2_STATE_COMMITTED)
+            freeze_thr_state=Active;
+        runtime_freeze_sync_locked();
+        if(runtime_freeze.ownership.mode==FO_MODE_QUARANTINE)return false;
+        return true;
     }
     if(command==SBP2_CMD_FREEZE_OWNERSHIP){
         FreezeRequest q;FreezeAck a;

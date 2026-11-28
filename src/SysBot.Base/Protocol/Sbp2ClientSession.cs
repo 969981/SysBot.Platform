@@ -93,9 +93,10 @@ public sealed class Sbp2ClientSession
     {
         if(!Active)throw new InvalidOperationException("Handshake required.");
         if((Negotiated.Capabilities&Sbp2Capability.FreezeOwnership)==0)throw new NotSupportedException("Freeze capability not negotiated.");
+        if(command==Sbp2Command.FreezeMapV2&&(Negotiated.Capabilities&Sbp2Capability.FreezeMapV2)==0)throw new NotSupportedException("Freeze V2 capability not negotiated.");
         uint size=command switch{
             Sbp2Command.FreezeIdentity=>48,Sbp2Command.FreezeOwnership=>56,Sbp2Command.FreezeMap=>48,
-            Sbp2Command.FreezeSnapshot=>Sbp2FreezeTransportCodec.SnapshotSize,
+            Sbp2Command.FreezeSnapshot=>Sbp2FreezeTransportCodec.SnapshotSize,Sbp2Command.FreezeMapV2=>Sbp2FreezeMapV2Codec.AckSize,
             _=>throw new ArgumentException("Invalid Freeze command.")};
         if(payload.Length>Negotiated.MaxPayload||size>Negotiated.MaxPayload)throw new ArgumentException("Freeze payload limit.");
         return Begin(command,(uint)payload.Length,size);

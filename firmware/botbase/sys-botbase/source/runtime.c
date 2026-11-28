@@ -66,6 +66,7 @@ void runtime_stop(void)
     free(currentKeyEvent.states); memset(&currentKeyEvent,0,sizeof(currentKeyEvent));
     free(currentClick); currentClick=NULL;
     detach();
+    runtime_freeze_reset();
     clearFreezes(); freeFreezes();
     initialized=false;
 }

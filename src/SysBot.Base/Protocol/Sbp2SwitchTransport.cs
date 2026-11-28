@@ -22,7 +22,7 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
     private readonly byte[] replyHeader=new byte[Sbp2FrameCodec.HeaderSize];
     private readonly IPAddress? ip;
     private readonly int port;
-    private readonly bool allowWrites,allowFreeze;
+    private readonly bool allowWrites,allowFreeze,allowFreezeV2;
     private readonly IUsbEndpointChannel? usb;
     private TcpClient? tcp;
     private NetworkStream? stream;
@@ -34,10 +34,12 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
     public Sbp2Negotiation? Negotiated=>connected?session?.Negotiated:null;
     public Sbp2SwitchTransport(SwitchConnectionConfig config,BotbaseProfile profile):this(config,profile,false){}
     public Sbp2SwitchTransport(SwitchConnectionConfig config,BotbaseProfile profile,bool allowWrites):this(config,profile,allowWrites,false){}
-    public Sbp2SwitchTransport(SwitchConnectionConfig config,BotbaseProfile profile,bool allowWrites,bool allowFreeze)
+    public Sbp2SwitchTransport(SwitchConnectionConfig config,BotbaseProfile profile,bool allowWrites,bool allowFreeze):this(config,profile,allowWrites,allowFreeze,false){}
+    public Sbp2SwitchTransport(SwitchConnectionConfig config,BotbaseProfile profile,bool allowWrites,bool allowFreeze,bool allowFreezeV2)
     {
         if(allowFreeze&&!allowWrites)throw new ArgumentException("Freeze requires explicit mutation permission.");
-        this.allowFreeze=allowFreeze;this.allowWrites=allowWrites;
+        if(allowFreezeV2&&!allowFreeze)throw new ArgumentException("V2 requires explicit Freeze permission.");
+        this.allowFreeze=allowFreeze;this.allowWrites=allowWrites;this.allowFreezeV2=allowFreezeV2;
         ArgumentNullException.ThrowIfNull(config);
         Capabilities=new(profile);
         if(!Capabilities.IsBinary || Capabilities.IsTcp!=config.UseCRLF)throw new ArgumentException("Explicit matching binary profile required.");
@@ -53,10 +55,12 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
     }
     public Sbp2SwitchTransport(IUsbEndpointChannel endpoint):this(endpoint,false){}
     public Sbp2SwitchTransport(IUsbEndpointChannel endpoint,bool allowWrites):this(endpoint,allowWrites,false){}
-    public Sbp2SwitchTransport(IUsbEndpointChannel endpoint,bool allowWrites,bool allowFreeze)
+    public Sbp2SwitchTransport(IUsbEndpointChannel endpoint,bool allowWrites,bool allowFreeze):this(endpoint,allowWrites,allowFreeze,false){}
+    public Sbp2SwitchTransport(IUsbEndpointChannel endpoint,bool allowWrites,bool allowFreeze,bool allowFreezeV2)
     {
         if(allowFreeze&&!allowWrites)throw new ArgumentException("Freeze requires explicit mutation permission.");
-        this.allowFreeze=allowFreeze;this.allowWrites=allowWrites;
+        if(allowFreezeV2&&!allowFreeze)throw new ArgumentException("V2 requires explicit Freeze permission.");
+        this.allowFreeze=allowFreeze;this.allowWrites=allowWrites;this.allowFreezeV2=allowFreezeV2;
         usb=endpoint??throw new ArgumentNullException(nameof(endpoint));
         Capabilities=new(BotbaseProfile.PlatformUsb2);
     }
@@ -76,7 +80,7 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
                 await tcp.ConnectAsync(ip!,port,deadline.Token).ConfigureAwait(false);stream=tcp.GetStream();
             }
             session=new();
-            var header=session.BeginHello(Sbp2PayloadCodec.ReadCapabilities|Sbp2Capability.DeviceIdentity|Sbp2Capability.Metrics|Sbp2Capability.DualTransport|Sbp2Capability.RuntimeMetrics|Sbp2Capability.Screenshot|(allowWrites?(Sbp2Capability.WriteAck|Sbp2Capability.WriteReadback|Sbp2Capability.HidControl|Sbp2Capability.HidSequence):0)|(allowFreeze?Sbp2Capability.FreezeOwnership:0),Sbp2FrameCodec.MaxPayload,out var payload);
+            var header=session.BeginHello(Sbp2PayloadCodec.ReadCapabilities|Sbp2Capability.DeviceIdentity|Sbp2Capability.Metrics|Sbp2Capability.DualTransport|Sbp2Capability.RuntimeMetrics|Sbp2Capability.Screenshot|(allowWrites?(Sbp2Capability.WriteAck|Sbp2Capability.WriteReadback|Sbp2Capability.HidControl|Sbp2Capability.HidSequence):0)|(allowFreeze?Sbp2Capability.FreezeOwnership:0)|(allowFreezeV2?Sbp2Capability.FreezeMapV2:0),Sbp2FrameCodec.MaxPayload,out var payload);
             await Exchange(header,payload,deadline.Token).ConfigureAwait(false);
             connected=session.Active;
             if(!connected)throw new IOException("SBP/2 handshake failed.");
@@ -269,6 +273,15 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
             x=>Sbp2FreezeTransportCodec.DecodeSnapshot(x,q),false,token).ConfigureAwait(false);
         return Sbp2FreezeTransportCodec.DecodeSnapshot(b,q);
     }
+    public async Task<byte[]> FreezeMapV2ExchangeAsync(Sbp2FreezeMapV2Request q,CancellationToken token=default)
+    {
+        if(!allowFreezeV2)throw new InvalidOperationException("Freeze V2 not explicitly enabled.");
+        byte[] payload=Sbp2FreezeMapV2Codec.Encode(q);
+        return await FreezeExchangeAsync(Sbp2Command.FreezeMapV2,payload,x=>Sbp2FreezeMapV2Codec.DecodeAck(x,q),
+            q.Operation!=Sbp2FreezeMapV2Operation.Status,token).ConfigureAwait(false);
+    }
+    public async Task<Sbp2FreezeMapV2Ack> FreezeMapV2Async(Sbp2FreezeMapV2Request q,CancellationToken token=default)
+        =>Sbp2FreezeMapV2Codec.DecodeAck(await FreezeMapV2ExchangeAsync(q,token).ConfigureAwait(false),q);
     private async Task<byte[]> ExecuteAsync(RequestContext request,CancellationToken token)
     {
         // The same deadline covers the queue and transfer. Cancellation

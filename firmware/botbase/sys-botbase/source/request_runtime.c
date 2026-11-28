@@ -52,7 +52,7 @@ size_t request_response_capacity(const RequestContext* r)
         if(r->header.command==SBP2_CMD_GET_PERFORMANCE_METRICS && (s->capabilities&SBP2_CAP_METRICS))cap=SBP2_METRICS_SIZE;
         if(r->header.command==SBP2_CMD_GET_RUNTIME_METRICS && (s->capabilities&SBP2_CAP_RUNTIME_METRICS))cap=SBP2_RUNTIME_METRICS_SIZE;
         if(r->header.command==SBP2_CMD_CAPTURE_SCREENSHOT&&(s->capabilities&SBP2_CAP_SCREENSHOT)&&!r->length)cap=SBP2_SCREEN_CAP;
-        if(s->capabilities&SBP2_CAP_FREEZE_OWNERSHIP){
+        if(s->capabilities&freeze_command_capability(r->header.command)){
             bool mutation;
             size_t bytes=freeze_command_size(r->header.command);
             if(bytes&&bytes<=s->max_payload&&freeze_command_parse(r->header.command,r->payload,r->length,&mutation)&&bytes>cap)cap=bytes;
