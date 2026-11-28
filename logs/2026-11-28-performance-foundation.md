@@ -37,3 +37,6 @@ Phase 4A follow-up: added TCP fragmented loopback and USB raw endpoint simulatio
  a8249ea passed 20/20 CI jobs. Added opt-in write modes, bounded strong typed WriteMemory/WriteBatch, full expected process identity, non-overlap preflight, sequential item ACK, optional readback and uncertain outcome handling. SDK requires explicit opt-in, never replays, validates ACK structure; Legacy remains unchanged. Portable C and SDK tests added. No physical write or HOME persistence verification. New CI required.
 
 SDK fake USB endpoint tests exercise opt-in acknowledged writes, lost ACK, no replay and missing negotiated write capability. These are synthetic, not physical hardware tests.
+
+## V2.6 Phase 6A
+fcbc87c passed 20/20 CI. Added AArch64 NEON encoder, .NET runtime span decoder, inline small requests, reusable SBP/2 headers and pooled TCP packet, TCP chunk/NODELAY, bounded USB reads and condition-variable scheduler wakeups. Added exhaustive invalid HEX tests and expanded offline report (51 cases, same-run scalar A/B, TCP/USB binary synthetic paths, up to 2 MiB). Physical performance, native USB tuning, write/pointer batch and concurrent endurance remain pending. New CI required.

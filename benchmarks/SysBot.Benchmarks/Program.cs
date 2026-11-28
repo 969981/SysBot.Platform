@@ -14,9 +14,11 @@ public class CodecBenchmarks
     private byte[] hex = [];
     private byte[] usb = [];
     private byte[] expected = [];
+    private byte[] destination = [];
     [GlobalSetup]
     public void Setup()
     {
+        destination=new byte[Size];
         expected = Enumerable.Range(0, Size).Select(i => (byte)(i * 31 + 7)).ToArray();
         hex = Encoding.ASCII.GetBytes(Convert.ToHexString(expected) + "\n");
         usb = new byte[Size + 4];
@@ -25,6 +27,8 @@ public class CodecBenchmarks
         if (!Hex().AsSpan().SequenceEqual(expected) || !Usb().AsSpan().SequenceEqual(expected))
             throw new InvalidDataException("Invalid benchmark fixture");
     }
+    [Benchmark]
+    public byte[] HexInto(){TcpFrameCodec.DecodeHexInto(hex,destination);return destination;}
     [Benchmark]
     public byte[] Hex() => TcpFrameCodec.DecodeHex(hex, Size);
     [Benchmark]

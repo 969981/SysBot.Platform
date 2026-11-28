@@ -18,3 +18,5 @@ docker run --rm -v "$PWD:/workspace" -w /workspace --entrypoint dotnet sysbot-sd
 ```
 
 For physical endpoint measurements see [SWITCH_BENCHMARK.md](../hardware/SWITCH_BENCHMARK.md). Separate from the offline CLI; no hardware results yet.
+
+Phase 6A expands offline benchmark to seven payload sizes and seven core scenarios plus batch/pointer (51 rows), with same-run scalar vs runtime HEX comparison and reusable caller buffer. SBP/2 TCP loopback and synthetic USB endpoint are not hardware results. See [Phase 6 optimization](PHASE6_OPTIMIZATION.md).

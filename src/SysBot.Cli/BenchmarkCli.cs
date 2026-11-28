@@ -1,3 +1,4 @@
+using SysBot.Base.Protocol;
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Globalization;
@@ -40,14 +41,17 @@ internal static class BenchmarkCli
         try
         {
             var rows = new List<Sample>();
-            foreach (int size in new[] { 8, 32, 1024, 4096, 65536 })
+            foreach (int size in new[] { 8, 32, 1024, 4096, 65536, 1048576, 2097152 })
             {
                 byte[] data = Pattern(size);
                 byte[] hex = Encoding.ASCII.GetBytes(Convert.ToHexString(data) + "\n");
                 byte[] usb = new byte[size + 4];
                 BinaryPrimitives.WriteInt32LittleEndian(usb, size);
                 data.CopyTo(usb, 4);
+                rows.Add(Measure("tcp_hex_scalar_reference", data, iterations, () => ScalarHex(hex,size), stop.Token));
                 rows.Add(Measure("tcp_hex_codec", data, iterations, () => TcpFrameCodec.DecodeHex(hex, size), stop.Token));
+                byte[] destination=new byte[size];
+                rows.Add(Measure("tcp_hex_into",data,iterations,()=>{TcpFrameCodec.DecodeHexInto(hex,destination);return destination;},stop.Token));
                 rows.Add(Measure("usb_frame_codec", data, iterations, () =>
                 {
                     int cursor = 0;
@@ -62,6 +66,8 @@ internal static class BenchmarkCli
                 rows.Add(await Loopback("tcp_sdk_read", data, iterations,
                     SwitchCommand.PeekMain(0x100, size, true),
                     (client, token) => client.Memory.ReadMainAsync(0x100, size, token), stop.Token));
+                rows.Add(await BinaryLoopback(data,iterations,stop.Token));
+                rows.Add(await BinaryUsb(data,iterations,stop.Token));
             }
             var offsets = new Dictionary<ulong, int> { [0x100] = 16, [0x200] = 16, [0x300] = 16, [0x400] = 16 };
             rows.Add(await Loopback("tcp_sdk_multi", Pattern(64), iterations,
@@ -71,13 +77,17 @@ internal static class BenchmarkCli
             rows.Add(await Loopback("tcp_sdk_pointer_read", Pattern(32), iterations,
                 SwitchCommand.PointerPeek(jumps, 32, true),
                 (client, token) => client.Pointer.ReadAsync(jumps, 32, token), stop.Token));
+            var comparisons=rows.Where(r=>r.Scenario=="tcp_hex_codec").Select(r=>new { bytes=r.Bytes, scalar_mean_us=rows.Single(x=>x.Scenario=="tcp_hex_scalar_reference"&&x.Bytes==r.Bytes).MeanUs, optimized_mean_us=r.MeanUs, speedup=rows.Single(x=>x.Scenario=="tcp_hex_scalar_reference"&&x.Bytes==r.Bytes).MeanUs/Math.Max(r.MeanUs,0.001) }).ToArray();
             string report = JsonSerializer.Serialize(new
             {
                 schema = 1, utc = DateTimeOffset.UtcNow, environment = "offline_simulation",
                 hardware_verified = false, read_only = true, warmup_iterations = 3,
                 runtime = RuntimeInformation.FrameworkDescription, os = RuntimeInformation.OSDescription,
                 architecture = RuntimeInformation.ProcessArchitecture.ToString(),
-                sdk_build = typeof(SwitchClient).Assembly.GetName().Version?.ToString(), results = rows
+                processor_count = Environment.ProcessorCount,
+                vector128 = System.Runtime.Intrinsics.Vector128.IsHardwareAccelerated,
+                vector256 = System.Runtime.Intrinsics.Vector256.IsHardwareAccelerated,
+                sdk_build = typeof(SwitchClient).Assembly.GetName().Version?.ToString(), results = rows, hex_ab = comparisons
             }, Json);
             if (output is not null)
             {
@@ -178,5 +188,115 @@ internal static class BenchmarkCli
             }
         }
         finally { listener.Stop(); }
+    }
+
+    // Exact previous scalar algorithm for same-run A/B measurement.
+    private static byte[] ScalarHex(ReadOnlySpan<byte> frame,int size)
+    {
+        if(frame.Length!=checked(size*2+1)||frame[^1]!=(byte)'\n')throw new InvalidDataException();
+        var data=new byte[size];
+        static int Nibble(byte ch)
+        {
+            if(ch>='0'&&ch<='9')return ch-'0';
+            if(ch>='a'&&ch<='f')return ch-'a'+10;
+            if(ch>='A'&&ch<='F')return ch-'A'+10;
+            throw new InvalidDataException();
+        }
+        for(int i=0;i<size;i++)data[i]=(byte)((Nibble(frame[2*i])<<4)|Nibble(frame[2*i+1]));
+        return data;
+    }
+    private static (Sbp2Header,byte[]) BinaryReply(Sbp2Header req,byte[] body,byte[] data)
+    {
+        if(req.Command==(ushort)Sbp2Command.Hello)
+        {
+            if(req.RequestId!=1||req.SessionEpoch!=0||body.Length!=8)throw new InvalidDataException("Unexpected Hello.");
+            byte[] selected=new byte[16];
+            BinaryPrimitives.WriteUInt32LittleEndian(selected,(uint)Sbp2Capability.ReadMemory);
+            BinaryPrimitives.WriteUInt32LittleEndian(selected.AsSpan(4),Sbp2FrameCodec.MaxPayload);
+            return (req with {Flags=1,SessionEpoch=42,PayloadLength=16},selected);
+        }
+        if(req.SessionEpoch!=42||req.Command!=(ushort)Sbp2Command.ReadMain||
+           !Sbp2PayloadCodec.TryReadSize(Sbp2Command.ReadMain,body,Sbp2FrameCodec.MaxPayload,out uint size,out _)||
+           size!=data.Length||BinaryPrimitives.ReadUInt64LittleEndian(body)!=0x100)
+            throw new InvalidDataException("Unexpected binary benchmark request.");
+        return (req with{Flags=1,PayloadLength=(uint)data.Length},data);
+    }
+    private static async Task<Sample> BinaryLoopback(byte[] data,int iterations,CancellationToken token)
+    {
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(45));var ct=timeout.Token;
+        using var listener=new TcpListener(IPAddress.Loopback,0);
+        listener.Start();
+        var server=Task.Run(async()=>
+        {
+            using var peer=await listener.AcceptTcpClientAsync(ct);peer.NoDelay=true;
+            using var stream=peer.GetStream();
+            byte[] header=new byte[32];
+            for(int i=0;i<iterations+4;i++){
+                await stream.ReadExactlyAsync(header,ct);
+                var req=Sbp2FrameCodec.Decode(header);
+                if(req.RequestId!=i+1||req.PayloadLength>12)throw new InvalidDataException("Unexpected binary benchmark frame.");
+                byte[] body=new byte[(int)req.PayloadLength];await stream.ReadExactlyAsync(body,ct);
+                var (reply,result)=BinaryReply(req,body,data);
+                if(!Sbp2FrameCodec.TryEncode(reply,header))throw new InvalidDataException();
+                await stream.WriteAsync(header,ct);await stream.WriteAsync(result,ct);
+            }
+        },ct);
+        try{
+            using var client=new SwitchClient(new SwitchConnectionConfig{Protocol=SwitchProtocol.WiFi,IP="127.0.0.1",Port=((IPEndPoint)listener.LocalEndpoint).Port},BotbaseProfile.PlatformTcp2);
+            client.Connect();
+            var sample=await MeasureBinary("sbp2_tcp_sdk_read",client,data,iterations,ct);
+            await server;return sample;
+        }
+        finally{timeout.Cancel();try{await server;}catch when(ct.IsCancellationRequested){}}
+    }
+    private static async Task<Sample> BinaryUsb(byte[] data,int iterations,CancellationToken token)
+    {
+        using var client=new SwitchClient(new Sbp2SwitchTransport(new SyntheticUsb(data)));
+        client.Connect();
+        return await MeasureBinary("sbp2_usb_sdk_read",client,data,iterations,token);
+    }
+    private static async Task<Sample> MeasureBinary(string scenario,SwitchClient client,byte[] data,int iterations,CancellationToken token)
+    {
+        for(int i=0;i<3;i++)Verify(await client.Memory.ReadMainAsync(0x100,data.Length,token),data);
+        var times=new double[iterations];
+        for(int i=0;i<iterations;i++){
+            long start=Stopwatch.GetTimestamp();
+            var actual=await client.Memory.ReadMainAsync(0x100,data.Length,token);
+            times[i]=Stopwatch.GetElapsedTime(start).TotalMicroseconds;Verify(actual,data);
+        }
+        return Summarize(scenario,data.Length,times,null);
+    }
+    private sealed class SyntheticUsb(byte[] data):IUsbEndpointChannel
+    {
+        private Sbp2Header? pending;
+        private readonly byte[] reply=new byte[32];
+        private byte[] result=Array.Empty<byte>();
+        private int position;
+        public bool IsOpen{get;private set;}
+        public void Open(){IsOpen=true;pending=null;position=32;result=Array.Empty<byte>();}
+        public void Close(){IsOpen=false;pending=null;result=Array.Empty<byte>();}
+        public int Write(byte[] buffer,int timeoutMs)
+        {
+            if(!IsOpen)throw new IOException();
+            if(pending is null){
+                if(position!=32+result.Length)throw new InvalidDataException();
+                pending=Sbp2FrameCodec.Decode(buffer);
+                if(pending.Value.PayloadLength==0)throw new InvalidDataException();
+            }else{
+                if(pending.Value.PayloadLength!=buffer.Length)throw new InvalidDataException();
+                var (h,b)=BinaryReply(pending.Value,buffer,data);
+                if(!Sbp2FrameCodec.TryEncode(h,reply))throw new InvalidDataException();
+                result=b;position=0;pending=null;
+            }
+            return buffer.Length;
+        }
+        public int Read(byte[] buffer,int offset,int count,int timeoutMs)
+        {
+            if(!IsOpen||pending.HasValue)throw new IOException();
+            byte[] source=position<32?reply:result;int at=position<32?position:position-32;
+            int n=Math.Min(Math.Min(count,16*1024),source.Length-at);
+            source.AsSpan(at,n).CopyTo(buffer.AsSpan(offset,n));position+=n;return n;
+        }
     }
 }
