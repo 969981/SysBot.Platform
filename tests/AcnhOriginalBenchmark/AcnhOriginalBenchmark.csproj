@@ -5,6 +5,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(BenchmarkCandidateProfiles)' == 'true'">
+    <DefineConstants>$(DefineConstants);BENCHMARK_CANDIDATE_PROFILES</DefineConstants>
+  </PropertyGroup>
   <ItemGroup>
     <Reference Include="SysBot.Base"><HintPath>$(BenchmarkSdkDll)</HintPath></Reference>
     <PackageReference Include="NLog" Version="$(BenchmarkNLogVersion)" />
