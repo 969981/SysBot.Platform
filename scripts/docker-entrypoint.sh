@@ -80,7 +80,8 @@ PY
     echo "SDK package and local package consumer assemblies differ" >&2
     return 1
   fi
-  for dependency in NLog.dll LibUsbDotNet.dll; do
+  # LibUsbDotNet 2.2.75 uses the original LibUsbDotNet.LibUsbDotNet assembly name.
+  for dependency in NLog.dll LibUsbDotNet.LibUsbDotNet.dll; do
     if [[ ! -s "$runtime/$dependency" ]]; then
       echo "Missing SDK runtime dependency: $dependency" >&2
       find "$runtime" -maxdepth 3 -type f -print >&2
@@ -89,8 +90,11 @@ PY
   done
   # Preserve library publish metadata, but never replace the package-derived
   # assembly or leak the temporary executable consumer into the DLL bundle.
-  cp -a "$work/sdk-runtime/." "$2/"
   local asset
+  for asset in "$work/sdk-runtime"/*; do
+    [[ "${asset##*/}" == SysBot.Base.dll ]] && continue
+    cp -a "$asset" "$2/"
+  done
   for asset in "$runtime"/*; do
     case "${asset##*/}" in
       SdkRuntimeConsumer|SdkRuntimeConsumer.*|SysBot.Base.dll) continue ;;
@@ -98,10 +102,12 @@ PY
     cp -a "$asset" "$2/"
   done
   cmp "$runtime/SysBot.Base.dll" "$2/SysBot.Base.dll"
-  for dependency in NLog.dll LibUsbDotNet.dll; do
+  for dependency in NLog.dll LibUsbDotNet.LibUsbDotNet.dll; do
     cmp "$runtime/$dependency" "$2/$dependency"
+    echo "Verified SDK runtime dependency: $dependency"
   done
 }
+echo "Building local target: $target (commit $commit)"
 case "$target" in
   legacy-tcp|legacy-koi|platform|latest-tcp|latest-koi)
     case "$target" in
