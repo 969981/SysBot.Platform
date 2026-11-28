@@ -40,7 +40,7 @@ for(int i=0;i<3;i++){
                     errors.Add(label+"/"+scenario+": guard or recovery failed");
                 if(i==2&&scenario is not ("valid" or "zero_pointer_guarded" or "partial_eof" or "eof_without_payload")&&(row.First.Ok||!row.Recovery.Ok||row.Recovery.Hex!="666606C0"))
                     errors.Add(label+"/"+scenario+": RC2 must reject bad frame and accept subsequent healthy frame");
-                if(i==2&&scenario is ("partial_eof" or "eof_without_payload")&&(row.First.Ok||row.Recovery.Ok||row.Commands.Length!=1||!(row.Recovery.Message?.Contains("desynchron",StringComparison.OrdinalIgnoreCase)??false)))
+                if(i==2&&scenario is ("partial_eof" or "eof_without_payload")&&(row.First.Ok||row.Recovery.Ok||row.Commands.Length!=1||!(row.Recovery.Message?.Contains("out of sync",StringComparison.OrdinalIgnoreCase)??false)))
                     errors.Add(label+"/"+scenario+": RC2 must reject further I/O on an incomplete frame");
             }else if(i!=0)errors.Add(label+"/"+scenario+": required API absent");
         }catch(Exception ex){errors.Add(label+"/"+scenario+": "+ex);Console.Error.WriteLine(ex);}
