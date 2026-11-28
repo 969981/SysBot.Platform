@@ -2,4 +2,5 @@
   <Project Path="src/SysBot.Base/SysBot.Base.csproj" />
   <Project Path="tests/SysBot.Platform.Tests/SysBot.Platform.Tests.csproj" />
   <Project Path="src/SysBot.Cli/SysBot.Cli.csproj" />
+  <Project Path="src/SysBot.ACNH.Adapter/SysBot.ACNH.Adapter.csproj" />
 </Solution>
