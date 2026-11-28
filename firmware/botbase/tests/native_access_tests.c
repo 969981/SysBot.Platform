@@ -9,11 +9,13 @@
 #include "response.h"
 #include "legacy_read_context.h"
 #include "wire.h"
+#include "memory_arguments.h"
 Handle debughandle=0;
 bool debugResultCodes=false;
 static u64 pid=1, main_address=0x1000,heap_address=0x2000;
 static unsigned attaches,detaches,reads,writes,switch_after_read;
 static u64 last_address;
+static u8 written[16]; static size_t written_size;
 static unsigned module_calls;
 static bool switch_on_module, fail_attach;
 static u8 output[256]; static size_t emitted;
@@ -32,7 +34,7 @@ Result svcReadDebugProcessMemory(void* data,Handle h,u64 address,u64 size)
     return 0;
 }
 Result svcWriteDebugProcessMemory(Handle h,const void* data,u64 address,u64 size)
-{ assert(h==1 && pid==1 && data && size); ++writes; last_address=address; return 0; }
+{ assert(h==1 && pid==1 && data && size); ++writes; last_address=address; written_size=size; assert(size<=sizeof(written)); memcpy(written,data,size); return 0; }
 u64 parseStringToInt(char* a) { return strtoull(a,NULL,0); }
 s64 parseStringToSignedLong(char* a) { return strtoll(a,NULL,0); }
 u8* parseStringToByteBuffer(char* a,u64* size) { (void)a; *size=1; u8* p=malloc(1); if(p)*p=0x5A; return p; }
@@ -43,7 +45,7 @@ static void reset(bool binary)
 {
     pid=1;main_address=0x1000;heap_address=0x2000;
     attaches=detaches=reads=writes=switch_after_read=module_calls=0;
-    last_address=0;switch_on_module=fail_attach=false;emitted=0;
+    last_address=0;written_size=0;switch_on_module=fail_attach=false;emitted=0;
     assert(!debughandle);
     response_bind((ResponseSink){binary,capture,NULL});
 }
@@ -51,6 +53,20 @@ static void end(void) { assert(response_unbind()); assert(!debughandle); }
 static void empty(bool binary) { assert(response_emitted()); if(binary) assert(emitted==0); else assert(emitted==1 && output[0]=='\n'); }
 int main(void)
 {
+    u64 unsigned_value=0; s64 signed_value=0;
+    assert(memory_unsigned("18446744073709551615",&unsigned_value) && unsigned_value==UINT64_MAX);
+    assert(memory_unsigned("0xFFFFFFFFFFFFFFFF",&unsigned_value) && unsigned_value==UINT64_MAX);
+    assert(memory_unsigned("0010",&unsigned_value) && unsigned_value==10);
+    assert(!memory_unsigned("18446744073709551616",&unsigned_value));
+    assert(!memory_unsigned("-1",&unsigned_value));
+    assert(!memory_unsigned("0x",&unsigned_value));
+    assert(!memory_unsigned("1junk",&unsigned_value));
+    assert(memory_signed("-9223372036854775808",&signed_value) && signed_value==INT64_MIN);
+    assert(memory_signed("-0x8000000000000000",&signed_value) && signed_value==INT64_MIN);
+    assert(memory_signed("+0x7fffffffffffffff",&signed_value) && signed_value==INT64_MAX);
+    assert(!memory_signed("9223372036854775808",&signed_value));
+    assert(!memory_signed("-9223372036854775809",&signed_value));
+    assert(!memory_signed("1junk",&signed_value));
     for(int mode=0;mode<2;++mode) {
         bool binary=mode!=0;
         char* peek[]={"peekMain","0x20","2"};
@@ -85,7 +101,22 @@ int main(void)
         assert(reads==1); empty(binary); end();
         reset(binary); fail_attach=true; command_pokeMain(3,poke);
         assert(attaches==1 && detaches==0 && writes==0 && emitted==0); end();
+        const char* invalid[]={"0x","-1","18446744073709551616","0x10000000000000000","12junk"};
+        for(size_t i=0;i<sizeof(invalid)/sizeof(*invalid);++i) {
+            char* bad[]={"pokeMain",(char*)invalid[i],"0x5A"};
+            reset(binary); command_pokeMain(3,bad); assert(!attaches && !writes && !response_emitted()); end();
+            char* badread[]={"peekMain",(char*)invalid[i],"2"};
+            reset(binary); command_peekMain(3,badread); assert(!attaches && !reads); empty(binary); end();
+        }
+        char* badhex[]={"pokeMain","32","0x5G"};
+        reset(binary); command_pokeMain(3,badhex); assert(!attaches && !writes); end();
+        char* badptr[]={"pointerPoke","0x5A","16oops","4"};
+        reset(binary); command_pointerPoke(4,badptr); assert(!attaches && !writes); end();
+        char* decimal[]={"pokeMain","32","12345"};
+        reset(binary); command_pokeMain(3,decimal); assert(writes==1 && written_size==3 && written[0]==1 && written[1]==23 && written[2]==45); end();
+        char* oddhex[]={"pokeMain","0x20","0xaBc"};
+        reset(binary); command_pokeMain(3,oddhex); assert(writes==1 && written_size==2 && written[0]==0x0A && written[1]==0xBC); end();
     }
-    puts("Native access handlers: 24 cases passed; TCP/USB response sink, simulated process boundary.");
+    puts("Native access handlers: 52 cases passed (plus 13 parser assertions); TCP/USB response sink, simulated process boundary.");
     return 0;
 }
