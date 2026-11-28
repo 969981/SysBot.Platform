@@ -95,6 +95,8 @@ jobs:
           /tmp/freeze-map-v2-dispatch-tests | tee artifacts/acnh-regression/freeze-map-v2-dispatch-native.txt
           cc -std=c11 -Wall -Wextra -Werror -pedantic firmware/botbase/tests/freeze_worker_metrics_tests.c firmware/botbase/sys-botbase/source/freeze_worker_metrics.c -o /tmp/freeze-worker-metrics-tests
           /tmp/freeze-worker-metrics-tests | tee artifacts/acnh-regression/freeze-worker-metrics-native.txt
+          cc -std=c11 -Wall -Wextra -Werror -pedantic firmware/botbase/tests/freeze2_profile_tests.c -o /tmp/freeze2-profile-tests
+          /tmp/freeze2-profile-tests | tee artifacts/acnh-regression/freeze2-profile-native.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
