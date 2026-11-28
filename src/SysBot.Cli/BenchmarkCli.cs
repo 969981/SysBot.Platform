@@ -11,7 +11,7 @@ using SysBot.Base;
 internal static class BenchmarkCli
 {
     private sealed record Sample(string Scenario, int Bytes, int Iterations, double P50Us,
-        double P95Us, double P99Us, double MeanUs, double MiBPerSecond, long? AllocatedBytes);
+        double P95Us, double P99Us, double MeanUs, [property: System.Text.Json.Serialization.JsonPropertyName("mib_per_second")] double MiBPerSecond, long? AllocatedBytes);
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
     internal static async Task<int> RunAsync(string[] args)
     {
@@ -97,7 +97,7 @@ internal static class BenchmarkCli
             return 0;
         }
         catch (OperationCanceledException) { return 130; }
-        catch (Exception ex) { Console.Error.WriteLine(ex.Message); return 4; }
+        catch (Exception ex) { Console.Error.WriteLine(ex.ToString()); return 4; }
         finally { Console.CancelKeyPress -= cancel; }
     }
 

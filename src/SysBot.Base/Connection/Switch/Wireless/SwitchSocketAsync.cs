@@ -209,11 +209,16 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
         Log("Connecting to device...");
         try
         {
-            IAsyncResult result = Connection.BeginConnect(Info.IP, Info.Port, null, null);
-            using var completion = result.AsyncWaitHandle;
-            if (!completion.WaitOne(5000, true))
-                throw new TimeoutException("Failed to connect to device within 5 seconds.");
-            Connection.EndConnect(result);
+            // Do not dispose the APM wait handle: its producer may still be signaling it.
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            try
+            {
+                Connection.ConnectAsync(Info.IP, Info.Port, deadline.Token).AsTask().GetAwaiter().GetResult();
+            }
+            catch (OperationCanceledException ex) when (deadline.IsCancellationRequested)
+            {
+                throw new TimeoutException("Failed to connect to device within 5 seconds.", ex);
+            }
             if (!Connection.Connected)
                 throw new IOException("Failed to connect to device.");
         }
@@ -238,19 +243,15 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
             if (!_transportDesynchronized && IsConnectionAlive())
             {
                 // A cancelled background read can leave an overlapped receive pending.
-                // BeginDisconnect then waits on that I/O forever, and because the call
-                // blocks synchronously the WaitOne cap below is never reached: the
+                // A graceful disconnect may wait on that I/O indefinitely: the
                 // session hangs on "Disconnecting from device..." (observed when
                 // disconnecting mid box-scan). Run the graceful close on a worker and
                 // bound the whole operation; Dispose() in the finally always aborts it.
                 var graceful = Task.Run(() =>
                 {
-                    IAsyncResult result = socket.BeginDisconnect(false, null, null);
-                    using var completion = result.AsyncWaitHandle;
-                    if (!completion.WaitOne(GracefulDisconnectTimeout, true))
-                        throw new TimeoutException(
-                            $"Failed to disconnect from device within {GracefulDisconnectTimeout.TotalSeconds:0}s.");
-                    socket.EndDisconnect(result);
+                    // The outer worker deadline bounds this call. Avoid the APM
+                    // wait handle ownership race during rapid connect/disconnect cycles.
+                    socket.Disconnect(false);
                     if (socket.Connected)
                         throw new IOException("Failed to disconnect from device.");
                 });
