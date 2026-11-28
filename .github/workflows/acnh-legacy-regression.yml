@@ -9,6 +9,7 @@ on:
       - '.github/workflows/acnh-legacy-regression.yml'
       - 'src/SysBot.ACNH.Adapter/**'
       - 'src/SysBot.Base/**'
+      - 'firmware/botbase/**'
       - 'tests/SysBot.Platform.Tests/**'
   workflow_dispatch:
 permissions:
@@ -73,6 +74,8 @@ jobs:
           mkdir -p artifacts/acnh-regression
           cc -std=c11 -Wall -Wextra -Werror -pedantic firmware/botbase/tests/freeze_ownership_tests.c -o /tmp/freeze-ownership-tests
           /tmp/freeze-ownership-tests | tee artifacts/acnh-regression/freeze-ownership-native.txt
+          cc -std=c11 -Wall -Wextra -Werror -pedantic firmware/botbase/tests/freeze_runtime_tests.c -o /tmp/freeze-runtime-tests
+          /tmp/freeze-runtime-tests | tee artifacts/acnh-regression/freeze-runtime-native.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

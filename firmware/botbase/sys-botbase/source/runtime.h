@@ -3,11 +3,19 @@
 #include <switch.h>
 #include <stdatomic.h>
 #include "commands.h"
+#include "freeze_ownership.h"
 typedef enum { Active = 0, Exit = 1, Idle = 2, Pause = 3 } FreezeThreadState;
 extern FreezeThreadState freeze_thr_state;
 extern atomic_uchar clickToken, touchToken;
 extern Mutex freezeMutex;
 extern atomic_bool runtimeStopping;
+/* Internal candidate hooks; locked calls require freezeMutex. */
+void runtime_freeze_reset(void);
+bool runtime_freeze_enable_locked(FreezeNonce boot,uint64_t incarnation,u64 pid,u64 title);
+void runtime_freeze_sync_locked(void);
+bool runtime_freeze_fenced_locked(void);
+bool runtime_freeze_legacy_begin_locked(void);
+bool runtime_freeze_execute_locked(const FreezeRequest* request,FreezeAck* ack);
 bool runtime_start(void);
 void runtime_stop(void);
 void freeze_worker(void* arg);

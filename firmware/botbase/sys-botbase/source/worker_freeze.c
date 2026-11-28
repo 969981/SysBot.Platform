@@ -12,6 +12,7 @@ void freeze_worker(void* arg)
     while(!atomic_load(&runtimeStopping)) {
         u64 delay=100000000;
         mutexLock(&freezeMutex);
+        runtime_freeze_sync_locked();
         if(freeze_thr_state==Idle && getFreezeCount(false)>0) freeze_thr_state=Active;
         if(freeze_thr_state==Active && getFreezeCount(false)>0) {
             u64 pid=0;
@@ -35,6 +36,7 @@ void freeze_worker(void* arg)
                 delay=freezeRate*1000000ULL;
             }
         } else if(freeze_thr_state==Idle) { waiting=true; last_pid=last_title=0; }
+        runtime_freeze_sync_locked();
         mutexUnlock(&freezeMutex);
         runtime_sleep(delay?delay:1000000);
     }
