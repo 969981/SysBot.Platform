@@ -2,10 +2,10 @@ name: Freeze native SDK wire integration
 on:
   push:
     branches: [main, 'feat/freeze-runtime-profile']
-    paths: ['firmware/botbase/**','src/SysBot.Base/**','benchmarks/FreezeWireIntegration/**','.github/workflows/freeze-wire-integration.yml','protocol/**']
+    paths: ['firmware/botbase/**','src/SysBot.Base/**','src/SysBot.ACNH.Adapter/**','benchmarks/FreezeWireIntegration/**','.github/workflows/freeze-wire-integration.yml','protocol/**']
   pull_request:
     branches: [main]
-    paths: ['firmware/botbase/**','src/SysBot.Base/**','benchmarks/FreezeWireIntegration/**','.github/workflows/freeze-wire-integration.yml','protocol/**']
+    paths: ['firmware/botbase/**','src/SysBot.Base/**','src/SysBot.ACNH.Adapter/**','benchmarks/FreezeWireIntegration/**','.github/workflows/freeze-wire-integration.yml','protocol/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -38,6 +38,16 @@ jobs:
               assert x['verified'] and x['map_bytes']==344064 and x['chunks']==84
               assert x['channel_switches']==(3 if x['channel']=='cross' else 0)
               assert (x['commit_count'],x['acquire_count'],x['release_count'],x['lost_ack_count'],x['readback_failure_writes'])==(1,2,2,3,1)
+          assert len(r['airport_rows'])==7
+          expected={'success':(True,1,1,'Released'),'observation-limit':(False,1,0,'OwnedPaused'),
+                    'scene-disconnect':(False,1,0,'OwnedPaused'),'acquire-ack-loss':(False,0,0,'Uncertain'),
+                    'release-ack-loss':(False,1,1,'Uncertain'),'readback-fault':(False,1,1,'Released'),
+                    'cancel':(False,1,0,'OwnedPaused')}
+          for x in r['airport_rows']:
+              assert x['verified'] and x['commit_count']==x['acquire_count']==1
+              assert (x['ready'],x['motion'],x['release_count'],x['persisted_state'])==expected.pop(x['scenario'])
+              assert x['resumed_proofs']==int(x['ready'])
+          assert not expected
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()

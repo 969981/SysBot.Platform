@@ -114,7 +114,8 @@ foreach(string channel in new[]{"tcp","usb","cross"}){
         Native.Finish();
     }
 }
-var report=new{schema=1,environment="real_modern_sdk_native_worker_host_tcp_proxy_usb_endpoint",hardware_verified=false,
+var airportRows=await AirportWireScenarios.RunAsync();
+var report=new{schema=2,airport_rows=airportRows,environment="real_modern_sdk_native_worker_host_tcp_proxy_usb_endpoint",hardware_verified=false,
     production_transport_loop_verified=false,assembly_sha256=Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(typeof(Sbp2SwitchTransport).Assembly.Location))),rows};
 string json=JsonSerializer.Serialize(report,new JsonSerializerOptions{WriteIndented=true});
 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(args[0]))!);File.WriteAllText(args[0],json);Console.WriteLine(json);

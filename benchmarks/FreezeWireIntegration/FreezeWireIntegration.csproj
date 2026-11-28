@@ -3,5 +3,5 @@
     <OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
   </PropertyGroup>
-  <ItemGroup><ProjectReference Include="../../src/SysBot.Base/SysBot.Base.csproj" /></ItemGroup>
+  <ItemGroup><ProjectReference Include="../../src/SysBot.Base/SysBot.Base.csproj" /><ProjectReference Include="../../src/SysBot.ACNH.Adapter/SysBot.ACNH.Adapter.csproj" /></ItemGroup>
 </Project>
