@@ -31,7 +31,7 @@ static bool resolve_pointer(ProcessSession* process,s64* jumps,size_t count,uint
 {
     u64 root=getMainNsoBase(process->pid);
     PointerPrefix prefix={0};
-    return memory_pointer_resolve(&prefix,false,root,jumps,count,process_session_read,process,result);
+    return memory_pointer_resolve(&prefix,false,root,jumps,count,process_session_read_checked,process,result);
 }
 static u64 followMainPointerCore(s64* jumps, size_t count)
 {
@@ -62,4 +62,27 @@ u64 followMainPointer(s64* jumps, size_t count)
     u64 result=followMainPointerCore(jumps,count);
     perf_record(PERF_POINTER,start,result==0);
     return result;
+}
+
+/* Resolve pointer and relative heap in the same PID/handle session. */
+void queryMainPointer(s64* jumps,size_t count,s64 finalJump,bool addFinal,bool relative)
+{
+    uint64_t result=0,start=perf_now();
+    bool empty=false,ok=false;
+    ProcessSession process={0};
+    if(process_session_begin_locked(&process)){
+        ok=resolve_pointer(&process,jumps,count,&result);
+        if(ok && addFinal && !botbase_add_offset(result,finalJump,&result)){
+            ok=false;empty=relative;
+        }
+        if(ok && relative){
+            u64 heap=getHeapBase(process.handle);
+            if(!heap || result<heap){ok=false;empty=true;}
+            else result-=heap;
+        }
+        if(!process_session_current(&process)){ok=false;empty=relative;}
+        process_session_end(&process);
+    }
+    perf_record(PERF_POINTER,start,!ok);
+    if(empty)response_empty();else response_hex64(ok?result:0);
 }

@@ -1,0 +1,97 @@
+name: RC4 original ACNH consumer acceptance
+on:
+  push:
+    branches: [main, 'feat/legacy-c-core-reconciliation']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  original-consumer:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: 10.0.x
+      - name: Pin exact original consumer and candidate SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/consumer-audit"
+          git init "$RUNNER_TEMP/original"
+          git -C "$RUNNER_TEMP/original" remote add origin https://github.com/969981/SysBot.ACNHOrders.git
+          git -C "$RUNNER_TEMP/original" fetch --depth 1 origin 11b61e8868752ba8fbd990837f90dd72104d1045
+          git -C "$RUNNER_TEMP/original" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/original" rev-parse HEAD:deps/SysBot.Base.dll)" = f8847c1a0d7f343fb03b427f6b0520401a1dbb7c
+          echo "a76f030516f002e6544079bc6ddcd6d4ac4fa836bf6a27619dec6adb0f1631e5  $RUNNER_TEMP/original/deps/SysBot.Base.dll" | sha256sum -c -
+          git -C "$RUNNER_TEMP/original" worktree add --detach "$RUNNER_TEMP/candidate" HEAD
+          dotnet build sdk-variants/acnh-rc4/src/SysBot.Base/SysBot.Base.csproj -c Release -p:AcnhLegacy=true
+          cp sdk-variants/acnh-rc4/src/SysBot.Base/bin/Release/net10.0/SysBot.Base.dll "$RUNNER_TEMP/candidate/deps/SysBot.Base.dll"
+          cmp sdk-variants/acnh-rc4/src/SysBot.Base/bin/Release/net10.0/SysBot.Base.dll "$RUNNER_TEMP/candidate/deps/SysBot.Base.dll"
+      - name: Compile and test original unchanged baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          original="$RUNNER_TEMP/original"
+          dotnet test "$original/Tests/SysBot.ACNHOrders.Tests/SysBot.ACNHOrders.Tests.csproj" -c Release --logger "trx;LogFileName=original.trx" --results-directory "$RUNNER_TEMP/consumer-audit"
+          git -C "$original" diff --exit-code -- '*.cs' '*.csproj'
+          dotnet build sdk-variants/acnh-rc4/tests/AcnhBinaryProbe/AcnhBinaryProbe.csproj -c Release -p:AcnhBaselineDll="$(cygpath -m "$original/deps/SysBot.Base.dll" 2>/dev/null || echo "$original/deps/SysBot.Base.dll")" -p:AcnhConsumerDll="$(cygpath -m "$original/bin/Release/net10.0/SysBot.ACNHOrders.dll" 2>/dev/null || echo "$original/bin/Release/net10.0/SysBot.ACNHOrders.dll")"
+          probe="$PWD/sdk-variants/acnh-rc4/tests/AcnhBinaryProbe/bin/Release/net10.0/AcnhBinaryProbe.dll"
+          cp "$probe" "$original/bin/Release/net10.0/"
+          cd "$original/bin/Release/net10.0"
+          dotnet exec --depsfile SysBot.ACNHOrders.deps.json --runtimeconfig SysBot.ACNHOrders.runtimeconfig.json AcnhBinaryProbe.dll 2>&1 | tee "$RUNNER_TEMP/consumer-audit/original-probe.log"
+          sha256sum SysBot.ACNHOrders.dll AcnhBinaryProbe.dll > "$RUNNER_TEMP/consumer-audit/original-binaries.sha256"
+      - name: Compile candidate with unchanged C# source and explicit runtime dependency closure
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/candidate"
+          # Build-only overlay, not a source edit. The RC3 SDK requires NLog 5 and LibUsbDotNet.
+          cat > Directory.Build.targets <<'EOF'
+          <Project>
+            <ItemGroup>
+              <PackageReference Update="NLog" Version="5.4.0" />
+              <PackageReference Include="LibUsbDotNet" Version="2.2.75" />
+            </ItemGroup>
+          </Project>
+          EOF
+          git diff --exit-code -- '*.cs' '*.csproj'
+          dotnet test Tests/SysBot.ACNHOrders.Tests/SysBot.ACNHOrders.Tests.csproj -c Release --logger "trx;LogFileName=candidate-source.trx" --results-directory "$RUNNER_TEMP/consumer-audit"
+          git diff --exit-code -- '*.cs' '*.csproj'
+          cmp deps/SysBot.Base.dll bin/Release/net10.0/SysBot.Base.dll
+          sha256sum bin/Release/net10.0/SysBot.Base.dll bin/Release/net10.0/SysBot.ACNHOrders.dll > "$RUNNER_TEMP/consumer-audit/candidate-source.sha256"
+      - name: Replace only original compiled application and test IL into candidate dependency closure
+        shell: bash
+        run: |
+          set -euo pipefail
+          original="$RUNNER_TEMP/original"
+          candidate="$RUNNER_TEMP/candidate"
+          app="$candidate/bin/Release/net10.0"
+          testdir="$candidate/Tests/SysBot.ACNHOrders.Tests/bin/Release/net10.0"
+          cp "$original/bin/Release/net10.0/SysBot.ACNHOrders.dll" "$app/"
+          cp "$original/bin/Release/net10.0/AcnhBinaryProbe.dll" "$app/"
+          cp "$original/bin/Release/net10.0/SysBot.ACNHOrders.dll" "$testdir/"
+          cp "$original/Tests/SysBot.ACNHOrders.Tests/bin/Release/net10.0/SysBot.ACNHOrders.Tests.dll" "$testdir/"
+          cmp "$original/bin/Release/net10.0/SysBot.ACNHOrders.dll" "$app/SysBot.ACNHOrders.dll"
+          cmp "$original/Tests/SysBot.ACNHOrders.Tests/bin/Release/net10.0/SysBot.ACNHOrders.Tests.dll" "$testdir/SysBot.ACNHOrders.Tests.dll"
+          cmp "$candidate/deps/SysBot.Base.dll" "$testdir/SysBot.Base.dll"
+          cd "$app"
+          sha256sum -c "$RUNNER_TEMP/consumer-audit/original-binaries.sha256"
+          dotnet exec --depsfile SysBot.ACNHOrders.deps.json --runtimeconfig SysBot.ACNHOrders.runtimeconfig.json AcnhBinaryProbe.dll 2>&1 | tee "$RUNNER_TEMP/consumer-audit/binary-replacement-probe.log"
+          dotnet test "$testdir/SysBot.ACNHOrders.Tests.dll" --logger "trx;LogFileName=binary-replacement.trx" --results-directory "$RUNNER_TEMP/consumer-audit"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: rc4-original-consumer-${{ matrix.os }}-${{ github.sha }}
+          path: ${{ runner.temp }}/consumer-audit/
+          if-no-files-found: warn
+          retention-days: 14

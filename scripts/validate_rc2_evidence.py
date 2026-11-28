@@ -38,7 +38,7 @@ for os in ("windows-latest","ubuntu-latest"):
     scenarios=[("main_read",n) for n in (8,256,4096,16384)]+[("multi_read",512),("pointer_read",256),("pixel_peek_synthetic",16384)]
     check(tcp["rows"],("version","scenario","payload_bytes"),((v,s,n) for v in versions for s,n in scenarios),20,50)
     same_payload(tcp["rows"],("scenario","payload_bytes"),"payload_sha256")
-    assert tcp["client_chunk_bytes"]==4096 and tcp["base_delay"]==0 and tcp["tcp_no_delay"] is True
+    assert tcp["client_chunk_bytes"]==4096 and tcp["base_delay"]==0 and tcp["client_tcp_no_delay"] is True and tcp["server_tcp_no_delay"] is True and tcp["server_response_coalesce"] is False and tcp["native_mode"] is None
     for r in tcp["rows"]:
         assert r["dll_sha256"]==assemblies[r["version"]]
         assert r["commands_per_operation"]==(4 if r["scenario"]=="main_read" and r["payload_bytes"]==16384 else 1)

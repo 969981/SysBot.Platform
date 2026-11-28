@@ -50,8 +50,9 @@ static void apply_freeze(uint64_t heap,uint64_t title,ProcessSession* process)
 
 static bool freeze_stop(void* context)
 {
-    (void)context;
-    return atomic_load(&runtimeStopping);
+    /* RC3 stopped the entire cycle when active PID changed, rather than
+     * repeatedly attempting rejected writes. Keep the per-write guard too. */
+    return !process_session_current(context);
 }
 /* Require a stable observed process after absence/change; never reuse metadata
  * collected before the startup grace interval. */

@@ -88,6 +88,9 @@ jobs:
           /tmp/botbase-dispatch-tests
           cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/memory_plan_tests.c firmware/botbase/sys-botbase/source/memory_plan.c firmware/botbase/sys-botbase/source/wire.c -o /tmp/botbase-memory-tests
           /tmp/botbase-memory-tests
+          s=firmware/botbase/sys-botbase/source
+          cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/tests/native_access_mock -I "$s" firmware/botbase/tests/native_access_tests.c "$s/domain_memory.c" "$s/domain_pointer.c" "$s/backend_memory.c" "$s/backend_pointer.c" "$s/process_session.c" "$s/memory_plan.c" "$s/response.c" "$s/performance_metrics.c" "$s/wire.c" "$s/sbp2_session.c" "$s/sbp2_frame.c" -o /tmp/unified-native-access-tests
+          /tmp/unified-native-access-tests
           cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/sbp2_frame_tests.c firmware/botbase/sys-botbase/source/sbp2_frame.c -o /tmp/sbp2-frame-tests
           /tmp/sbp2-frame-tests protocol/sbp2-header-vectors.tsv
           cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/sbp2_session_tests.c firmware/botbase/sys-botbase/source/sbp2_session.c firmware/botbase/sys-botbase/source/sbp2_frame.c -o /tmp/sbp2-session-tests

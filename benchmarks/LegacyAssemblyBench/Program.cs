@@ -5,6 +5,14 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
+if(args.Length==6 && args[0]=="--variant-wire"){
+    if(string.IsNullOrEmpty(Environment.GetEnvironmentVariable("BOTBASE_NATIVE_TCP_SERVICE")))
+        throw new InvalidOperationException("Variant wire requires the production C TCP loop fixture.");
+    Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(args[1]))!);
+    await TcpLoopbackBench.RunAsync(args.Skip(2).ToArray(),args[1],"wifi-event-fast",
+        new[]{"modern-v26","legacy-v252","acnh-legacy-rc4","rc4-modern-diagnostic"});
+    return;
+}
 if(args.Length!=4)throw new ArgumentException("Expected original, v25, rc2 DLL and output JSON.");
 var versions=new[]{"acnh2026","platform-v25","platform-rc2"};
 var encoders=args.Take(3).Select((p,i)=>new EncoderAssembly(versions[i],p)).ToArray();

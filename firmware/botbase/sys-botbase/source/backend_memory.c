@@ -29,7 +29,7 @@ void writeMem(u64 offset, u64 size, u8* val)
  * response is staged before sending, and the observed PID is checked again. */
 static bool read_adapter(void* context, uint64_t address, void* output, size_t size)
 {
-    return process_session_read(context,address,output,size);
+    return process_session_read_checked(context,address,output,size);
 }
 static u64 resolve_base(ReadBase base,const ProcessSession* process)
 {

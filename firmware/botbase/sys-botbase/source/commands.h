@@ -83,6 +83,7 @@ void release(HidNpadButton btn);
 void setStickState(int side, int dxVal, int dyVal);
 void reverseArray(u8* arr, int start, int end);
 u64 followMainPointer(s64* jumps, size_t count);
+void queryMainPointer(s64* jumps,size_t count,s64 finalJump,bool addFinal,bool relative);
 void touch(HidTouchState* state, u64 sequentialCount, u64 holdTime, bool hold, atomic_uchar* token);
 void key(HiddbgKeyboardAutoPilotState* states, u64 sequentialCount);
 void clickSequence(char* seq, atomic_uchar* token);

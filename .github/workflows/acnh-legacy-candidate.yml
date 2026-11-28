@@ -13,7 +13,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sdk: [bundled, v25, candidate]
+        # Modern and historical V2.5 are explicitly not ACNH ABI products.
+        # Keep the negative compatibility diagnostics available manually.
+        sdk: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["bundled","v25","candidate"]' || '["bundled"]') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
