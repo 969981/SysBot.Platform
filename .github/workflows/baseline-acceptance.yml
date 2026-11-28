@@ -72,6 +72,7 @@ jobs:
       - run: python3 scripts/validate_protocol.py
       - run: python3 scripts/generate_protocol_docs.py --check
       - run: python3 -m unittest discover -s scripts -p test_package_firmware.py -v
+      - run: python3 -m unittest discover -s scripts -p test_release_gate.py -v
   unified-firmware:
     name: Firmware / platform candidate
     runs-on: ubuntu-latest

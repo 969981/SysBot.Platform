@@ -25,3 +25,5 @@ prepare-preview-release.yml 仅允许 main workflow_dispatch；run_id 必须是�
 
 ## 待办
 真实 Windows USB 驱动和 HOS/Atmosphere 矩阵、HID 竞态、完整诊断超时、可选诊断报告落盘、稳定发布门禁和下游跨仓库 SDK 验收。当前未操作设备、未发布正式包。
+
+Release staging also emits standalone SDK/CLI `.nupkg` assets and `compatibility.json`. The gate has synthetic positive and negative tests for wrong SHA/branch/event, invalid artifact checksums and missing bundles. The CLI disables inherited file logging to keep default diagnostics local to stdout/stderr; JSON may still contain device identifiers and errors.

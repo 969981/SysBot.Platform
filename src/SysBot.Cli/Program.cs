@@ -110,6 +110,9 @@ internal static class DiagnosticCli
         try
         {
             stop.Token.ThrowIfCancellationRequested();
+            LogConfig.LoggingEnabled=false;
+            LogConfig.EnableMasterLog=false;
+            LogConfig.EnablePerBotLogging=false;
             client=new SwitchClient(o.Config,o.Profile);
             client.Connect();
             if(!client.Connected) throw new IOException("Transport did not connect.");
