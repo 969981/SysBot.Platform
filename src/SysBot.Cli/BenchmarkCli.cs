@@ -84,6 +84,13 @@ internal static class BenchmarkCli
             rows.Add(await Loopback("tcp_sdk_pointer_read", Pattern(32), iterations,
                 SwitchCommand.PointerPeek(jumps, 32, true),
                 (client, token) => client.Pointer.ReadAsync(jumps, 32, token), stop.Token));
+            foreach (int size in new[] { 5000, 8193 })
+            {
+                rows.Add(await LegacyChunkLoopback("tcp_legacy_chunk_default", size, 448, iterations, false, stop.Token));
+#if !COMMON_LEGACY_BENCHMARK
+                rows.Add(await LegacyChunkLoopback("tcp_legacy_chunk_optin", size, 4096, iterations, true, stop.Token));
+#endif
+            }
             string report = JsonSerializer.Serialize(new
             {
                 schema = 1, utc = DateTimeOffset.UtcNow, environment = "offline_simulation",
@@ -142,6 +149,73 @@ internal static class BenchmarkCli
         }
         return Summarize(scenario, expected.Length, times, GC.GetAllocatedBytesForCurrentThread() - before);
     }
+    // Exercise the public legacy chunk loop, not the typed one-request facade.
+    // Zero configured pacing isolates transport/encoding cost; production defaults are untouched.
+    private static async Task<Sample> LegacyChunkLoopback(string scenario, int size, int chunk, int iterations, bool optIn, CancellationToken token)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(90));
+        var ct = timeout.Token;
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var bot = SwitchSocketAsync.CreateInstance(new SwitchConnectionConfig
+        {
+            IP = "127.0.0.1", Port = ((IPEndPoint)listener.LocalEndpoint).Port, Protocol = SwitchProtocol.WiFi
+        });
+        bot.MaximumTransferSize = 448;
+        bot.BaseDelay = 0;
+        bot.DelayFactor = int.MaxValue;
+        try
+        {
+#if !COMMON_LEGACY_BENCHMARK
+            if (optIn) bot.ConfigureReadPerformance(BotbaseProfile.PlatformTcp1, chunk, true);
+#endif
+            bot.Connect();
+            using var peer = await listener.AcceptTcpClientAsync(ct);
+            peer.NoDelay = true;
+            using var stream = peer.GetStream();
+            using var reader = new StreamReader(stream, Encoding.ASCII, false, 1024, leaveOpen: true);
+            byte[] expected = Pattern(size);
+            var frames = new List<(string Command, byte[] Reply)>();
+            for (int i = 0; i < size; i += chunk)
+            {
+                int length = Math.Min(chunk, size - i);
+                frames.Add((FormattableString.Invariant($"peekMain 0x{0x100UL + (ulong)i:X16} {length}"),
+                    Encoding.ASCII.GetBytes(Convert.ToHexString(expected.AsSpan(i, length)) + "\n")));
+            }
+            var server = Task.Run(async () =>
+            {
+                for (int i = 0; i < iterations + 32; i++)
+                    foreach (var frame in frames)
+                    {
+                        if (await reader.ReadLineAsync(ct) != frame.Command)
+                            throw new InvalidDataException("Unexpected legacy chunk address or size.");
+                        await stream.WriteAsync(frame.Reply, ct);
+                    }
+            }, ct);
+            try
+            {
+                for (int i = 0; i < 32; i++) Verify(await bot.ReadBytesMainAsync(0x100, size, ct), expected);
+                var times = new double[iterations];
+                for (int i = 0; i < iterations; i++)
+                {
+                    long start = Stopwatch.GetTimestamp();
+                    byte[] data = await bot.ReadBytesMainAsync(0x100, size, ct);
+                    times[i] = Stopwatch.GetElapsedTime(start).TotalMicroseconds;
+                    Verify(data, expected);
+                }
+                await server;
+                return Summarize(scenario, size, times, null);
+            }
+            finally
+            {
+                timeout.Cancel();
+                try { await server; } catch when (ct.IsCancellationRequested) { }
+            }
+        }
+        finally { bot.Disconnect(); listener.Stop(); }
+    }
+
     private static async Task<Sample> Loopback(string scenario, byte[] expected, int iterations, byte[] command,
         Func<SwitchClient, CancellationToken, Task<byte[]>> read, CancellationToken token, bool noDelay = false, int? socketBuffer = null)
     {

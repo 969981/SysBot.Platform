@@ -15,3 +15,7 @@ Phase E: initial 0d879ec A/B push 46111646669 passed with exact source commits, 
 PERF-27–34: 9c738f3 seven CI pass, ApiCompat no breaking changes, 102 old and 132 new tests on both OS, exact 202-line trace. 100-sample reports suggest small TCP and multi/pointer regression. Implement provisional scalar threshold, gated small-frame reuse, lazy diagnostics/metrics, command builder and span validation, monotonic USB deadline arithmetic, ABBA 1000-sample runner and bounded metrics loop; new CI pending, no performance claim.
 
 RC1: c28260e 7/7 CI and two 1000-sample ABBA reports, five priority TCP scenarios P50/P95/P99 improved; 138 candidate and 102 old binary tests both OS, exact wire parity. Set 2.5.2-rc.1 package versions, unchanged CLR/wire; add RC candidate workflow, three clean firmware configurations, standalone SDK/CLI packaging, manifest and exact-run qualification. No hardware certification, tag or merge.
+
+## RC2 C# correctness and lifecycle hardening
+
+Source audit identified wrong tail bound (MaximumTransferSize instead of readChunk), and legacy lifecycle race. Fixed chunk calculation, destination bounds, pinned connection generation and serialized lifecycle, added boundary/queued mutation/reset tests and legacy-path benchmark. No write retry, default pacing unchanged. CI pending; no physical hardware qualification.

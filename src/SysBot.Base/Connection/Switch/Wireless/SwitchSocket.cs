@@ -1,5 +1,6 @@
 using System;
 using System.Net.Sockets;
+using System.Threading;
 
 namespace SysBot.Base;
 
@@ -68,13 +69,25 @@ public abstract class SwitchSocket : IConsoleConnection
 
     public string Name { get; }
 
-    protected Socket Connection { get; private set; }
+    // Socket reference identity is the connection generation. Serialize lifecycle
+    // changes, but never hold this monitor across an asynchronous command.
+    protected object SocketLifecycleGate { get; } = new();
+    private Socket connection = null!;
+    protected Socket Connection { get => Volatile.Read(ref connection); private set => Volatile.Write(ref connection, value); }
 
     public abstract void Connect();
 
     public abstract void Disconnect();
 
-    public void InitializeSocket() => Connection = new Socket(Type, Protocol);
+    public void InitializeSocket()
+    {
+        lock (SocketLifecycleGate)
+        {
+            var old = Connection;
+            Connection = new Socket(Type, Protocol);
+            old.Dispose();
+        }
+    }
 
     public void Log(string message) => LogInfo(message);
 

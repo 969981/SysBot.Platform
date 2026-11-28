@@ -28,8 +28,8 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
     // Owned by the existing gate; never exposed as returned data.
     private byte[]? smallReadFrame;
     private const int SmallReadFrameBytes = 1024;
-    private volatile bool _transportDesynchronized;
-    public bool IsTransportDesynchronized => _transportDesynchronized;
+    private Socket? faultedSocket;
+    public bool IsTransportDesynchronized => ReferenceEquals(Connection, Volatile.Read(ref faultedSocket));
     public event Action? TransportFaulted;
     private TimeSpan _responseTimeout;
     private string? _firstTransportFailure;
@@ -70,20 +70,35 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
     private static string ResponsePrefixHex(ReadOnlySpan<byte> data)
         => Convert.ToHexString(data[..Math.Min(data.Length, DiagnosticPrefixBytes)]);
 
-    private void RequireSynchronizedTransport()
+    private void RequireCurrentSocket(Socket socket)
     {
-        if (_transportDesynchronized)
-            throw new IOException(
-                "sys-botbase Wi-Fi response stream is out of sync; disconnect and reconnect before writing." +
-                (_firstTransportFailure is null ? string.Empty : " First failure: " + _firstTransportFailure));
+        if (!ReferenceEquals(socket, Connection))
+            throw new IOException("sys-botbase connection changed; old operation cannot continue on a new socket.");
     }
 
-    private void MarkTransportDesynchronized(string firstFailure)
+    private void RequireSynchronizedTransport(Socket socket)
     {
-        if (_transportDesynchronized) return;
-        _firstTransportFailure = firstFailure;
-        _transportDesynchronized = true;
-        // Diagnostics subscribers must never replace the original transport error.
+        lock (SocketLifecycleGate)
+        {
+            RequireCurrentSocket(socket);
+            if (ReferenceEquals(socket, faultedSocket))
+                throw new IOException(
+                    "sys-botbase Wi-Fi response stream is out of sync; disconnect and reconnect before writing." +
+                    (_firstTransportFailure is null ? string.Empty : " First failure: " + _firstTransportFailure));
+        }
+    }
+
+    private void MarkTransportDesynchronized(Socket socket, string firstFailure)
+    {
+        lock (SocketLifecycleGate)
+        {
+            if (!ReferenceEquals(socket, Connection) || ReferenceEquals(socket, faultedSocket)) return;
+            _firstTransportFailure = firstFailure;
+            Volatile.Write(ref faultedSocket, socket);
+        }
+        // Advisory notification, outside the lifecycle lock. Never poison a newer
+        // generation; observers should consult IsTransportDesynchronized.
+        if (!ReferenceEquals(socket, Connection)) return;
         try { TransportFaulted?.Invoke(); }
         catch (Exception ex) { LogError("Transport fault observer failed: " + ex.GetType().Name); }
     }
@@ -96,7 +111,7 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
         return deadline;
     }
 
-    private async Task SendCommandCoreAsync(byte[] command, CancellationToken token)
+    private async Task SendCommandCoreAsync(Socket socket, byte[] command, CancellationToken token)
     {
         using var deadline = CreateIoDeadline(token);
         int sent = 0;
@@ -104,7 +119,7 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
         {
         while (sent < command.Length)
         {
-            int count = await Connection.SendAsync(command.AsMemory(sent), SocketFlags.None, deadline.Token)
+            int count = await socket.SendAsync(command.AsMemory(sent), SocketFlags.None, deadline.Token)
                 .ConfigureAwait(false);
             if (count <= 0)
                 throw new IOException("sys-botbase socket closed during command transmission.");
@@ -117,25 +132,11 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
         }
     }
 
-    private async Task ReadExactCoreAsync(Memory<byte> destination, CancellationToken token)
-    {
-        int received = 0;
-        while (received < destination.Length)
-        {
-            int count = await Connection.ReceiveAsync(destination[received..], SocketFlags.None, token)
-                .ConfigureAwait(false);
-            if (count <= 0)
-                throw new IOException(
-                    $"sys-botbase response terminated early ({received}/{destination.Length}).");
-            received += count;
-        }
-    }
-
     // A text command produces exactly one newline-terminated response.
     // The command gate guarantees no other command may be sent until this
     // frame is consumed. Receive a full available fragment instead of making
     // up to 65 one-byte Socket.ReceiveAsync calls per BuildID.
-    private async Task<byte[]> ReadLineCoreAsync(int maxLength, string commandName, CancellationToken token)
+    private async Task<byte[]> ReadLineCoreAsync(Socket socket, int maxLength, string commandName, CancellationToken token)
     {
         byte[] response = new byte[maxLength];
         int received = 0;
@@ -144,7 +145,7 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
             while (received < maxLength)
             {
                 int start = received;
-                int count = await Connection.ReceiveAsync(
+                int count = await socket.ReceiveAsync(
                     response.AsMemory(received, maxLength - received),
                     SocketFlags.None, token).ConfigureAwait(false);
                 if (count <= 0)
@@ -207,7 +208,12 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
 
     public override void Connect()
     {
-        if (!_transportDesynchronized && IsConnectionAlive())
+        lock (SocketLifecycleGate) ConnectCore();
+    }
+
+    private void ConnectCore()
+    {
+        if (!IsTransportDesynchronized && IsConnectionAlive())
         {
             Log("Already connected prior, skipping initial connection.");
             return;
@@ -239,18 +245,23 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
             throw;
         }
         _firstTransportFailure = null;
-        _transportDesynchronized = false;
+        Volatile.Write(ref faultedSocket, null);
         Log("Connected!");
         Label = Name;
     }
 
     public override void Disconnect()
     {
+        lock (SocketLifecycleGate) DisconnectCore();
+    }
+
+    private void DisconnectCore()
+    {
         Log("Disconnecting from device...");
         var socket = Connection;
         try
         {
-            if (!_transportDesynchronized && IsConnectionAlive())
+            if (_commandGate.CurrentCount != 0 && !IsTransportDesynchronized && IsConnectionAlive())
             {
                 // A cancelled background read can leave an overlapped receive pending.
                 // BeginDisconnect then waits on that I/O forever, and because the call
@@ -287,9 +298,11 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
         finally
         {
             // Even a failed graceful disconnect discards the old socket.
-            socket.Dispose();
-            Connection.Dispose();
+            // Active I/O is aborted rather than waiting behind its command gate.
+            // InitializeSocket publishes a new generation before disposing the old.
             InitializeSocket();
+            Volatile.Write(ref faultedSocket, null);
+            _firstTransportFailure = null;
         }
     }
 
@@ -334,6 +347,7 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
 
     public async Task<byte[]> PixelPeek(CancellationToken token)
     {
+        Socket socket = Connection;
         await _commandGate.WaitAsync(token).ConfigureAwait(false);
         // Cancellation before transmission is harmless, not a broken frame.
         if (token.IsCancellationRequested)
@@ -343,15 +357,17 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
         }
         try
         {
-            RequireSynchronizedTransport();
-            await SendCommandCoreAsync(SwitchCommand.PixelPeek(), token).ConfigureAwait(false);
-            await Task.Delay(((legacyPixelReceiveBuffer ?? Connection.ReceiveBufferSize) / DelayFactor) + BaseDelay, token)
+            RequireSynchronizedTransport(socket);
+            await SendCommandCoreAsync(socket, SwitchCommand.PixelPeek(), token).ConfigureAwait(false);
+            await Task.Delay(((legacyPixelReceiveBuffer ?? socket.ReceiveBufferSize) / DelayFactor) + BaseDelay, token)
                 .ConfigureAwait(false);
-            return await FlexRead(token).ConfigureAwait(false);
+            byte[] result = await FlexRead(socket, token).ConfigureAwait(false);
+            RequireCurrentSocket(socket);
+            return result;
         }
         catch (Exception ex)
         {
-            MarkTransportDesynchronized($"command failure={ex.GetType().Name}: {ex.Message}");
+            MarkTransportDesynchronized(socket, $"command failure={ex.GetType().Name}: {ex.Message}");
             throw;
         }
         finally { _commandGate.Release(); }
@@ -411,6 +427,7 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
         if (length <= 0 || length > maxLength)
             throw new ArgumentOutOfRangeException(nameof(length));
         string commandName = DescribeCommand(command);
+        Socket socket = Connection;
         await _commandGate.WaitAsync(token).ConfigureAwait(false);
         // Cancellation before transmission is harmless, not a broken frame.
         if (token.IsCancellationRequested)
@@ -420,14 +437,14 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
         }
         try
         {
-            RequireSynchronizedTransport();
-            await SendCommandCoreAsync(command, token).ConfigureAwait(false);
+            RequireSynchronizedTransport(socket);
+            await SendCommandCoreAsync(socket, command, token).ConfigureAwait(false);
             // Read the complete newline-delimited reply, not only the legacy hint size.
             using var responseTimeout = CreateIoDeadline(token);
             byte[] reply;
             try
             {
-                reply = await ReadLineCoreAsync(maxLength, commandName, responseTimeout.Token)
+                reply = await ReadLineCoreAsync(socket, maxLength, commandName, responseTimeout.Token)
                     .ConfigureAwait(false);
             }
             catch (OperationCanceledException ex)
@@ -443,12 +460,13 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
             LogInfo($"sys-botbase text command={commandName}; hintBytes={length}; " +
                 $"maxBytes={maxLength}; receivedBytes={reply.Length}; " +
                 $"prefixHex={ResponsePrefixHex(reply)}");
+            RequireCurrentSocket(socket);
             return reply;
         }
         catch (Exception ex)
         {
             // Preserve the FIRST broken frame, not the later 'out of sync' symptom.
-            MarkTransportDesynchronized(
+            MarkTransportDesynchronized(socket,
                 $"text command={commandName}; failure={ex.GetType().Name}: {ex.Message}");
             LogError($"sys-botbase text command={commandName}; hintBytes={length}; " +
                 $"maxBytes={maxLength}; failure={ex.Message}");
@@ -460,14 +478,18 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
     public override void Reset()
     {
         // Explicit caller-owned reset only. Never replay an operation here.
-        try { Disconnect(); }
-        catch (Exception ex) { LogError("Graceful disconnect failed: " + ex.GetType().Name); }
-        Connect();
+        lock (SocketLifecycleGate)
+        {
+            try { DisconnectCore(); }
+            catch (Exception ex) { LogError("Graceful disconnect failed: " + ex.GetType().Name); }
+            ConnectCore();
+        }
     }
 
     /// <summary> Serialize direct button and other no-response commands. </summary>
     public async ValueTask<int> SendAsync(byte[] buffer, CancellationToken token)
     {
+        Socket socket = Connection;
         await _commandGate.WaitAsync(token).ConfigureAwait(false);
         // Cancellation before transmission is harmless, not a broken frame.
         if (token.IsCancellationRequested)
@@ -477,13 +499,14 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
         }
         try
         {
-            RequireSynchronizedTransport();
-            await SendCommandCoreAsync(buffer, token).ConfigureAwait(false);
+            RequireSynchronizedTransport(socket);
+            await SendCommandCoreAsync(socket, buffer, token).ConfigureAwait(false);
+            RequireCurrentSocket(socket);
             return buffer.Length;
         }
         catch (Exception ex)
         {
-            MarkTransportDesynchronized($"command failure={ex.GetType().Name}: {ex.Message}");
+            MarkTransportDesynchronized(socket, $"command failure={ex.GetType().Name}: {ex.Message}");
             throw;
         }
         finally { _commandGate.Release(); }
@@ -538,6 +561,7 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
             offset += line.Length;
         }
 
+        Socket socket = Connection;
         await _commandGate.WaitAsync(token).ConfigureAwait(false);
         // Cancellation before transmission is harmless, not a broken frame.
         if (token.IsCancellationRequested)
@@ -547,12 +571,13 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
         }
         try
         {
-            RequireSynchronizedTransport();
-            await SendCommandCoreAsync(frame, token).ConfigureAwait(false);
+            RequireSynchronizedTransport(socket);
+            await SendCommandCoreAsync(socket, frame, token).ConfigureAwait(false);
+            RequireCurrentSocket(socket);
         }
         catch (Exception ex)
         {
-            MarkTransportDesynchronized($"command failure={ex.GetType().Name}: {ex.Message}");
+            MarkTransportDesynchronized(socket, $"command failure={ex.GetType().Name}: {ex.Message}");
             throw;
         }
         finally { _commandGate.Release(); }
@@ -573,7 +598,7 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
         return b.Poke(offset + (uint)i, slice);
     }
 
-    private async Task<byte[]> FlexRead(CancellationToken token)
+    private async Task<byte[]> FlexRead(Socket socket, CancellationToken token)
     {
         using var deadline = CreateIoDeadline(token);
         byte[] frame = ArrayPool<byte>.Shared.Rent(8192);
@@ -590,7 +615,7 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
                     frame = next;
                 }
                 int limit = Math.Min(8192, Math.Min(frame.Length - used, MaxPixelResponseBytes - used));
-                int received = await Connection.ReceiveAsync(frame.AsMemory(used, limit),
+                int received = await socket.ReceiveAsync(frame.AsMemory(used, limit),
                     SocketFlags.None, deadline.Token).ConfigureAwait(false);
                 if (received <= 0) throw new IOException("PixelPeek response terminated early.");
                 int lf = Array.IndexOf(frame, (byte)'\n', used, received);
@@ -663,34 +688,33 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
             throw new InvalidOperationException("Invalid TCP transfer settings.");
         var performance = Volatile.Read(ref readPerformance);
         int readChunk = performance?.ChunkBytes ?? MaximumTransferSize;
+        Socket socket = Connection;
         if (length <= readChunk)
         {
             var cmd = b.Peek(offset, length);
-            return await ReadBytesFromCmdAsync(cmd, length, token).ConfigureAwait(false);
+            return await ReadBytesFromCmdAsync(cmd, length, token, sessionSocket: socket).ConfigureAwait(false);
         }
 
         byte[] result = new byte[length];
         for (int i = 0; i < length; i += readChunk)
         {
-            int len = readChunk;
-            int delta = length - i;
-            if (delta < MaximumTransferSize)
-                len = delta;
+            int len = Math.Min(readChunk, length - i);
 
             var cmd = b.Peek(offset + (uint)i, len);
-            await ReadBytesFromCmdAsync(cmd, len, token, result, i).ConfigureAwait(false);
+            await ReadBytesFromCmdAsync(cmd, len, token, result, i, socket).ConfigureAwait(false);
             if (performance?.SkipDelay != true)
                 await Task.Delay((readChunk / DelayFactor) + BaseDelay, token).ConfigureAwait(false);
             else
                 token.ThrowIfCancellationRequested();
         }
+        RequireCurrentSocket(socket);
         return result;
     }
 
     internal Task<byte[]> QueryFixedBytesAsync(byte[] command, int length, CancellationToken token)
         => ReadBytesFromCmdAsync(command, length, token);
 
-    private async Task<byte[]> ReadBytesFromCmdAsync(byte[] cmd, int length, CancellationToken token, byte[]? destination = null, int destinationOffset = 0)
+    private async Task<byte[]> ReadBytesFromCmdAsync(byte[] cmd, int length, CancellationToken token, byte[]? destination = null, int destinationOffset = 0, Socket? sessionSocket = null)
     {
         if (length < 0 || length > TransportBounds.MaxFrameBytes)
             throw new ArgumentOutOfRangeException(nameof(length));
@@ -698,8 +722,11 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
             throw new ArgumentOutOfRangeException(nameof(cmd), "Command exceeds legacy input buffer.");
         if (length == 0)
             return Array.Empty<byte>();
+        if (destination is not null && (destinationOffset < 0 || destinationOffset > destination.Length - length))
+            throw new ArgumentOutOfRangeException(nameof(destinationOffset));
         int size = checked(length * 2 + 1); // ASCII hex + newline
 
+        Socket socket = sessionSocket ?? Connection;
         await _commandGate.WaitAsync(token).ConfigureAwait(false);
         // Cancellation before transmission is harmless, not a broken frame.
         if (token.IsCancellationRequested)
@@ -715,8 +742,8 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
         {
             pooled = size > SmallReadFrameBytes;
             buffer = pooled ? ArrayPool<byte>.Shared.Rent(size) : (smallReadFrame ??= new byte[SmallReadFrameBytes]);
-            RequireSynchronizedTransport();
-            await SendCommandCoreAsync(cmd, token).ConfigureAwait(false);
+            RequireSynchronizedTransport(socket);
+            await SendCommandCoreAsync(socket, cmd, token).ConfigureAwait(false);
 
             using var responseTimeout = CreateIoDeadline(token);
             try
@@ -724,7 +751,7 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
                 while (received < size)
                 {
                     int start = received;
-                    int count = await Connection.ReceiveAsync(
+                    int count = await socket.ReceiveAsync(
                         buffer.AsMemory(received, size - received),
                         SocketFlags.None,
                         responseTimeout.Token).ConfigureAwait(false);
@@ -761,6 +788,7 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
                             TcpFrameCodec.DecodeHexInto(buffer.AsSpan(0, size), result.AsSpan(destinationOffset, length), DescribeCommand(cmd));
                             throw;
                         }
+                        RequireCurrentSocket(socket);
                         return result;
                     }
 
@@ -788,7 +816,7 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
             // failed memory read but preserve stream alignment. Partial/canceled/
             // malformed framing is ambiguous and permanently poisons this socket.
             if (!completeFrameConsumed)
-                MarkTransportDesynchronized(
+                MarkTransportDesynchronized(socket,
                     $"binary command={DescribeCommand(cmd)}; receivedBytes={received}/{size}; " +
                     $"failure={ex.GetType().Name}: {ex.Message}");
             string prefix = buffer is null || received == 0
@@ -830,6 +858,7 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
         int writeChunkSize = Math.Min(MaximumTransferSize, SafeWiFiWriteChunkBytes);
         if (writeChunkSize <= 0)
             throw new InvalidOperationException("Invalid sys-botbase Wi-Fi write chunk size.");
+        Socket socket = Connection;
         await _commandGate.WaitAsync(token).ConfigureAwait(false);
         // Cancellation before transmission is harmless, not a broken frame.
         if (token.IsCancellationRequested)
@@ -839,25 +868,28 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
         }
         try
         {
-            RequireSynchronizedTransport();
+            RequireSynchronizedTransport(socket);
             if (data.Length <= writeChunkSize)
             {
-                await SendCommandCoreAsync(b.Poke(offset, data), token).ConfigureAwait(false);
+                await SendCommandCoreAsync(socket, b.Poke(offset, data), token).ConfigureAwait(false);
+                RequireCurrentSocket(socket);
                 return;
             }
 
             for (int i = 0; i < data.Length; i += writeChunkSize)
             {
                 int length = Math.Min(writeChunkSize, data.Length - i);
-                await SendCommandCoreAsync(GetPoke(b, data, offset, i, length), token)
+                RequireCurrentSocket(socket);
+                await SendCommandCoreAsync(socket, GetPoke(b, data, offset, i, length), token)
                     .ConfigureAwait(false);
                 await Task.Delay((writeChunkSize / DelayFactor) + BaseDelay, token)
                     .ConfigureAwait(false);
             }
+            RequireCurrentSocket(socket);
         }
         catch (Exception ex)
         {
-            MarkTransportDesynchronized($"command failure={ex.GetType().Name}: {ex.Message}");
+            MarkTransportDesynchronized(socket, $"command failure={ex.GetType().Name}: {ex.Message}");
             throw;
         }
         finally { _commandGate.Release(); }

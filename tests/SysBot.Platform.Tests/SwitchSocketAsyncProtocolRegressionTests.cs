@@ -268,6 +268,112 @@ public sealed class SwitchSocketAsyncProtocolRegressionTests
         }
     }
 
+    private static IEnumerable<TestCaseData> ChunkBoundaries()
+    {
+        foreach (int chunk in new[] { 128, 448, 1024, 4096, 16384, 65536, 2097152 })
+            foreach (int length in new[] { chunk, chunk + 1, chunk * 2 - 1, chunk + 448 }.Distinct())
+                yield return new TestCaseData(chunk, length);
+    }
+
+    [TestCaseSource(nameof(ChunkBoundaries))]
+    public async Task OptInReadPerformance_ExactTailAndAddressBounds(int chunk, int length)
+    {
+        var (listener, bot, cts) = Setup();
+        using (cts)
+        {
+            try
+            {
+                bot.MaximumTransferSize = 448;
+                bot.ConfigureReadPerformance(BotbaseProfile.PlatformTcp1, chunk, true);
+                bot.Connect();
+                using var peer = await listener.AcceptTcpClientAsync(cts.Token);
+                using var stream = peer.GetStream();
+                ulong address = ulong.MaxValue - (ulong)(length - 1);
+                byte[] expected = Enumerable.Range(0, length).Select(i => (byte)(i * 31 + 7)).ToArray();
+                var server = Task.Run(async () =>
+                {
+                    for (int i = 0; i < length; i += chunk)
+                    {
+                        int count = Math.Min(chunk, length - i);
+                        Assert.That(await ReadLine(stream, cts.Token),
+                            Is.EqualTo(FormattableString.Invariant($"peekAbsolute 0x{address + (ulong)i:X16} {count}")));
+                        await stream.WriteAsync(Encoding.ASCII.GetBytes(Convert.ToHexString(expected.AsSpan(i, count)) + "\n"), cts.Token);
+                    }
+                }, cts.Token);
+                Assert.That(await bot.ReadBytesAbsoluteAsync(address, length, cts.Token), Is.EqualTo(expected));
+                await server;
+                Assert.That(bot.IsTransportDesynchronized, Is.False);
+            }
+            finally { bot.Disconnect(); listener.Stop(); }
+        }
+    }
+
+    [Test]
+    public async Task DisconnectReconnect_AbortsOldReadAndQueuedMutationWithoutPoisoningNewSocket()
+    {
+        var (listener, bot, cts) = Setup();
+        using (cts)
+        {
+            try
+            {
+                bot.Connect();
+                using var oldPeer = await listener.AcceptTcpClientAsync(cts.Token);
+                using var oldStream = oldPeer.GetStream();
+                var pending = bot.ReadBytesAbsoluteAsync(0x1000, 4, cts.Token);
+                Assert.That(await ReadLine(oldStream, cts.Token), Is.EqualTo("peekAbsolute 0x0000000000001000 4"));
+                // A partial frame keeps the original request active and the mutation queued.
+                await oldStream.WriteAsync("0102"u8.ToArray(), cts.Token);
+                var queued = bot.WriteBytesAbsoluteAsync(new byte[] { 0x55 }, 0x2000, cts.Token);
+                Assert.That(queued.IsCompleted, Is.False);
+                bot.Disconnect();
+                bot.Connect();
+                using var newPeer = await listener.AcceptTcpClientAsync(cts.Token);
+                using var newStream = newPeer.GetStream();
+                Assert.CatchAsync<Exception>(async () => { await pending; });
+                var rejected = Assert.ThrowsAsync<IOException>(async () => await queued);
+                Assert.That(rejected!.Message, Does.Contain("connection changed"));
+                var fresh = bot.GetBotbaseVersion(cts.Token);
+                Assert.That(await ReadLine(newStream, cts.Token), Is.EqualTo("getVersion"));
+                await newStream.WriteAsync("2.5\n"u8.ToArray(), cts.Token);
+                Assert.That(await fresh, Is.EqualTo("2.5"));
+                Assert.That(bot.IsTransportDesynchronized, Is.False);
+            }
+            finally { bot.Disconnect(); listener.Stop(); }
+        }
+    }
+
+    [Test]
+    public async Task ResetDuringChunkedRead_DoesNotResumeOnNewConnection()
+    {
+        var (listener, bot, cts) = Setup();
+        using (cts)
+        {
+            try
+            {
+                bot.MaximumTransferSize = 4;
+                bot.BaseDelay = 1000;
+                bot.Connect();
+                using var oldPeer = await listener.AcceptTcpClientAsync(cts.Token);
+                using var oldStream = oldPeer.GetStream();
+                var pending = bot.ReadBytesMainAsync(0x100, 8, cts.Token);
+                Assert.That(await ReadLine(oldStream, cts.Token), Is.EqualTo("peekMain 0x0000000000000100 4"));
+                await oldStream.WriteAsync("01020304\n"u8.ToArray(), cts.Token);
+                // Whether the first frame is still being consumed or the pacing delay
+                // has begun, the second chunk must not be issued on the new socket.
+                bot.Reset();
+                using var newPeer = await listener.AcceptTcpClientAsync(cts.Token);
+                using var newStream = newPeer.GetStream();
+                Assert.CatchAsync<Exception>(async () => { await pending; });
+                var fresh = bot.GetBotbaseVersion(cts.Token);
+                Assert.That(await ReadLine(newStream, cts.Token), Is.EqualTo("getVersion"));
+                await newStream.WriteAsync("2.5\n"u8.ToArray(), cts.Token);
+                Assert.That(await fresh, Is.EqualTo("2.5"));
+                Assert.That(bot.IsTransportDesynchronized, Is.False);
+            }
+            finally { bot.Disconnect(); listener.Stop(); }
+        }
+    }
+
     [Test]
     public async Task EarlyLfShortFrame_IsConsumedAndNextCommandRemainsSynchronized()
     {
