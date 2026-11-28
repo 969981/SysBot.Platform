@@ -48,7 +48,30 @@ foreach(bool dedicated in new[]{false,true}){
         long startWorking=process.WorkingSet64,peakWorking=startWorking;
         long startAllocated=GC.GetTotalAllocatedBytes(true);
         int cycles=0,ambiguous=0,shortHeaders=0,shortPayloads=0,truncated=0,cancelHeaders=0,cancelBefore=0;
-        double nextSample=1,nextLog=30;
+        double nextSample=1,nextLog=30,nextMemorySample=0;
+        var memorySamples=new List<object>();
+        void SampleMemory(){
+            process.Refresh();
+            var gc=GC.GetGCMemoryInfo();
+            memorySamples.Add(new{
+                elapsed_seconds=timer.Elapsed.TotalSeconds,
+                cycles,
+                working_set_bytes=process.WorkingSet64,
+                private_memory_bytes=process.PrivateMemorySize64,
+                managed_live_estimate_bytes=GC.GetTotalMemory(false),
+                gc_heap_at_last_collection_bytes=gc.HeapSizeBytes,
+                gc_fragmented_at_last_collection_bytes=gc.FragmentedBytes,
+                gc_committed_at_last_collection_bytes=gc.TotalCommittedBytes,
+                gen0_collections=GC.CollectionCount(0),
+                gen1_collections=GC.CollectionCount(1),
+                gen2_collections=GC.CollectionCount(2),
+                process_threads=process.Threads.Count,
+                threadpool_threads=ThreadPool.ThreadCount,
+                threadpool_pending=ThreadPool.PendingWorkItemCount,
+                managed_allocated_bytes=GC.GetTotalAllocatedBytes(true)-startAllocated
+            });
+        }
+        SampleMemory();nextMemorySample=30;
         do{
             foreach(var fault in new[]{Fault.ShortHeader,Fault.ShortPayload,Fault.AcceptedMutationThenThrow,Fault.TruncatedResponse,Fault.CancelAfterHeader}){
                 int accepted=ep.Commands,commits=ep.Mutations,opens=ep.Opens;
@@ -84,6 +107,9 @@ foreach(bool dedicated in new[]{false,true}){
             if(timer.Elapsed.TotalSeconds>=nextSample){
                 process.Refresh();peakWorking=Math.Max(peakWorking,process.WorkingSet64);nextSample=timer.Elapsed.TotalSeconds+1;
             }
+            if(timer.Elapsed.TotalSeconds>=nextMemorySample){
+                SampleMemory();nextMemorySample=timer.Elapsed.TotalSeconds+30;
+            }
             if(timer.Elapsed.TotalSeconds>=nextLog){
                 Console.WriteLine($"progress {profile} dedicated={dedicated} cycles={cycles} elapsed={timer.Elapsed.TotalSeconds:F1}s");
                 nextLog=timer.Elapsed.TotalSeconds+30;
@@ -91,8 +117,9 @@ foreach(bool dedicated in new[]{false,true}){
             await Task.Delay(10); // bounded host workload, no physical endpoint
         }while(timer.Elapsed.TotalSeconds<duration);
         Check(cycles>0&&ep.Mutations==ambiguous,"ambiguous writes counted exactly once");
+        SampleMemory();
         process.Refresh();
-        rows.Add(new{mode=dedicated?"dedicated":"threadpool",duration_seconds=timer.Elapsed.TotalSeconds,cycles,
+        rows.Add(new{memory_samples=memorySamples,mode=dedicated?"dedicated":"threadpool",duration_seconds=timer.Elapsed.TotalSeconds,cycles,
             short_headers=shortHeaders,short_payloads=shortPayloads,ambiguous_mutations=ambiguous,truncated_responses=truncated,
             canceled_after_header=cancelHeaders,canceled_before_send=cancelBefore,
             explicit_opens=ep.Opens,accepted_commands=ep.Commands,mutation_commits=ep.Mutations,

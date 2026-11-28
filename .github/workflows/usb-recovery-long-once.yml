@@ -1,0 +1,12 @@
+name: USB long recovery evidence (one-time)
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/usb-recovery-long-once.yml']
+permissions:
+  contents: read
+jobs:
+  long-recovery:
+    uses: ./.github/workflows/usb-recovery-soak.yml
+    with:
+      seconds_per_mode: "3600"

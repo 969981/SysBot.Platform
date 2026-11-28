@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main]
     paths: ['src/**','sdk-variants/**','benchmarks/UsbRecoverySoak/**','.github/workflows/usb-recovery-soak.yml']
+  workflow_call:
+    inputs:
+      seconds_per_mode:
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       seconds_per_mode:
