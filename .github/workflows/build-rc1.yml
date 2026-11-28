@@ -40,7 +40,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/rc-firmware"
-          docker run --rm -v "$PWD:/workspace" -v "$RUNNER_TEMP/rc-firmware:/out" -w /workspace devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282 bash scripts/build_rc_firmware.sh "${{ matrix.variant }}" /out/variant "$GITHUB_RUN_ID"
+          docker run --rm -v "$PWD:/workspace" -v "$RUNNER_TEMP/rc-firmware:/out" -w /workspace devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282 bash -c 'git config --global --add safe.directory /workspace; bash scripts/build_rc_firmware.sh "$@"' -- "${{ matrix.variant }}" /out/variant "$GITHUB_RUN_ID"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: rc-firmware-${{ matrix.variant }}-${{ github.sha }}
@@ -58,7 +58,9 @@ jobs:
           pattern: rc-*-${{ github.sha }}
           path: incoming
       - name: Verify and stage all candidate artifacts
-        run: python3 scripts/stage_rc1.py incoming staged "$GITHUB_SHA" "$GITHUB_RUN_ID"
+        run: |
+          python3 -m unittest discover -s scripts -p test_release_gate.py -v
+          python3 scripts/stage_rc1.py incoming staged "$GITHUB_SHA" "$GITHUB_RUN_ID"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: V2.5.2-RC1-candidates-${{ github.sha }}

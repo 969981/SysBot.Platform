@@ -52,6 +52,7 @@ def stage(incoming,out,sha,run,versions):
     for variant,(fast,merge) in PLATFORM_VARIANTS.items():
         root=incoming/("rc-firmware-"+variant+"-"+sha)
         check_sums(root)
+        require(all((root/name).is_file() for name in ("manifest.json","LICENSE","INSTALL.txt")) and len(list(root.glob("*-source.zip")))==1 and len(list(root.glob("*-debug.zip")))==1,"missing firmware source/debug/license")
         m=json.loads((root/"manifest.json").read_text())
         require(m["commit"]==sha and str(m["actions_run"])==str(run) and m["target"]=="platform" and m["build_variant"]==variant and m["build_flags"]=={"LEGACY_FAST_READS":fast,"LEGACY_MERGE_READS":merge},"firmware build identity mismatch")
         require(m["firmware_version"]==versions["firmware"] and m["protocol_version"]=="1" and m["channel"]=="rc" and m["hardware_verified"] is False and m["release"] is False,"firmware version mismatch")

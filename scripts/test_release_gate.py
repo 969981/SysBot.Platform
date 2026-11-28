@@ -75,5 +75,36 @@ class ReleaseGateTests(unittest.TestCase):
             self.assertNotEqual(run("stage_release.py",incoming,root/"bad",SHA).returncode,0)
             p.rename(incoming/"wrong-artifact")
             self.assertNotEqual(run("stage_release.py",incoming,root/"missing",SHA).returncode,0)
+    def test_rc_qualification_requires_all_eight_exact_runs(self):
+        workflows=[("baseline-acceptance.yml","push"),("baseline-acceptance.yml","pull_request"),("docker-build-acceptance.yml","pull_request"),("legacy-benchmark-comparison.yml","push"),("legacy-benchmark-comparison.yml","pull_request"),("legacy-compatibility-audit.yml","push"),("legacy-compatibility-audit.yml","pull_request"),("build-rc1.yml","push")]
+        runs=[{"id":i+1,"head_sha":SHA,"head_branch":"feat/legacy-performance-v2.5.2","event":event,"status":"completed","conclusion":"success","path":".github/workflows/"+workflow,"html_url":"https://github.com/example/actions/runs/"+str(i+1)} for i,(workflow,event) in enumerate(workflows)]
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d); p=root/"runs.json"; out=root/"qualified.json"
+            def gate(values):
+                write_json(p,{"workflow_runs":values})
+                return run("qualify_rc1.py","--commit",SHA,"--runs",p,"--output",out)
+            result=gate(runs)
+            self.assertEqual(result.returncode,0,result.stderr)
+            self.assertEqual(len(json.loads(out.read_text())["runs"]),8)
+            self.assertFalse(json.loads(out.read_text())["hardware_verified"])
+            self.assertNotEqual(gate(runs[:-1]).returncode,0)
+            for key,value in (("head_sha","b"*40),("head_branch","main"),("conclusion","failure"),("status","in_progress")):
+                self.assertNotEqual(gate(runs[:-1]+[{**runs[-1],key:value}]).returncode,0)
+            self.assertNotEqual(gate(runs+[{**runs[-1],"id":999,"conclusion":"failure"}]).returncode,0)
+
+    def test_rc_checksum_coverage(self):
+        from stage_rc1 import check_sums
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d); (root/"one.dll").write_bytes(b"MZfixture"); sums(root)
+            check_sums(root)
+            (root/"one.dll").write_bytes(b"tampered")
+            with self.assertRaises(ValueError): check_sums(root)
+            sums(root)
+            (root/"unlisted").write_bytes(b"x")
+            with self.assertRaises(ValueError): check_sums(root)
+            (root/"unlisted").unlink()
+            (root/"SHA256SUMS").write_text("a"*64+"  ../escape\n")
+            with self.assertRaises(ValueError): check_sums(root)
+
 if __name__=="__main__":
     unittest.main()
