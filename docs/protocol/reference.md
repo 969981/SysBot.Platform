@@ -33,8 +33,8 @@ Generated from wire-contract-draft.json. Encoder presence is not hardware verifi
 | touchDraw | X Y [X Y ...] | no normal ACK | no normal ACK | static candidate |
 | touchHold | X Y MS | no normal ACK | no normal ACK | static candidate |
 | touchCancel | — | no normal ACK | no normal ACK | static candidate |
-| freeze | ABS_ADDRESS 0xHEXDATA | no normal ACK | no normal ACK | static candidate |
-| unFreeze | ABS_ADDRESS | no normal ACK | no normal ACK | static candidate |
+| freeze | HEAP_OFFSET 0xHEXDATA | no normal ACK | no normal ACK | static candidate |
+| unFreeze | HEAP_OFFSET | no normal ACK | no normal ACK | static candidate |
 | freezeCount | — | hex count + LF | stdout only; no USB frame found | Koi USB known defect |
 | freezeClear | — | no normal ACK | no normal ACK | static candidate |
 | freezePause | — | no normal ACK | no normal ACK | static candidate |

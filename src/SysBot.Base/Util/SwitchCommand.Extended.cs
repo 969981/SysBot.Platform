@@ -90,12 +90,14 @@ public static partial class SwitchCommand
         return CheckedEncode("touchHold " + Point(x, y) + " " + Number(milliseconds), crlf);
     }
     public static byte[] TouchCancel(bool crlf = true) => Encode("touchCancel", crlf);
+    /// <summary>Freeze a heap-relative offset (legacy firmware semantics), not an absolute address.</summary>
     public static byte[] Freeze(ulong address, ReadOnlySpan<byte> data, bool crlf = true)
     {
         if (data.Length is < 1 or > 0x1000) throw new ArgumentOutOfRangeException(nameof(data));
         TransportBounds.ValidateMemoryRange(SwitchOffsetType.Absolute, address, data.Length);
         return CheckedEncode($"freeze 0x{address:X16} 0x{ToHex(data)}", crlf);
     }
+    /// <summary>Remove a heap-relative freeze offset.</summary>
     public static byte[] UnFreeze(ulong address, bool crlf = true) => Encode($"unFreeze 0x{address:X16}", crlf);
     public static byte[] FreezeCount(bool crlf = true) => Encode("freezeCount", crlf);
     public static byte[] FreezeClear(bool crlf = true) => Encode("freezeClear", crlf);

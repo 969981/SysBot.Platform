@@ -52,3 +52,21 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - run: python3 scripts/validate_protocol.py
       - run: python3 scripts/generate_protocol_docs.py --check
+  unified-firmware:
+    name: Firmware / platform candidate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Compile portable wire tests
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/wire_tests.c firmware/botbase/sys-botbase/source/wire.c firmware/botbase/sys-botbase/source/args.c -o /tmp/botbase-wire-tests
+          /tmp/botbase-wire-tests
+          cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/dispatch_response_tests.c firmware/botbase/sys-botbase/source/dispatcher.c firmware/botbase/sys-botbase/source/response.c firmware/botbase/sys-botbase/source/wire.c -o /tmp/botbase-dispatch-tests
+          /tmp/botbase-dispatch-tests
+      - name: Build platform firmware
+        run: |
+          docker pull devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282
+          docker run --rm -v "$PWD:/workspace" -w /workspace/firmware/botbase devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282 make
+          test -s firmware/botbase/sys-botbase/sys-botbase.nsp
+          sha256sum firmware/botbase/sys-botbase/sys-botbase.nsp

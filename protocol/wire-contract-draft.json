@@ -439,7 +439,7 @@
     {
       "name": "freeze",
       "category": "Freeze",
-      "args": "ABS_ADDRESS 0xHEXDATA",
+      "args": "HEAP_OFFSET 0xHEXDATA",
       "tcp": "no normal ACK",
       "usb": "no normal ACK",
       "effect": "write",
@@ -454,7 +454,7 @@
     {
       "name": "unFreeze",
       "category": "Freeze",
-      "args": "ABS_ADDRESS",
+      "args": "HEAP_OFFSET",
       "tcp": "no normal ACK",
       "usb": "no normal ACK",
       "effect": "write",

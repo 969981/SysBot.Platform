@@ -8,7 +8,7 @@ using System.Threading.Tasks;
 
 namespace SysBot.Base;
 
-public enum BotbaseProfile { OriginalTcp25, KoiTcp25, KoiUsb25 }
+public enum BotbaseProfile { OriginalTcp25, KoiTcp25, KoiUsb25, PlatformTcp1, PlatformUsb1 }
 public enum CommandAvailability { StaticCandidate, Unsupported, KnownDefect }
 
 /// <summary>Explicit selection only; version 2.5 does not identify a firmware family.</summary>
@@ -32,16 +32,19 @@ public sealed class BotbaseCapabilities
         Profile = profile;
     }
     public BotbaseProfile Profile { get; }
-    public bool UseCRLF => Profile != BotbaseProfile.KoiUsb25;
+    public bool UseCRLF => Profile is not (BotbaseProfile.KoiUsb25 or BotbaseProfile.PlatformUsb1);
+    public bool IsPlatform => Profile is BotbaseProfile.PlatformTcp1 or BotbaseProfile.PlatformUsb1;
     public CommandAvailability GetAvailability(string command)
     {
+        if (command is "getCapabilities" or "getProtocolVersion")
+            return IsPlatform ? CommandAvailability.StaticCandidate : CommandAvailability.Unsupported;
         if (!NativeCommands.Contains(command) || (Profile == BotbaseProfile.OriginalTcp25 && TimeCommands.Contains(command)))
             return CommandAvailability.Unsupported;
         if (Profile == BotbaseProfile.KoiUsb25 && command is "getBuildID" or "freezeCount")
             return CommandAvailability.KnownDefect;
         return CommandAvailability.StaticCandidate;
     }
-    public bool IsReadOnly(string command) => ReadCommands.Contains(command);
+    public bool IsReadOnly(string command) => ReadCommands.Contains(command) || (IsPlatform && command is "getCapabilities" or "getProtocolVersion");
     public bool ExpectsReply(string command) => IsReadOnly(command) || TimeCommands.Contains(command);
 }
 
@@ -71,10 +74,12 @@ public sealed class SwitchTransport : ISwitchTransport
             throw new ArgumentException("Firmware profile and transport differ.", nameof(profile));
         connection = config.CreateAsynchronous();
     }
-    public SwitchTransport(SwitchUSBAsync usb)
+    public SwitchTransport(SwitchUSBAsync usb) : this(usb, BotbaseProfile.KoiUsb25) { }
+    public SwitchTransport(SwitchUSBAsync usb, BotbaseProfile profile)
     {
         connection = usb ?? throw new ArgumentNullException(nameof(usb));
-        Capabilities = new(BotbaseProfile.KoiUsb25);
+        Capabilities = new(profile);
+        if (Capabilities.UseCRLF) throw new ArgumentException("USB profile required.", nameof(profile));
     }
     public BotbaseCapabilities Capabilities { get; }
     public bool Connected => connection.Connected &&
@@ -128,7 +133,7 @@ public sealed class SwitchTransport : ISwitchTransport
             {
                 "game version" => 18, "game rating" => 16,
                 "game author" => 258, "game name" => 514,
-                "game icon" when Capabilities.UseCRLF => 262145,
+                "game icon" when Capabilities.UseCRLF || Capabilities.IsPlatform => 262145,
                 "game icon" => throw new NotSupportedException("Koi USB icon length includes uninitialized tail."),
                 _ => throw new ArgumentException("Unknown game metadata field.")
             };
@@ -154,6 +159,8 @@ public sealed class SwitchTransport : ISwitchTransport
             throw new ArgumentException("Not a fixed-length memory command.");
         if (expectedBytes <= 0 || expectedBytes > TransportBounds.MaxFrameBytes)
             throw new ArgumentOutOfRangeException(nameof(expectedBytes));
+        if (Capabilities.IsPlatform && expectedBytes > 2 * 1024 * 1024)
+            throw new ArgumentOutOfRangeException(nameof(expectedBytes), "Platform firmware caps replies at 2 MiB.");
         WireArguments.ValidateFixedRead(command, name, expectedBytes);
         return connection switch
         {

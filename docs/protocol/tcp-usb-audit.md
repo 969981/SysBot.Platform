@@ -47,8 +47,8 @@ Koi 来源：main.c 的 usbMainLoop、wifiMainLoop、isUSB；commands.c 的 send
 | `touchDraw` | X Y [X Y ...] | no normal ACK | no normal ACK | input |
 | `touchHold` | X Y MS | no normal ACK | no normal ACK | input |
 | `touchCancel` | — | no normal ACK | no normal ACK | input |
-| `freeze` | ABS_ADDRESS 0xHEXDATA | no normal ACK | no normal ACK | write |
-| `unFreeze` | ABS_ADDRESS | no normal ACK | no normal ACK | write |
+| `freeze` | HEAP_OFFSET 0xHEXDATA | no normal ACK | no normal ACK | write |
+| `unFreeze` | HEAP_OFFSET | no normal ACK | no normal ACK | write |
 | `freezeCount` | — | hex count + LF | stdout only; no USB frame found | read |
 | `freezeClear` | — | no normal ACK | no normal ACK | write |
 | `freezePause` | — | no normal ACK | no normal ACK | write |
@@ -79,7 +79,7 @@ Koi 来源：main.c 的 usbMainLoop、wifiMainLoop、isUSB；commands.c 的 send
 - game icon：TCP HEX，USB 原始 icon（长度计算须继续核对）；version/name/author：TCP 文本，USB 固定长度字符串缓冲；rating：TCP 十进制，USB native rating 类型。不能用单一 ASCII 字符串接口处理全部子命令；长名称需 UTF-8 与长度限制。
 - configure 九个参数：mainLoopSleepTime、buttonClickSleepTime、echoCommands、printDebugResultCodes、keySleepTime、fingerDiameter、pollRate、freezeRate、controllerType。echo/debug 会改变响应流；初始化时必须明确关闭，不能默默改变其他客户端共享状态。
 - clickSeq 为服务端序列；clickCancel 中止序列；key 为顺序键，keyMulti 同时键，keyMod 键与 modifier 成对；touch 为顺序点，touchHold 至少 15 ms，touchDraw 连续点；坐标范围 0–1280、0–720，摇杆 signed short。
-- freeze 是绝对地址持续重写；freezeCount 两套 freeze.c 均使用 printf("%02X")，Koi 未找到 USB 长度帧，故标记 USB 查询不兼容风险。
+- freeze 是 heap-relative offset 持续重写（两个上游的 sub_freeze 实际调用 writeMem(heap_base + freezes[j].address, ...)；原文档绝对地址描述有误）；freezeCount 两套 freeze.c 均使用 printf("%02X")，Koi 未找到 USB 长度帧，故标记 USB 查询不兼容风险。
 - Koi getBuildID USB 分支设置 response.size = sizeof(u8)，但 TCP 输出八字节的 16 位 HEX；不得将一字节响应当作有效 BuildID。
 - Koi getSwitchTime 并非无条件只读：年份达到阈值时会尝试重设网络时钟。setSwitchTime 一处拒绝路径返回 native int，常规 sendResult 使用 uint16_t。时间命令默认禁止自动探测、实机测试须明确授权。
 - 固件共享控制、冻结及配置状态；同一服务端多个客户端的状态隔离不应被假定。

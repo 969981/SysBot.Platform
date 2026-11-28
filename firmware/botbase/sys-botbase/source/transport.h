@@ -1,0 +1,8 @@
+#ifndef BOTBASE_TRANSPORT_H
+#define BOTBASE_TRANSPORT_H
+#include "wire.h"
+void usbMainLoop(void);
+void wifiMainLoop(void);
+void botbase_dispatch_line(char* line);
+void botbase_send_text(const char* text);
+#endif
