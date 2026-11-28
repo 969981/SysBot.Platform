@@ -188,3 +188,6 @@ All 13 d7c42b8 CI passed. Original airport native research 47b9aad has persisted
 
 ## Native ownership Worker binding candidate
 Following fdbb086 portable import, connected internal owner/generation state to current Worker and Legacy command fencing without live wire registration. Empty idle bind, no sticky/batch coexistence, quarantine on identity/guard/native failure; existing unbound behavior retained. Real Worker mock test for lost ACK, foreign token, blocked Legacy mutation, explicit release and identity loss. CI pending; not complete Map V2 or airport integration, hardware false.
+
+## FreezeMap V2 portable and device entropy baseline
+22a5cf3 all 13 CI passed, ownership 6 mock worker iterations/4 writes/2 handle pairs/9 no-ACK plus sticky 9/5/3/24. Imported pinned 47b9aad transaction core, dispatch, table, CSRNG identity and tests. Shared table layout, new reindex hook preserves current count/slot cache after future swap. No live registration, no hardware. Pending CI.

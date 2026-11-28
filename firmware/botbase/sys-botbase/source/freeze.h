@@ -3,21 +3,15 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#define FREEZE_DIC_LENGTH 255
+#include "freeze_table.h"
 #define FREEZE_BATCH_CAP (64u*1024u)
-
-typedef struct {
-    char state;
-    uint64_t address;
-    uint8_t* vData;
-    uint64_t size;
-    uint64_t titleId;
-} FreezeBlock;
 
 extern FreezeBlock* freezes;
 
 void initFreezes(void);
 void freeFreezes(void);
+/* After a validated transaction swaps the table under freezeMutex. */
+void freeze_reindex_live(void);
 int findAddrSlot(uint64_t addr);
 int findNextEmptySlot();
 int addToFreezeMap(uint64_t addr, uint8_t* v_data, uint64_t v_size, uint64_t tid);

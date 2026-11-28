@@ -38,6 +38,14 @@ jobs:
             cc -std=c11 -Wall -Wextra -Werror "firmware/botbase/tests/$test.c" -o "/tmp/$test"
             "/tmp/$test"
           done
+      - name: Native FreezeMap V2 portable transaction regression
+        if: runner.os == 'Linux'
+        run: |
+          s=firmware/botbase/sys-botbase/source
+          for test in freeze_map_v2_tests freeze_map_v2_dispatch_tests; do
+            cc -std=c11 -Wall -Wextra -Werror "firmware/botbase/tests/$test.c" "$s/freeze_map_v2.c" "$s/freeze_map_v2_dispatch.c" -o "/tmp/$test"
+            "/tmp/$test"
+          done
       - name: Actual Freeze Worker pause and fault lifecycle
         if: runner.os == 'Linux'
         run: |

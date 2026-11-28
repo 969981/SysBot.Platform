@@ -11,6 +11,13 @@ FreezeBlock* freezes;
 /* Protected by the caller's existing freezeMutex; all map mutations are here. */
 static size_t active_count,slot_limit;
 
+void freeze_reindex_live(void)
+{
+    active_count=slot_limit=0;
+    if(!freezes)return;
+    for(size_t i=0;i<FREEZE_DIC_LENGTH;i++)
+        if(freezes[i].state){active_count++;slot_limit=i+1;}
+}
 void initFreezes(void)
 {
     freezes = calloc(FREEZE_DIC_LENGTH, sizeof(FreezeBlock));
