@@ -62,3 +62,6 @@ Phase 8C follow-up: independent ACNH adapter project (explicit JPEG decoder, RGB
 
 ## V2.6 RC1
 51a5746: 26/28 jobs passed (25/25 core plus ACNH bundled); historical replacement still failed. Added 2.6.0-rc.1 review-only six-target artifact staging, five platform install modes, SDK/CLI versions, ACNH delegate decoder bridge and sequence serialization, read-only device soak CLI. Actual decoder and old bot migration, HOME candidate, hardware and release review remain pending. No main merge or tag/publication.
+
+## ACNH 2026 DLL audit
+Actual binary metadata: 87552 bytes, 117 TypeDef, 570 MethodDef, 621 fields, 49 properties. Latest RC1 47 ApiCompat diagnostics unchanged vs V2.5. Added fixed-binary full Cecil inventory + normalized IL comparison and ILSpy project/disassembly workflow; results pending. Additive encoder overloads/offset selection, independent RGB24 imaging module (mean, distance, multi-region, reference pixel compare) and synthetic tests. No legacy transport rollback, no external app changes, no actual device use or publication.

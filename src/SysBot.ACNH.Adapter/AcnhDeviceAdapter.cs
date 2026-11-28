@@ -1,5 +1,6 @@
 using SysBot.Base;
 using SysBot.Base.Protocol;
+using SysBot.Platform.Imaging;
 
 namespace SysBot.ACNH.Adapter;
 
@@ -17,27 +18,11 @@ public interface IJpegDecoder
 }
 public static class RegionMatcher
 {
-    private static void Check(RgbFrame frame)
-    {
-        if(frame.Width<1||frame.Height<1||frame.Width>4096||frame.Height>4096||
-            frame.Pixels.Length!=checked(frame.Width*frame.Height*3))
-            throw new ArgumentException("Invalid RGB24 frame dimensions.");
-    }
     public static RegionMatch Compare(RgbFrame actual,RgbFrame expected,PixelRegion region,int channelTolerance)
     {
-        Check(actual);Check(expected);
-        if(actual.Width!=expected.Width||actual.Height!=expected.Height||
-            region.X<0||region.Y<0||region.Width<1||region.Height<1||
-            region.Width>actual.Width-region.X||region.Height>actual.Height-region.Y||
-            channelTolerance<0||channelTolerance>255)
-            throw new ArgumentException("Invalid region, frame dimensions or tolerance.");
-        int matched=0;var a=actual.Pixels.Span;var b=expected.Pixels.Span;
-        for(int y=region.Y;y<region.Y+region.Height;y++)
-            for(int x=region.X;x<region.X+region.Width;x++){
-                int i=3*(y*actual.Width+x);
-                if(Math.Abs(a[i]-b[i])<=channelTolerance&&Math.Abs(a[i+1]-b[i+1])<=channelTolerance&&Math.Abs(a[i+2]-b[i+2])<=channelTolerance)matched++;
-            }
-        return new(matched,checked(region.Width*region.Height));
+        var result=RegionAnalysis.ComparePixels(new(actual.Width,actual.Height,actual.Pixels),
+            new(expected.Width,expected.Height,expected.Pixels),new(region.X,region.Y,region.Width,region.Height),channelTolerance);
+        return new(result.MatchingPixels,result.TotalPixels);
     }
 }
 /// <summary>Composition adapter for new ACNH applications, not an ABI shim for the historical fork.
@@ -61,6 +46,17 @@ public sealed class AcnhDeviceAdapter(SwitchClient client,IJpegDecoder decoder)
             throw new InvalidDataException("Invalid or oversized reference JPEG envelope.");
     }
     public Task<byte[]> ReadMainAsync(ulong offset,int size,CancellationToken token=default)=>client.Memory.ReadMainAsync(offset,size,token);
+    public async Task<bool> MatchScreenColorsAsync(IReadOnlyList<ColorRegionRule> rules,CancellationToken token=default)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        if(rules.Count is <1 or >64)throw new ArgumentException("Expected 1..64 regions.");
+        var snapshot=rules.ToArray();
+        if(snapshot.Any(r=>r.Tolerance is <0 or >255))throw new ArgumentException("Invalid tolerance.");
+        var jpeg=await client.Screen.CaptureAsync(token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        var frame=decoder.Decode(jpeg);
+        return RegionAnalysis.AllRegionsMatch(new(frame.Width,frame.Height,frame.Pixels),snapshot);
+    }
     public async Task<RegionMatch> CompareScreenAsync(RgbFrame reference,PixelRegion region,int tolerance,CancellationToken token=default)
     {
         var jpeg=await client.Screen.CaptureAsync(token).ConfigureAwait(false);

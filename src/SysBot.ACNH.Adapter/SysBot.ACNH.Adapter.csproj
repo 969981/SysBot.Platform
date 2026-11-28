@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../SysBot.Base/SysBot.Base.csproj" />
+    <ProjectReference Include="../SysBot.Platform.Imaging/SysBot.Platform.Imaging.csproj" />
   </ItemGroup>
 </Project>
