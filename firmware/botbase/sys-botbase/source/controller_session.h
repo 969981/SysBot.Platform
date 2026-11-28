@@ -57,4 +57,43 @@ static inline ControllerResult controller_execute(ControllerSession* s,uint32_t 
     }
     s->renewed=now;return HID_APPLIED;
 }
+
+#define HID_SEQUENCE_MAX 16u
+#define HID_SEQUENCE_MAX_MS 1000u
+typedef struct { uint32_t ms; ControllerState state; } ControllerStep;
+typedef bool (*ControllerWait)(void*,uint32_t);
+static inline bool controller_sequence_parse(const uint8_t* p,size_t n,ControllerStep* steps,uint32_t* count)
+{
+    if(!p||!steps||!count||n<28)return false;
+    uint32_t k=hid_u32(p),total=0;
+    if(!k||k>HID_SEQUENCE_MAX||n!=4u+24u*k)return false;
+    for(uint32_t i=0;i<k;i++){
+        const uint8_t* item=p+4+24*i;
+        uint32_t ms=hid_u32(item);
+        if(!ms||ms>250||total>HID_SEQUENCE_MAX_MS-ms)return false;
+        total+=ms;
+        uint8_t state[24]={1};
+        for(unsigned j=4;j<24;j++)state[j]=item[j];
+        ControllerOperation op;
+        if(!controller_parse(state,sizeof(state),&op,&steps[i].state))return false;
+        steps[i].ms=ms;
+    }
+    *count=k;return true;
+}
+/* Caller holds controller lock for the entire bounded sequence. Always
+ * neutralize on completion; never automatically acquire ownership. */
+static inline ControllerResult controller_sequence(ControllerSession* s,uint32_t epoch,uint64_t now,
+    const ControllerStep* steps,uint32_t count,ControllerApply apply,ControllerWait wait,void* ctx)
+{
+    controller_expire(s,now,apply,ctx);
+    if(s->faulted)return HID_DEVICE_FAULT;
+    if(!epoch||s->owner!=epoch)return s->owner?HID_BUSY:HID_NOT_OWNER;
+    for(uint32_t i=0;i<count;i++){
+        if(!apply(ctx,&steps[i].state)||!wait(ctx,steps[i].ms)){
+            (void)controller_clear(s,apply,ctx);s->faulted=true;return HID_DEVICE_FAULT;
+        }
+    }
+    /* Sequence ends neutral and relinquishes lease, preventing stale holds. */
+    return controller_clear(s,apply,ctx)?HID_APPLIED:HID_DEVICE_FAULT;
+}
 #endif

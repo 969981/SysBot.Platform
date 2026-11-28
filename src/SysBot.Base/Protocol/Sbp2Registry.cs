@@ -19,6 +19,8 @@ public enum Sbp2Command : ushort
     WriteMemory = 32,
     WriteBatch = 33,
     HidControl = 48,
+    HidSequence = 49,
+    CaptureScreenshot = 50,
 }
 
 public enum Sbp2Status : ushort
@@ -53,4 +55,6 @@ public enum Sbp2Capability : uint
     DeviceIdentity = 256,
     RuntimeMetrics = 512,
     HidControl = 1024,
+    HidSequence = 2048,
+    Screenshot = 4096,
 }

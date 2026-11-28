@@ -9,6 +9,8 @@
 #include "ntp.h"
 #include "transport.h"
 #include "response.h"
+#include "sbp2_screen.h"
+#include "sbp2_write.h"
 
 /* screen command handlers; dispatch is owned by command_registry.def. */
 
@@ -78,4 +80,15 @@ int command_screenOn(int argc, char** argv)
             lblExit();
         }
     return 0;
+}
+
+/* The caller owns a budgeted response lease. No second large allocation.
+ * Capture into the aligned allocation start, then prepend the actual size. */
+bool sbp2_capture_jpeg(uint8_t* out,size_t capacity)
+{
+    if(!out||capacity!=SBP2_SCREEN_CAP)return false;
+    u64 size=0;
+    Result rc=capsscCaptureForDebug(out,SBP2_JPEG_CAP,&size);
+    if(R_FAILED(rc)||size>SBP2_JPEG_CAP||!sbp2_jpeg_valid(out,(size_t)size))return false;
+    memmove(out+4,out,(size_t)size);sw_put32(out,(uint32_t)size);return true;
 }

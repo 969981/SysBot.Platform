@@ -7,6 +7,7 @@ static bool fail_read;
 static bool backend(void* context,const Sbp2ReadPlan* plan,uint8_t* out,size_t size)
 {
     (void)context; calls++; assert(plan->bytes==size);
+    if(plan->command==SBP2_CMD_CAPTURE_SCREENSHOT){memset(out,0,size);out[0]=4;out[4]=255;out[5]=216;out[6]=255;out[7]=217;return !fail_read;}
     memset(out,0x5a,size);return !fail_read;
 }
 static unsigned nibble(char c){return c>='a'?(unsigned)(c-'a'+10):(unsigned)(c-'0');}
@@ -40,6 +41,7 @@ int main(int argc,char** argv)
     assert(sbp2_dispatch(&s,&req,read,12,&res,out,sizeof(out),backend,NULL)&&res.status==SBP2_STATUS_UNSUPPORTED_COMMAND&&calls==2);
     assert(sbp2_dispatch(&s,&req,read,12,&res,out,sizeof(out),backend,NULL)&&res.status==SBP2_STATUS_INVALID_SESSION&&s.closed);
     assert(!sbp2_dispatch(&s,&req,read,12,&res,out,sizeof(out),backend,NULL));
+    fail_read=false; /* Isolate prior injected failure. */
     Sbp2Session extended;
     assert(sbp2_session_init(&extended,43,SBP2_CAP_HID_CONTROL|SBP2_CAP_RUNTIME_METRICS,1024));
     uint8_t ext_hello[]={0,6,0,0,0,4,0,0},hid[24]={0},metrics[144];
@@ -51,5 +53,14 @@ int main(int argc,char** argv)
     assert(sbp2_dispatch(&extended,&req,hid,24,&res,out,sizeof(out),backend,NULL)&&res.status==SBP2_STATUS_INVALID_ARGUMENT);
     req.request_id=4;req.command=SBP2_CMD_GET_RUNTIME_METRICS;req.payload_length=0;
     assert(sbp2_dispatch(&extended,&req,NULL,0,&res,metrics,sizeof(metrics),backend,NULL)&&res.status==0&&res.payload_length==144);
+    static uint8_t screenshot[512004];
+    Sbp2Session screen;assert(sbp2_session_init(&screen,44,SBP2_CAP_SCREENSHOT,SBP2_MAX_PAYLOAD));
+    uint8_t screen_hello[]={0,16,0,0,0,0,32,0};
+    req=(Sbp2Header){.request_id=1,.command=SBP2_CMD_HELLO,.payload_length=8};
+    assert(sbp2_dispatch(&screen,&req,screen_hello,8,&res,out,sizeof(out),backend,NULL)&&screen.capabilities==SBP2_CAP_SCREENSHOT);
+    req=(Sbp2Header){.request_id=2,.command=SBP2_CMD_CAPTURE_SCREENSHOT,.session_epoch=44};
+    assert(sbp2_dispatch(&screen,&req,NULL,0,&res,screenshot,sizeof(screenshot),backend,NULL)&&res.status==0&&res.payload_length==8);
+    req.request_id=3;fail_read=true;
+    assert(sbp2_dispatch(&screen,&req,NULL,0,&res,screenshot,sizeof(screenshot),backend,NULL)&&res.status==SBP2_STATUS_READ_FAILED&&!res.payload_length);
     puts("SBP/2 payload vectors, handshake, dispatch, failures and replay rejection passed");return 0;
 }

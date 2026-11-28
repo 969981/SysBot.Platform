@@ -16,7 +16,9 @@
     "ReadPointerBatch": 21,
     "WriteMemory": 32,
     "WriteBatch": 33,
-    "HidControl": 48
+    "HidControl": 48,
+    "HidSequence": 49,
+    "CaptureScreenshot": 50
   },
   "statuses": {
     "Ok": 0,
@@ -45,6 +47,8 @@
     "DualTransport": 128,
     "DeviceIdentity": 256,
     "RuntimeMetrics": 512,
-    "HidControl": 1024
+    "HidControl": 1024,
+    "HidSequence": 2048,
+    "Screenshot": 4096
   }
 }

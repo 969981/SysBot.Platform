@@ -11,6 +11,7 @@
 #include "request_scheduler.h"
 #include "sbp2_write.h"
 #include "controller_session.h"
+#include "sbp2_screen.h"
 #include <fcntl.h>
 #include <arpa/inet.h>
 #include <netinet/tcp.h>
@@ -35,6 +36,11 @@ extern void binary_controller_shutdown(void);
 extern bool sbp2_device_read(void*,const Sbp2ReadPlan*,uint8_t*,size_t);
 
 typedef struct { bool usb; int fd; } Channel;
+extern bool sbp2_capture_jpeg(uint8_t*,size_t);
+static bool sequence_wait(void* ignored,uint32_t ms)
+{
+    (void)ignored;runtime_sleep((uint64_t)ms*1000000u);return !atomic_load(&runtimeStopping);
+}
 static bool runtime_backend(void* context,const Sbp2ReadPlan* plan,uint8_t* out,size_t n)
 {
     DeviceSession* device=context;
@@ -50,6 +56,15 @@ static bool runtime_backend(void* context,const Sbp2ReadPlan* plan,uint8_t* out,
         for(size_t i=0;i<sizeof(values)/sizeof(values[0]);i++)
             for(unsigned j=0;j<8;j++)out[8*i+j]=(uint8_t)(values[i]>>(8*j));
         return true;
+    }
+    if(plan->command==SBP2_CMD_CAPTURE_SCREENSHOT)return sbp2_capture_jpeg(out,n);
+    if(plan->command==SBP2_CMD_HID_SEQUENCE){
+        ControllerStep steps[HID_SEQUENCE_MAX];uint32_t count;
+        if(!hid_enabled||!device||n!=4||!controller_sequence_parse(plan->payload,plan->payload_length,steps,&count))return false;
+        mutexLock(&controller_mutex);
+        ControllerResult result=controller_sequence(&controller,device->protocol.epoch,controller_now_ns(),steps,count,binary_controller_apply,sequence_wait,NULL);
+        mutexUnlock(&controller_mutex);
+        sw_put32(out,(uint32_t)result);return true;
     }
     if(plan->command==SBP2_CMD_HID_CONTROL){
         ControllerOperation op;ControllerState value;
@@ -87,7 +102,7 @@ static bool serve(Channel c)
     uint32_t epoch;
     DeviceSession device;
     if(!device_epoch_next(&epoch_counter,&epoch) ||
-       !device_session_open(&device,c.usb?DEVICE_USB:DEVICE_TCP,epoch,SBP2_READ_CAPS|SBP2_META_CAPS|(dual_enabled?SBP2_CAP_DUAL_TRANSPORT:0)|(write_enabled?SBP2_WRITE_CAPS:0)|SBP2_CAP_RUNTIME_METRICS|(hid_enabled?SBP2_CAP_HID_CONTROL:0),SBP2_MAX_PAYLOAD))return false;
+       !device_session_open(&device,c.usb?DEVICE_USB:DEVICE_TCP,epoch,SBP2_READ_CAPS|SBP2_META_CAPS|(dual_enabled?SBP2_CAP_DUAL_TRANSPORT:0)|(write_enabled?SBP2_WRITE_CAPS:0)|SBP2_CAP_RUNTIME_METRICS|SBP2_CAP_SCREENSHOT|(hid_enabled?(SBP2_CAP_HID_CONTROL|SBP2_CAP_HID_SEQUENCE):0),SBP2_MAX_PAYLOAD))return false;
     mutexLock(&scheduler_mutex);active_sessions++;total_sessions++;mutexUnlock(&scheduler_mutex);
     while(!atomic_load(&runtimeStopping)) {
         uint8_t header[SBP2_HEADER_SIZE];
