@@ -380,14 +380,18 @@ public sealed class Sbp2TransportTests
     public async Task FreezeTransportExplicitOptInAndLostAckReconciliation()
     {
         var usb=new BinaryUsb{EnableWrites=true,EnableFreeze=true};
-        using var denied=new Sbp2SwitchTransport(usb,true);
+        var denied=new Sbp2SwitchTransport(usb,true);
+        try{
         await denied.ConnectAsync();
         Assert.That((denied.Negotiated!.Value.Capabilities&Sbp2Capability.FreezeOwnership)==0,Is.True);
         var acquire=new Sbp2FreezeRequest(Sbp2FreezeOperation.Acquire,new(1,2),3,1,new(4,5));
         int requests=usb.Requests;
         Assert.ThrowsAsync<InvalidOperationException>(async()=>await denied.FreezeOwnershipAsync(acquire));
-        Assert.That(usb.Requests,Is.EqualTo(requests));denied.Disconnect();
-        using var transport=new Sbp2SwitchTransport(usb,true,true);
+        Assert.That(usb.Requests,Is.EqualTo(requests));
+        }finally{denied.Disconnect();}
+        var acquire=new Sbp2FreezeRequest(Sbp2FreezeOperation.Acquire,new(1,2),3,1,new(4,5));
+        var transport=new Sbp2SwitchTransport(usb,true,true);
+        try{
         await transport.ConnectAsync();
         Assert.That((transport.Negotiated!.Value.Capabilities&Sbp2Capability.FreezeOwnership)!=0,Is.True);
         usb.DropFreezeAck=true;
@@ -403,5 +407,6 @@ public sealed class Sbp2TransportTests
         var release=await transport.FreezeOwnershipAsync(acquire with{Operation=Sbp2FreezeOperation.Release,Generation=2});
         Assert.That(release.Evidence,Is.EqualTo(Sbp2FreezeEvidence.Active));
         Assert.That(usb.FreezeOperations,Is.EqualTo(2));
+        }finally{transport.Disconnect();}
     }
 }
