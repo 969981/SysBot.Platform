@@ -28,6 +28,7 @@ jobs:
           /tmp/dhl-kernel-core
           c++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -fno-exceptions -fno-rtti "$d/test_kernel_timing_collector.cpp" -o /tmp/dhl-kernel-collector
           python3 scripts/test_verify_mesosphere_profile.py
+          python3 "$d/test_verify_lab_bundle.py"
           /tmp/dhl-kernel-collector /tmp/dhl-collector-synthetic.bin
           python3 "$d/test_decode_kernel_collector.py" /tmp/dhl-collector-synthetic.bin
           python3 "$d/decode_kernel_collector.py" /tmp/dhl-collector-synthetic.bin --tick-hz 1000000 --operation read --output artifacts/debug-lifecycle/synthetic-kernel-collector.json
@@ -132,9 +133,24 @@ jobs:
           test -s /tmp/dhl-kernel-symbols.txt
           python3 scripts/verify_mesosphere_profile.py --profile "$PROFILE" --symbols /tmp/dhl-kernel-symbols.txt --elf "${elfs[0]}" --image "${images[0]}" --overlay artifacts/mesosphere-research/overlay.json > artifacts/mesosphere-research/profile-proof.json
           cat artifacts/mesosphere-research/profile-proof.json
+          # Separate research-only handoff: require byte-for-byte frozen identity.
+          d=benchmarks/native/debug_lifecycle
+          python3 "$d/verify_lab_bundle.py" --profile "$PROFILE" --proof artifacts/mesosphere-research/profile-proof.json --image "${images[0]}" --elf "${elfs[0]}" > artifacts/mesosphere-research/lab-preflight.json
+          mkdir -p artifacts/mesosphere-lab
+          cp "${images[0]}" artifacts/mesosphere-lab/mesosphere.bin
+          cp "${elfs[0]}" artifacts/mesosphere-lab/kernel.elf
+          cp artifacts/mesosphere-research/{profile-proof.json,lab-preflight.json,source.patch,overlay.json,LICENSE} artifacts/mesosphere-lab/
+          cp "$d"/{frozen_kernel_baseline.json,verify_lab_bundle.py,LAB_CAPTURE.md} artifacts/mesosphere-lab/
+          (cd artifacts/mesosphere-lab && sha256sum mesosphere.bin kernel.elf > SHA256SUMS)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
           name: mesosphere-research-${{ matrix.profile }}
           path: artifacts/mesosphere-research/
           if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mesosphere-lab-frozen-${{ matrix.profile }}
+          path: artifacts/mesosphere-lab/
+          if-no-files-found: error
+          retention-days: 7

@@ -1,0 +1,30 @@
+{
+  "schema": "DHL-frozen-kernel-baseline-v1",
+  "platform_commit": "e39005ae7a58b054ae517fec00af1bcdbaea7a4d",
+  "upstream_commit": "3e8915011e1de89f595462d929c1cc3294470896",
+  "verified_ci": 46131020934,
+  "reproduced_ci": 46131556259,
+  "hardware_verified": false,
+  "profiles": {
+    "disabled": {
+      "image": {
+        "sha256": "88f2b8dc188d6fdbfdc6514b3de080435f026f19eb38c9476ceac96ddff4ffa9",
+        "bytes": 684032
+      },
+      "elf": {
+        "sha256": "619c9e38f3a76203683af584f95827c4099a8aabbe11c2a5cda474b67bd9eb27",
+        "bytes": 39816344
+      }
+    },
+    "enabled": {
+      "image": {
+        "sha256": "c06413e03dd8ee7200ac0b1e188bc2b96fe389e299e6f128df228bb93d68c125",
+        "bytes": 782336
+      },
+      "elf": {
+        "sha256": "4c0e83989a2efd2a7dd9f41a9d8195693701315c7742ae42fe01151578f7501a",
+        "bytes": 39984184
+      }
+    }
+  }
+}
