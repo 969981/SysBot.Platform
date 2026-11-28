@@ -104,9 +104,10 @@ bool freeze_worker_map_v2_dispatch(const uint8_t* p,size_t n,uint8_t* out,size_t
     if(!ownership_map.v2_live&&!bounded_old_table()){ownership_fault();return false;}
     uint64_t heap=0;
     if(!current_heap_size(&heap)){ownership_fault();return false;}
-    FreezeBlock* previous=freezes;
     if(!f2_dispatch(&ownership_map,p,n,out,cap,&ownership_runtime.ownership,ownership_title,heap,&freezes,true))return false;
-    if(freezes!=previous){
+    /* A successful COMMIT is the sole pointer-swap operation. Do not inspect
+     * the old pointer value after the transaction frees its allocation. */
+    if(q.op==F2_COMMIT&&fo_get32(out)==F2_OK&&fo_get32(out+4)==F2_STATE_COMMITTED){
         freeze_reindex_live();
         verified_generation=0;
         freeze_thr_state=Active;

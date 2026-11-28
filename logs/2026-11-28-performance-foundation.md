@@ -194,3 +194,6 @@ Following fdbb086 portable import, connected internal owner/generation state to 
 
 ## Native FreezeMap V2 Worker binding candidate
 b83e28c portable import followed by internal device CSRNG bind, transaction dispatch, O(1) count reindex, map staging/V2 Legacy fence, attached heap preflight, per-generation first-cycle full readback and verified acquire guard. Full 336KiB 84-chunk host worker mock test for commit receipt/lost ACK/no replay, exact outside bytes, readback mismatch isolation, owner release and entropy failure. Legacy/default paths unchanged, no live SBP2 registration or SDK codec migration; CI pending, hardware false.
+
+## Modern SDK native payload alignment
+Imported pinned ownership/MapV2 C# codecs and two NUnit suites, no transport or negotiated capability changes. Hardened successful COMMIT reindex to use operation/result rather than freed-pointer comparison. Historical SDKs unchanged. Exact-head CI pending. Live protocol admission and end-to-end verification still open.

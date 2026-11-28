@@ -3,8 +3,8 @@
 #include "freeze_runtime.h"
 #include "freeze_map_v2_dispatch.h"
 /* Internal reconciliation seam only, not registered on live transport.
- * Caller holds freezeMutex; supplies trusted boot/incarnation. No Map V2,
- * native readback, or device nonce source is enabled here. */
+ * Caller holds freezeMutex. Device bind uses CSRNG; staged Map V2 and
+ * first-generation readback are internal, not negotiated wire capabilities. */
 bool freeze_worker_ownership_bind(FreezeNonce boot,uint64_t incarnation,uint64_t pid,uint64_t title);
 bool freeze_worker_ownership_execute(const FreezeRequest* request,FreezeAck* ack);
 bool freeze_worker_legacy_mutation_begin(void);
