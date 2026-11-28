@@ -32,3 +32,6 @@ Phase 4A follow-up: added TCP fragmented loopback and USB raw endpoint simulatio
 
 ## V2.6 Phase 5B
 7f51f9e passed all 20 CI jobs including Docker. Added portable three-slot FIFO scheduler, reservation held until response release, separate TCP/USB workers and explicit dual2 config, atomic epoch reuse prevention, configured-mode capability and bounded SDK admission. Added scheduler state/budget and SDK saturation/cancellation tests. Hardware service initialization, dual concurrency, native USB shutdown and endurance remain pending. No new mutations or main changes. New CI required.
+
+## V2.6 Phase 5C
+ a8249ea passed 20/20 CI jobs. Added opt-in write modes, bounded strong typed WriteMemory/WriteBatch, full expected process identity, non-overlap preflight, sequential item ACK, optional readback and uncertain outcome handling. SDK requires explicit opt-in, never replays, validates ACK structure; Legacy remains unchanged. Portable C and SDK tests added. No physical write or HOME persistence verification. New CI required.

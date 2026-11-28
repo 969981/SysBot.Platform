@@ -55,6 +55,16 @@ public sealed class Sbp2ClientSession
         if((Negotiated.Capabilities&cap)==0 || Negotiated.MaxPayload<size)throw new NotSupportedException("Metadata capability not negotiated.");
         return Begin(command,0,size);
     }
+    public Sbp2Header BeginWrite(Sbp2Command command,ReadOnlySpan<byte> payload)
+    {
+        if(!Active)throw new InvalidOperationException("Handshake required.");
+        if((Negotiated.Capabilities&Sbp2Capability.WriteAck)==0 || (Negotiated.Capabilities&Sbp2Capability.DeviceIdentity)==0)
+            throw new NotSupportedException("Write ACK capability not negotiated.");
+        if(!Sbp2WriteCodec.TryValidate(command,payload,Negotiated.MaxPayload,out int count,out bool verify))
+            throw new ArgumentException("Invalid write payload.");
+        if(verify && (Negotiated.Capabilities&Sbp2Capability.WriteReadback)==0)throw new NotSupportedException("Write readback not negotiated.");
+        return Begin(command,(uint)payload.Length,(uint)(8+4*count));
+    }
     public Sbp2Header BeginCapabilities()
     {
         if(!Active)throw new InvalidOperationException("Handshake required.");

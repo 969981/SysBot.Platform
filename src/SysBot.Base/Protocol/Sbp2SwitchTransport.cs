@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -17,6 +18,7 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
     private readonly SemaphoreSlim admission=new(16,16);
     private readonly IPAddress? ip;
     private readonly int port;
+    private readonly bool allowWrites;
     private readonly IUsbEndpointChannel? usb;
     private TcpClient? tcp;
     private NetworkStream? stream;
@@ -26,8 +28,10 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
     public BotbaseCapabilities Capabilities { get; }
     public bool Connected=>connected;
     public Sbp2Negotiation? Negotiated=>connected?session?.Negotiated:null;
-    public Sbp2SwitchTransport(SwitchConnectionConfig config,BotbaseProfile profile)
+    public Sbp2SwitchTransport(SwitchConnectionConfig config,BotbaseProfile profile):this(config,profile,false){}
+    public Sbp2SwitchTransport(SwitchConnectionConfig config,BotbaseProfile profile,bool allowWrites)
     {
+        this.allowWrites=allowWrites;
         ArgumentNullException.ThrowIfNull(config);
         Capabilities=new(profile);
         if(!Capabilities.IsBinary || Capabilities.IsTcp!=config.UseCRLF)throw new ArgumentException("Explicit matching binary profile required.");
@@ -41,8 +45,10 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
         }
         else usb=new LibUsbEndpointChannel(port);
     }
-    public Sbp2SwitchTransport(IUsbEndpointChannel endpoint)
+    public Sbp2SwitchTransport(IUsbEndpointChannel endpoint):this(endpoint,false){}
+    public Sbp2SwitchTransport(IUsbEndpointChannel endpoint,bool allowWrites)
     {
+        this.allowWrites=allowWrites;
         usb=endpoint??throw new ArgumentNullException(nameof(endpoint));
         Capabilities=new(BotbaseProfile.PlatformUsb2);
     }
@@ -62,7 +68,7 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
                 await tcp.ConnectAsync(ip!,port,deadline.Token).ConfigureAwait(false);stream=tcp.GetStream();
             }
             session=new();
-            var header=session.BeginHello(Sbp2PayloadCodec.ReadCapabilities|Sbp2Capability.DeviceIdentity|Sbp2Capability.Metrics|Sbp2Capability.DualTransport,Sbp2FrameCodec.MaxPayload,out var payload);
+            var header=session.BeginHello(Sbp2PayloadCodec.ReadCapabilities|Sbp2Capability.DeviceIdentity|Sbp2Capability.Metrics|Sbp2Capability.DualTransport|(allowWrites?(Sbp2Capability.WriteAck|Sbp2Capability.WriteReadback):0),Sbp2FrameCodec.MaxPayload,out var payload);
             await Exchange(header,payload,deadline.Token).ConfigureAwait(false);
             connected=session.Active;
             if(!connected)throw new IOException("SBP/2 handshake failed.");
@@ -145,7 +151,7 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
     }
     // The session object itself is the local connection-generation token,
     // independent of a remote epoch which may repeat after a firmware reboot.
-    private sealed record RequestContext(Sbp2ClientSession Owner,Sbp2Command Command,byte[] Payload,bool Metadata);
+    private sealed record RequestContext(Sbp2ClientSession Owner,Sbp2Command Command,byte[] Payload,bool Metadata,bool Write=false,int Count=0,bool Verify=false);
     private Sbp2ClientSession CaptureOwner()
     {
         var owner=session;
@@ -171,6 +177,21 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
         try {return await ExecuteAsync(new(owner,command,Array.Empty<byte>(),true),token).ConfigureAwait(false);}
         finally {admission.Release();}
     }
+    public async Task<Sbp2WriteAcknowledgement> WriteAcknowledgedAsync(Sbp2DeviceIdentity expected,IReadOnlyList<Sbp2WriteItem> items,bool verify=true,CancellationToken token=default)
+    {
+        if(!allowWrites)throw new InvalidOperationException("Binary mutation is not enabled.");
+        token.ThrowIfCancellationRequested();
+        var owner=CaptureOwner();
+        if(!admission.Wait(0))throw new InvalidOperationException("SBP/2 local request queue full.");
+        try {
+            byte[] payload=Sbp2WriteCodec.Encode(expected,items,verify);
+            int count=checked((int)System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(76)));
+            var command=count==1?Sbp2Command.WriteMemory:Sbp2Command.WriteBatch;
+            var response=await ExecuteAsync(new(owner,command,payload,false,true,count,verify),token).ConfigureAwait(false);
+            return Sbp2WriteCodec.Decode(response,count,verify);
+        }
+        finally {admission.Release();}
+    }
     private async Task<byte[]> ExecuteAsync(RequestContext request,CancellationToken token)
     {
         // The same deadline covers the queue and transfer. Cancellation
@@ -186,12 +207,22 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
             Sbp2Header header;
             try
             {
-                header=request.Metadata?request.Owner.BeginMetadata(request.Command):
+                header=request.Write?request.Owner.BeginWrite(request.Command,request.Payload):request.Metadata?request.Owner.BeginMetadata(request.Command):
                     request.Owner.BeginRead(request.Command,request.Payload);
             }
             catch when(request.Owner.Faulted){CloseCore();throw;}
-            try {return await Exchange(header,request.Payload,deadline.Token).ConfigureAwait(false);}
-            catch(Sbp2CommandException) when(request.Owner.Active){throw;}
+            try {
+                var response=await Exchange(header,request.Payload,deadline.Token).ConfigureAwait(false);
+                if(request.Write)Sbp2WriteCodec.Decode(response,request.Count,request.Verify);
+                return response;
+            }
+            catch(Sbp2CommandException ex) when(request.Owner.Active && (!request.Write ||
+                ex.Status is Sbp2Status.UnsupportedCommand or Sbp2Status.InvalidArgument or Sbp2Status.InternalError)){throw;}
+            catch(Exception ex) when(request.Write)
+            {
+                try {CloseCore();} catch { /* Preserve unknown outcome on cleanup failure. */ }
+                throw new Sbp2WriteOutcomeUnknownException(header.RequestId,header.SessionEpoch,ex);
+            }
             catch {CloseCore();throw;}
         }
         finally {gate.Release();}

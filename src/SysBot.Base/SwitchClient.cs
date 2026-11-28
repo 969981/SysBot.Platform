@@ -16,7 +16,7 @@ public sealed class SwitchClient : IDisposable
     private readonly bool allowMutation;
     private bool disposed;
     public SwitchClient(SwitchConnectionConfig config, BotbaseProfile profile, bool allowMutation = false)
-        : this(new BotbaseCapabilities(profile).IsBinary ? new Sbp2SwitchTransport(config,profile) : new SwitchTransport(config, profile), allowMutation) { }
+        : this(new BotbaseCapabilities(profile).IsBinary ? new Sbp2SwitchTransport(config,profile,allowMutation) : new SwitchTransport(config, profile), allowMutation) { }
     public SwitchClient(ISwitchTransport transport, bool allowMutation = false)
     {
         this.transport = transport ?? throw new ArgumentNullException(nameof(transport));
@@ -114,6 +114,13 @@ public sealed class SwitchClient : IDisposable
                 _ => throw new ArgumentOutOfRangeException(nameof(type))
             };
             return c.Read(cmd, length, token);
+        }
+        public Task<Sbp2WriteAcknowledgement> WriteAcknowledgedAsync(Sbp2DeviceIdentity expected,IReadOnlyList<Sbp2WriteItem> items,bool verify=true,CancellationToken token=default)
+        {
+            c.Check();
+            if(!c.allowMutation)throw new InvalidOperationException("This client is read-only.");
+            var binary=c.Binary??throw new NotSupportedException("SBP/2 binary profile required.");
+            return binary.WriteAcknowledgedAsync(expected,items,verify,token);
         }
         public Task WriteHeapAsync(uint offset, byte[] data, CancellationToken token = default)
         { ValidateWrite(SwitchOffsetType.Heap, offset, data.Length); return c.Send(SwitchCommand.Poke(offset, data, c.Tcp), token); }
