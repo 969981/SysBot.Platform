@@ -7,11 +7,13 @@
 #include "freeze_dispatch.h"
 #include <stdlib.h>
 #include <string.h>
+#include "freeze_worker_metrics.h"
 
 /* All entry points below require freezeMutex, except initialization which runs
  * before workers start. Only explicit binary Freeze capability calls enable/execute hooks. */
 static FreezeRuntime runtime_freeze;
 static F2Transaction runtime_v2;
+static FreezeWorkerMetrics worker_metrics;
 static u64 bound_pid,bound_title;
 static bool same_identity(void){
     u64 pid=0;
@@ -29,6 +31,7 @@ static void enforce_fence(void){
 }
 void runtime_freeze_reset(void){
     f2_transaction_dispose(&runtime_v2);
+    worker_metrics=(FreezeWorkerMetrics){0};
     runtime_freeze=(FreezeRuntime){0};bound_pid=bound_title=0;
 }
 bool runtime_freeze_enable_locked(FreezeNonce boot,uint64_t incarnation,u64 pid,u64 title){
@@ -42,6 +45,25 @@ bool runtime_freeze_enable_locked(FreezeNonce boot,uint64_t incarnation,u64 pid,
 void runtime_freeze_sync_locked(void){
     if(!runtime_freeze.enabled)return;
     fr_sync(&runtime_freeze,same_identity(),observed_mode());enforce_fence();
+}
+bool runtime_freeze_v2_live_locked(void){return runtime_v2.v2_live;}
+uint64_t runtime_freeze_generation_locked(void){return runtime_freeze.ownership.generation;}
+bool runtime_freeze_needs_verify_locked(void){return worker_metrics.verified_generation!=runtime_freeze.ownership.generation;}
+static void update_payload_metrics(void){
+    uint64_t bytes=0,count=0;
+    for(unsigned i=0;i<FREEZE_DIC_LENGTH;i++)if(freezes[i].state){bytes+=freezes[i].size;count++;}
+    fwm_payload(&worker_metrics,bytes,runtime_v2.stage.received,count,runtime_v2.stage.count);
+}
+void runtime_freeze_worker_record_locked(uint64_t ns,uint64_t bytes,uint64_t writes,uint64_t reads,bool ok,uint64_t error,uint64_t verified){
+    fwm_record(&worker_metrics,ns,bytes,writes,reads,ok,error,verified);
+    if(!ok&&!atomic_load(&runtimeStopping)){fo_quarantine(&runtime_freeze.ownership);enforce_fence();}
+}
+bool runtime_freeze_metrics_locked(uint8_t* out,size_t size){
+    if(!runtime_freeze.enabled||!freezes)return false;
+    runtime_freeze_sync_locked();update_payload_metrics();
+    worker_metrics.current_generation=runtime_freeze.ownership.generation;
+    worker_metrics.mode=runtime_freeze.ownership.mode;
+    return fwm_encode(&worker_metrics,out,size);
 }
 bool runtime_freeze_fenced_locked(void){return fr_fenced(&runtime_freeze);}
 bool runtime_freeze_legacy_begin_locked(void){
@@ -171,7 +193,10 @@ bool runtime_freeze_dispatch_locked(uint16_t command,const uint8_t* p,size_t n,u
          * V2-to-V2 replacement stays within two 512 KiB tables. */
         uint32_t count=0,bytes=0;
         if(!runtime_v2.v2_live&&!map_totals(&count,&bytes)){fo_quarantine(&runtime_freeze.ownership);enforce_fence();return false;}
+        update_payload_metrics();
         if(!f2_dispatch(&runtime_v2,p,n,out,capacity,&runtime_freeze.ownership,bound_title,heap,&freezes,valid))return false;
+        if(fo_get32(out)==F2_NO_MEMORY)worker_metrics.alloc_failures++;
+        update_payload_metrics();
         if(fo_get32(out)==F2_OK&&fo_get32(out+4)==F2_STATE_COMMITTED)
             freeze_thr_state=Active;
         runtime_freeze_sync_locked();

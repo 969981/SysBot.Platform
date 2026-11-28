@@ -26,6 +26,7 @@ public enum Sbp2Command : ushort
     FreezeMap = 66,
     FreezeSnapshot = 67,
     FreezeMapV2 = 68,
+    GetFreezeMetrics = 69,
 }
 
 public enum Sbp2Status : ushort

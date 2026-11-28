@@ -3,6 +3,7 @@
 #include "controller_session.h"
 #include "sbp2_screen.h"
 #include "freeze_dispatch.h"
+#include "freeze_worker_metrics.h"
 #include <string.h>
 static uint32_t u32(const uint8_t* p) { return (uint32_t)p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24); }
 static uint64_t u64(const uint8_t* p) { return (uint64_t)u32(p)|((uint64_t)u32(p+4)<<32); }
@@ -144,6 +145,14 @@ bool sbp2_dispatch(Sbp2Session* s,const Sbp2Header* r,const uint8_t* payload,siz
             if(sbp2_jpeg_valid(out+4,size)){response->payload_length=4+size;return true;}
         }
         response->status=SBP2_STATUS_READ_FAILED;return true;
+    }
+    if(r->command==SBP2_CMD_GET_FREEZE_METRICS){
+        if(!(s->capabilities&SBP2_CAP_FREEZE_MAP_V2)||!backend){response->status=SBP2_STATUS_UNSUPPORTED_COMMAND;return true;}
+        if(len){response->status=SBP2_STATUS_INVALID_ARGUMENT;return true;}
+        if(!out||capacity<FREEZE_METRICS_SIZE){response->status=SBP2_STATUS_INTERNAL_ERROR;return true;}
+        Sbp2ReadPlan meta={.command=r->command,.bytes=FREEZE_METRICS_SIZE};
+        if(!backend(context,&meta,out,FREEZE_METRICS_SIZE)){response->status=SBP2_STATUS_READ_FAILED;return true;}
+        response->payload_length=FREEZE_METRICS_SIZE;return true;
     }
     size_t freeze_size=freeze_command_size(r->command);
     if(freeze_size){

@@ -280,6 +280,8 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
         return await FreezeExchangeAsync(Sbp2Command.FreezeMapV2,payload,x=>Sbp2FreezeMapV2Codec.DecodeAck(x,q),
             q.Operation!=Sbp2FreezeMapV2Operation.Status,token).ConfigureAwait(false);
     }
+    public async Task<Sbp2FreezeWorkerMetrics> GetFreezeMetricsAsync(CancellationToken token=default)
+        =>Sbp2FreezeWorkerMetrics.Decode(await MetadataAsync(Sbp2Command.GetFreezeMetrics,token).ConfigureAwait(false));
     public async Task<Sbp2FreezeMapV2Ack> FreezeMapV2Async(Sbp2FreezeMapV2Request q,CancellationToken token=default)
         =>Sbp2FreezeMapV2Codec.DecodeAck(await FreezeMapV2ExchangeAsync(q,token).ConfigureAwait(false),q);
     private async Task<byte[]> ExecuteAsync(RequestContext request,CancellationToken token)

@@ -12,6 +12,11 @@ extern Mutex freezeMutex;
 extern atomic_bool runtimeStopping;
 /* Internal candidate hooks; locked calls require freezeMutex. */
 void runtime_freeze_reset(void);
+bool runtime_freeze_v2_live_locked(void);
+uint64_t runtime_freeze_generation_locked(void);
+bool runtime_freeze_needs_verify_locked(void);
+void runtime_freeze_worker_record_locked(uint64_t ns,uint64_t bytes,uint64_t writes,uint64_t reads,bool ok,uint64_t error,uint64_t verified);
+bool runtime_freeze_metrics_locked(uint8_t* out,size_t size);
 bool runtime_freeze_dispatch_locked(uint16_t command,const uint8_t* payload,size_t length,uint8_t* out,size_t capacity);
 bool runtime_freeze_bind_locked(u64 expected_pid,u64 expected_title,FreezeNonce* boot,uint64_t* incarnation);
 bool runtime_freeze_worker_pid_locked(u64 pid);

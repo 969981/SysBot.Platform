@@ -59,6 +59,10 @@ static bool runtime_backend(void* context,const Sbp2ReadPlan* plan,uint8_t* out,
             for(unsigned j=0;j<8;j++)out[8*i+j]=(uint8_t)(values[i]>>(8*j));
         return true;
     }
+    if(plan->command==SBP2_CMD_GET_FREEZE_METRICS){
+        if(!freeze2_enabled)return false;
+        mutexLock(&freezeMutex);bool ok=runtime_freeze_metrics_locked(out,n);mutexUnlock(&freezeMutex);return ok;
+    }
     if(plan->command==SBP2_CMD_CAPTURE_SCREENSHOT)return sbp2_capture_jpeg(out,n);
     if(freeze_command_size(plan->command)){
         if(!freeze_enabled||!device||n!=freeze_command_size(plan->command)||

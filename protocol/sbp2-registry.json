@@ -23,7 +23,8 @@
     "FreezeOwnership": 65,
     "FreezeMap": 66,
     "FreezeSnapshot": 67,
-    "FreezeMapV2": 68
+    "FreezeMapV2": 68,
+    "GetFreezeMetrics": 69
   },
   "statuses": {
     "Ok": 0,
