@@ -47,6 +47,9 @@ void freeze_worker_configure(bool enable);
 void freeze_worker_log_stats(void);
 void freeze_worker_profile_configure(bool enable);
 void freeze_worker_profile_log(void);
+/* Token read before lock acquisition; record only under the same lock/epoch. */
+uint64_t freeze_profile_dispatch_token(void);
+void freeze_profile_dispatch_record(uint64_t token,const char* line,uint64_t wait_ns,uint64_t hold_ns);
 void freeze_worker_clear_fault(void);
 bool freeze_worker_can_resume(void);
 #endif

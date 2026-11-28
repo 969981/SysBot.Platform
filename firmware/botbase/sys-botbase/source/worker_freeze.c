@@ -1,6 +1,7 @@
 #include "runtime.h"
 #include "freeze.h"
 #include "process_session.h"
+#include "freeze_lock_profile.h"
 #include <stdint.h>
 #include <inttypes.h>
 #include <stdio.h>
@@ -18,11 +19,23 @@ typedef struct {
 static FreezeProfile profile;
 static bool profile_enabled;
 static uint64_t profile_epoch;
+static _Atomic uint64_t dispatch_token;
+static FreezeLockProfile dispatch_profile;
+uint64_t freeze_profile_dispatch_token(void)
+{
+    return atomic_load_explicit(&dispatch_token,memory_order_acquire);
+}
+void freeze_profile_dispatch_record(uint64_t token,const char* line,uint64_t wait_ns,uint64_t hold_ns)
+{
+    if(token && token==freeze_profile_dispatch_token())
+        freeze_lock_record(&dispatch_profile,freeze_lock_is_read(line),wait_ns,hold_ns);
+}
 static uint64_t ns_since(uint64_t tick);
 void freeze_worker_profile_configure(bool enable)
 {
-    if(enable){profile=(FreezeProfile){0};profile_epoch++;}
+    if(enable){profile=(FreezeProfile){0};dispatch_profile=(FreezeLockProfile){0};profile_epoch++;}
     profile_enabled=enable;
+    atomic_store_explicit(&dispatch_token,enable?profile_epoch:0,memory_order_release);
 }
 void freeze_worker_profile_log(void)
 {
@@ -47,6 +60,14 @@ void freeze_worker_profile_log(void)
         profile.write.bytes_attempted,profile.write.bytes_svc_success,
         profile.legacy_cycles,profile.batch_cycles,profile.execute_ns,profile.wait_ns,profile.hold_ns,
         getFreezeCount(false),batch_enabled,batch_fault);
+    printf("FreezeLockProfileV1 epoch=%" PRIu64 " enabled=%d read_calls=%" PRIu64
+        " read_wait_ns=%" PRIu64 " read_hold_ns=%" PRIu64 " read_max_wait_ns=%" PRIu64
+        " read_max_hold_ns=%" PRIu64 " other_calls=%" PRIu64 " other_wait_ns=%" PRIu64
+        " other_hold_ns=%" PRIu64 " other_max_wait_ns=%" PRIu64 " other_max_hold_ns=%" PRIu64 "\n",
+        profile_epoch,profile_enabled,dispatch_profile.read.calls,dispatch_profile.read.wait_ns,
+        dispatch_profile.read.hold_ns,dispatch_profile.read.max_wait_ns,dispatch_profile.read.max_hold_ns,
+        dispatch_profile.other.calls,dispatch_profile.other.wait_ns,dispatch_profile.other.hold_ns,
+        dispatch_profile.other.max_wait_ns,dispatch_profile.other.max_hold_ns);
 }
 static bool profile_write(void* context,uint64_t address,const uint8_t* data,size_t length)
 {
@@ -54,7 +75,7 @@ static bool profile_write(void* context,uint64_t address,const uint8_t* data,siz
 }
 static uint8_t* batch_scratch;
 static void release_scratch(void){free(batch_scratch);batch_scratch=NULL;}
-void freeze_worker_reset(void){release_scratch();batch_enabled=false;batch_fault=false;stats=(FreezeWorkerStats){0};profile=(FreezeProfile){0};profile_enabled=false;profile_epoch=0;}
+void freeze_worker_reset(void){release_scratch();batch_enabled=false;batch_fault=false;stats=(FreezeWorkerStats){0};profile=(FreezeProfile){0};profile_enabled=false;profile_epoch=0;dispatch_profile=(FreezeLockProfile){0};atomic_store(&dispatch_token,0);}
 void freeze_worker_configure(bool enable){if(!batch_fault){batch_enabled=enable;if(!enable)release_scratch();}}
 void freeze_worker_clear_fault(void){release_scratch();batch_fault=false;batch_enabled=false;}
 bool freeze_worker_can_resume(void){return !batch_fault;}

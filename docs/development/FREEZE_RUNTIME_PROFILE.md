@@ -15,3 +15,14 @@ Counters include worker loops, active/absence/grace, attach attempts/success and
 
 ## Physical A/B
 Use a disposable offline test state and same firmware, workload, freezeRate and SDK. First collect Legacy baseline; then separately opt in to batch only after readback/rollback preparation. Start fresh profile per mode, allow startup grace, capture a fixed interval and stop; compare exact successful write counts, readback and SVC bytes, time, lock wait and hold. Record firmware hash, Switch OS/Atmosphere, game/title, workload size/layout, interval and configuration separately. No experimental write replay. Batch failure remains latched until clear/reconfiguration as already implemented. Do not infer kernel internals, physical speedup or island delivery reliability from host fixtures. Host native access test checks 4 guard attempts, 2 actual mock SVC calls (1 failed), 2 rejected guards and byte counters, not real Switch SVC.
+
+## Legacy dispatch lock evidence and offline analyzer
+While FreezeProfile is enabled, a separate FreezeLockProfileV1 snapshot logs read/other dispatch counts, wait/hold totals and maxima. The read class covers peek/peekMulti/absolute/main and pointerPeek variants, not pointer-address queries or screenshot. Legacy dispatch owns freezeMutex across parsing, command execution, response encoding and sink writes. Wait includes all contenders, not solely Freeze; hold includes transport sink, not pure kernel latency. SBP/2 ProcessSession-owned locks are not instrumented here. Epoch token captured before acquisition and matched under the lock; profile changes exclude straddling commands. No timestamp reads in dispatch when disabled. Logging snapshots under lock can perturb timing; sample sparingly. Stats command is not included in its own snapshot. No lock scope change.
+
+Offline tool (no console connection):
+
+```sh
+python scripts/analyze_freeze_profile.py batch.log --elapsed-seconds 60 --baseline legacy.log --baseline-seconds 60 --output freeze-report.json
+```
+
+Supply separate single-runtime logs, capture final stopped snapshots, use externally measured full enabled intervals. Strict field/monotonic/accounting validation; zero denominators return null, missing logs fail. Output raw counters, means, maxima, ratios, warnings, never marks hardware verified. No automatic speedup verdict; compare identical workload and independent readback evidence. Nested durations not additive. Counter reset/reboot logs must be separated; parser cannot distinguish every reboot with reused epoch. No percentiles from cumulative counters. Tests use synthetic logs and portable classification/counters, not real contention or SVC timing.
