@@ -100,6 +100,16 @@ int main(void)
         assert(output[i*2+1]==(uint8_t)alphabet[data[i]&15]);
     }
     assert(output[output_size-1]=='\n');
+    for(size_t n=0;n<=65;n++) {
+        response_bind((ResponseSink){false,capture,NULL});output_size=0;writes=0;
+        response_bytes(data+1,n,true);
+        assert(response_unbind() && output_size==2*n+1);
+        const char* lower="0123456789abcdef";
+        for(size_t i=0;i<n;i++){
+            assert(output[2*i]==(uint8_t)lower[data[i+1]>>4]);
+            assert(output[2*i+1]==(uint8_t)lower[data[i+1]&15]);
+        }
+    }
     char metrics[243];
     perf_record(PERF_READ,perf_now(),true);
     assert(!perf_format(metrics,242));

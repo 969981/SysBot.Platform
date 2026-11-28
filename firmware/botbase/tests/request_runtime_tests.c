@@ -29,7 +29,7 @@ int main(void)
     Sbp2Header h={.request_id=2,.command=SBP2_CMD_READ_MAIN,.payload_length=12,.session_epoch=1};
     RequestContext r={0},s={0},blocked={0};
     assert(request_begin(&r,&tcp,&h));assert(!request_begin(&blocked,&tcp,&h));
-    h.session_epoch=2;assert(request_begin(&s,&usb,&h));assert(r.payload!=s.payload);
+    h.session_epoch=2;assert(request_begin(&s,&usb,&h));assert(r.payload!=s.payload);assert(r.payload==r.inline_payload && s.payload==s.inline_payload);
     const uint8_t body[]={0,1,0,0,0,0,0,0,32,0,0,0};
     memcpy(r.payload,body,12);memcpy(s.payload,body,12);
     assert(!request_received(&r,11));assert(request_received(&r,12));assert(request_received(&s,12));

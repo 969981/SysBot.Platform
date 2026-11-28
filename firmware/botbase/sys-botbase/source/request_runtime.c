@@ -27,9 +27,10 @@ bool request_begin(RequestContext* r,DeviceSession* d,const Sbp2Header* h)
     if(!r || !d || !h || r->state!=REQUEST_EMPTY || d->busy || d->protocol.closed)return false;
     uint8_t encoded[32];
     if(h->flags || !sbp2_encode(h,encoded,sizeof(encoded)) || h->payload_length>SBP2_REQUEST_CAP)return false;
-    uint8_t* payload=h->payload_length?malloc(h->payload_length):NULL;
-    if(h->payload_length && !payload)return false;
-    *r=(RequestContext){.owner=d,.state=REQUEST_RECEIVING,.header=*h,.payload=payload,.length=h->payload_length};
+    uint8_t* payload=h->payload_length>sizeof(r->inline_payload)?malloc(h->payload_length):NULL;
+    if(h->payload_length>sizeof(r->inline_payload) && !payload)return false;
+    *r=(RequestContext){.owner=d,.state=REQUEST_RECEIVING,.header=*h,.length=h->payload_length};
+    r->payload=payload?payload:h->payload_length?r->inline_payload:NULL;
     d->busy=true;return true;
 }
 bool request_received(RequestContext* r,size_t length)
@@ -74,7 +75,7 @@ void request_release(RequestContext* r)
     if(!r || r->state==REQUEST_EMPTY || r->state==REQUEST_RELEASED)return;
     if(r->state!=REQUEST_COMPLETE)device_session_close(r->owner);
     if(r->response.leased)memory_buffer_release(r->response.bytes,r->response.capacity);
-    free(r->payload);
+    if(r->payload && r->payload!=r->inline_payload)free(r->payload);
     if(r->owner)r->owner->busy=false;
     memset(r,0,sizeof(*r));r->state=REQUEST_RELEASED;
 }

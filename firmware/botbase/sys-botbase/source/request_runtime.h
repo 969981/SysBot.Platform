@@ -23,6 +23,7 @@ typedef struct {
     Sbp2Header header;
     uint8_t* payload;
     size_t length;
+    uint8_t inline_payload[128];
     ResponseContext response;
 } RequestContext;
 /* Shared epoch allocator, never wraps or issues zero. */

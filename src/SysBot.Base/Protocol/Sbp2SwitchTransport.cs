@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.Generic;
 using System;
 using System.Diagnostics;
@@ -16,6 +17,9 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
 {
     private readonly SemaphoreSlim gate=new(1,1);
     private readonly SemaphoreSlim admission=new(16,16);
+    // Only Exchange under gate accesses these exact-size buffers.
+    private readonly byte[] requestHeader=new byte[Sbp2FrameCodec.HeaderSize];
+    private readonly byte[] replyHeader=new byte[Sbp2FrameCodec.HeaderSize];
     private readonly IPAddress? ip;
     private readonly int port;
     private readonly bool allowWrites;
@@ -90,9 +94,9 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
     }
     private async Task<byte[]> Exchange(Sbp2Header header,byte[] payload,CancellationToken token)
     {
-        byte[] request=new byte[Sbp2FrameCodec.HeaderSize];
+        byte[] request=requestHeader;
         if(!Sbp2FrameCodec.TryEncode(header,request))throw new InvalidDataException("Invalid request header.");
-        byte[] responseHeader=new byte[Sbp2FrameCodec.HeaderSize];
+        byte[] responseHeader=replyHeader;
         byte[] body;
         Sbp2Header reply;
         if(usb is not null)
@@ -116,8 +120,9 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
                     int pos=0;
                     while(pos<data.Length)
                     {
-                        int n=usb.Read(data,pos,data.Length-pos,Remaining());
-                        if(n<=0 || n>data.Length-pos)throw new IOException("Short USB binary read.");
+                        int count=Math.Min(16*1024,data.Length-pos);
+                        int n=usb.Read(data,pos,count,Remaining());
+                        if(n<=0 || n>count)throw new IOException("Short USB binary read.");
                         pos+=n;
                     }
                 }
@@ -129,8 +134,15 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
         else
         {
             var channel=stream??throw new IOException("TCP binary channel closed.");
-            await channel.WriteAsync(request,token).ConfigureAwait(false);
-            if(payload.Length!=0)await channel.WriteAsync(payload,token).ConfigureAwait(false);
+            // Coalesce header and small bounded request into one TCP write.
+            // USB preserves separate endpoint transfers and exact lengths.
+            int length=request.Length+payload.Length;
+            byte[] packet=ArrayPool<byte>.Shared.Rent(length);
+            try {
+                request.CopyTo(packet,0);payload.CopyTo(packet,request.Length);
+                await channel.WriteAsync(packet.AsMemory(0,length),token).ConfigureAwait(false);
+            }
+            finally {ArrayPool<byte>.Shared.Return(packet,clearArray:true);}
             await channel.ReadExactlyAsync(responseHeader,token).ConfigureAwait(false);
             reply=ValidateReply(header,responseHeader);
             body=new byte[checked((int)reply.PayloadLength)];

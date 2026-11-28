@@ -12,15 +12,18 @@
 #include "sbp2_write.h"
 #include <fcntl.h>
 #include <arpa/inet.h>
+#include <netinet/tcp.h>
 #include "memory_plan.h"
 #include "performance_metrics.h"
 
 /* Largest supported request: 8+40*(8+65*8)=21128. Bound request RAM
  * independently of the negotiated response cap; no raw request heap growth. */
-#define IO_CHUNK (16u*1024u)
+#define USB_IO_CHUNK (16u*1024u)
+#define TCP_IO_CHUNK (64u*1024u)
 static atomic_uint_least32_t epoch_counter;
 static RequestScheduler scheduler;
 static Mutex scheduler_mutex;
+static CondVar scheduler_changed;
 static bool dual_enabled,write_enabled;
 extern bool sbp2_device_read(void*,const Sbp2ReadPlan*,uint8_t*,size_t);
 
@@ -31,7 +34,8 @@ static bool exact(Channel c,void* data,size_t size,bool write)
     uint64_t started=armGetSystemTick();
     while(size) {
         if(atomic_load(&runtimeStopping) || armTicksToNs(armGetSystemTick()-started)>5000000000ULL) return false;
-        size_t n=size>IO_CHUNK?IO_CHUNK:size;
+        size_t cap=c.usb?USB_IO_CHUNK:TCP_IO_CHUNK;
+        size_t n=size>cap?cap:size;
         if(c.usb) {
             size_t got=write?usbCommsWrite(p,n):usbCommsRead(p,n);
             if(!got || got>n) return false;
@@ -76,21 +80,23 @@ static bool serve(Channel c)
         RequestTicket ticket={0};
         mutexLock(&scheduler_mutex);
         bool admitted=scheduler_submit(&scheduler,&ticket,request_response_capacity(&request));
-        mutexUnlock(&scheduler_mutex);
         bool taken=false;
         uint64_t queued=armGetSystemTick();
-        while(admitted && !atomic_load(&runtimeStopping) && armTicksToNs(armGetSystemTick()-queued)<5000000000ULL){
-            mutexLock(&scheduler_mutex);taken=scheduler_take(&scheduler,&ticket);mutexUnlock(&scheduler_mutex);
+        while(admitted && !atomic_load(&runtimeStopping)){
+            uint64_t elapsed=armTicksToNs(armGetSystemTick()-queued);
+            if(elapsed>=5000000000ULL)break;
+            taken=scheduler_take(&scheduler,&ticket);
             if(taken)break;
-            runtime_sleep(1000000);
+            uint64_t remaining=5000000000ULL-elapsed;
+            /* Bounded periodic shutdown check, otherwise wake on ownership changes. */
+            (void)condvarWaitTimeout(&scheduler_changed,&scheduler_mutex,remaining>250000000ULL?250000000ULL:remaining);
         }
-        if(!taken){
-            if(admitted){mutexLock(&scheduler_mutex);scheduler_release(&scheduler,&ticket);mutexUnlock(&scheduler_mutex);}
-            request_release(&request);break;
-        }
+        if(!taken && admitted){scheduler_release(&scheduler,&ticket);condvarWakeAll(&scheduler_changed);}
+        mutexUnlock(&scheduler_mutex);
+        if(!taken){request_release(&request);break;}
         uint64_t start=perf_now();
         bool ok=request_execute(&request,sbp2_device_read,NULL);
-        mutexLock(&scheduler_mutex);scheduler_complete(&scheduler,&ticket);mutexUnlock(&scheduler_mutex);
+        mutexLock(&scheduler_mutex);scheduler_complete(&scheduler,&ticket);condvarWakeAll(&scheduler_changed);mutexUnlock(&scheduler_mutex);
         ResponseContext* response=&request.response;
         if(header_value.command!=SBP2_CMD_GET_PERFORMANCE_METRICS)perf_record(PERF_DISPATCH,start,!ok || response->header.status!=0);
         if(ok) {
@@ -100,7 +106,7 @@ static bool serve(Channel c)
             perf_record(PERF_SINK,start,!ok);
         }
         request_release(&request);
-        mutexLock(&scheduler_mutex);scheduler_release(&scheduler,&ticket);mutexUnlock(&scheduler_mutex);
+        mutexLock(&scheduler_mutex);scheduler_release(&scheduler,&ticket);condvarWakeAll(&scheduler_changed);mutexUnlock(&scheduler_mutex);
         if(!ok || device.protocol.closed)break;
     }
     device_session_close(&device);return false;
@@ -131,6 +137,9 @@ static void tcp_worker(void* ignored)
         if(ready==0 || !(p.revents&POLLIN))continue;
         int fd=accept(binary_listener,NULL,NULL);
         if(fd<0)continue;
+        int yes=1;
+        /* Optional latency tuning; framing and timeouts remain mandatory. */
+        (void)setsockopt(fd,IPPROTO_TCP,TCP_NODELAY,&yes,sizeof(yes));
         struct timeval timeout={.tv_sec=5,.tv_usec=0};
         if(fcntl(fd,F_SETFL,0)>=0 && setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&timeout,sizeof(timeout))==0 &&
            setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&timeout,sizeof(timeout))==0)
@@ -147,7 +156,7 @@ static void usb_worker(void* ignored)
 void sbp2MainLoop(bool usb_mode,bool dual_mode,bool writes)
 {
     dual_enabled=dual_mode;write_enabled=writes;
-    mutexInit(&scheduler_mutex);
+    mutexInit(&scheduler_mutex);condvarInit(&scheduler_changed);
     if(!usb_mode || dual_mode){
         binary_listener=open_listener();
         if(binary_listener<0)return;
