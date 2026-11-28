@@ -387,7 +387,7 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
 
     public async Task PointerPoke(byte[] data, IEnumerable<long> jumps, CancellationToken token)
     {
-        await SendAsync(SwitchCommand.PointerPoke(jumps, data), token).ConfigureAwait(false);
+        await SendOwnedAsync(SwitchCommand.PointerPoke(jumps, data), token).ConfigureAwait(false);
     }
 
     public async Task<ulong> PointerRelative(IEnumerable<long> jumps, CancellationToken token)
@@ -410,7 +410,7 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
     public Task<byte[]> ReadBytesMultiAsync(IReadOnlyDictionary<ulong, int> offsetSizes, CancellationToken token) => ReadMulti(Heap, offsetSizes, token);
 
     public Task<byte[]> ReadRaw(byte[] command, int length, CancellationToken token) =>
-        ReadRawBounded(command, length, MaxTextResponseBytes, token);
+        ReadRawBounded((byte[])command.Clone(), length, MaxTextResponseBytes, token);
 
     // Explicit experimental-firmware diagnostic. Keep the ordinary text limit unchanged.
     public Task<byte[]> GetReadPerfLineAsync(CancellationToken token) =>
@@ -488,7 +488,13 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
     }
 
     /// <summary> Serialize direct button and other no-response commands. </summary>
-    public async ValueTask<int> SendAsync(byte[] buffer, CancellationToken token)
+    public ValueTask<int> SendAsync(byte[] buffer, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(buffer);
+        return SendOwnedAsync((byte[])buffer.Clone(), token);
+    }
+
+    internal async ValueTask<int> SendOwnedAsync(byte[] buffer, CancellationToken token)
     {
         Socket socket = Connection;
         await _commandGate.WaitAsync(token).ConfigureAwait(false);
@@ -855,6 +861,7 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
     {
         // MaximumTransferSize may be 0x5FA0 for reads; outgoing hex pokes must be smaller.
         TransportBounds.ValidateMemoryRange(b.Type, offset, data.Length);
+        data = (byte[])data.Clone();
         if (DelayFactor <= 0) throw new InvalidOperationException("Invalid delay factor.");
         int writeChunkSize = Math.Min(MaximumTransferSize, SafeWiFiWriteChunkBytes);
         if (writeChunkSize <= 0)

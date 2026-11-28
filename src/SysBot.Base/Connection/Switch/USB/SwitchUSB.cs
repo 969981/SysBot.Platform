@@ -17,6 +17,22 @@ public abstract class SwitchUSB : IConsoleConnection
     private readonly byte[] responseHeader = new byte[4];
     private bool skipReadDelay;
     private bool directRawRead;
+    private long sessionGeneration;
+
+    // Capture before scheduling, verify under the same monitor as Open/Close.
+    internal long CaptureSession() => Interlocked.Read(ref sessionGeneration);
+    internal T InSession<T>(long generation, CancellationToken token, Func<T> operation)
+    {
+        lock (_sync)
+        {
+            token.ThrowIfCancellationRequested();
+            if (generation != CaptureSession() || !Connected || !endpoint.IsOpen)
+                throw new IOException("USB connection changed or is closed; queued request rejected.");
+            return operation();
+        }
+    }
+    internal void InSession(long generation, CancellationToken token, Action operation)
+        => InSession(generation, token, () => { operation(); return true; });
 
     protected SwitchUSB(int port) : this(port, new LibUsbEndpointChannel(port)) { }
 
@@ -78,6 +94,7 @@ public abstract class SwitchUSB : IConsoleConnection
     {
         lock (_sync)
         {
+            Interlocked.Increment(ref sessionGeneration);
             Connected = false;
             try { endpoint.Close(); }
             catch (Exception ex) { LogError(ex.Message); }

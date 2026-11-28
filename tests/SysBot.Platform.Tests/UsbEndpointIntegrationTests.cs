@@ -234,6 +234,60 @@ public sealed class UsbEndpointIntegrationTests
     }
 
     [Test]
+    public async Task OldUsbQueueRejectedAfterFaultAndReconnect()
+    {
+        var endpoint = Device();
+        var usb = new SwitchUSBAsync(1, endpoint);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        endpoint.OnRead = () => { entered.Set(); release.Wait(cts.Token); throw new IOException("Injected old session fault"); };
+        usb.Connect();
+        try
+        {
+            var active = usb.GetTitleID(cts.Token);
+            Assert.That(entered.Wait(TimeSpan.FromSeconds(5)), Is.True);
+            var queued = usb.WriteBytesMainAsync(new byte[]{ 0x55 }, 0x10, cts.Token);
+            release.Set();
+            Assert.ThrowsAsync<IOException>(async () => await active);
+            endpoint.OnRead = null;
+            usb.Connect();
+            var error = Assert.ThrowsAsync<IOException>(async () => await queued);
+            Assert.That(error!.Message, Does.Contain("connection changed"));
+            Assert.That(await usb.GetBotbaseVersion(cts.Token), Is.EqualTo("2.5"));
+            Assert.That(endpoint.Commands, Is.EqualTo(new[]{"getTitleID","getVersion"}));
+        }
+        finally { release.Set(); usb.Disconnect(); }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task QueuedRawCommandUsesOwnedSnapshot(bool adapter)
+    {
+        var endpoint = Device();
+        var usb = new SwitchUSBAsync(1, endpoint);
+        var transport = new SwitchTransport(usb);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        endpoint.OnRead = () => { entered.Set(); release.Wait(cts.Token); };
+        usb.Connect();
+        try
+        {
+            var active = usb.GetTitleID(cts.Token);
+            Assert.That(entered.Wait(TimeSpan.FromSeconds(5)), Is.True);
+            byte[] command = Encoding.ASCII.GetBytes("getVersion");
+            Task<byte[]> pending = adapter ? transport.QueryAsync(command, false, cts.Token) : usb.ReadRaw(command, 256, cts.Token);
+            command.AsSpan().Fill((byte)'X');
+            release.Set();
+            await active;
+            Assert.That(await pending, Is.EqualTo("2.5\0"u8.ToArray()));
+            Assert.That(endpoint.Commands, Is.EqualTo(new[]{"getTitleID","getVersion"}));
+        }
+        finally { release.Set(); usb.Disconnect(); }
+    }
+
+    [Test]
     public void SyncFacadeAndFailedOpenUseSameEngine()
     {
         var endpoint = Device();
