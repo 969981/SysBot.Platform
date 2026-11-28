@@ -58,3 +58,23 @@ jobs:
           name: debug-lifecycle-device-candidate
           path: artifacts/debug-lifecycle-device/package/
           if-no-files-found: error
+
+  mesosphere-source-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Check pinned kernel source instrumentation anchors
+        run: |
+          set -euxo pipefail
+          git init /tmp/dhl-atmosphere
+          git -C /tmp/dhl-atmosphere remote add origin https://github.com/Atmosphere-NX/Atmosphere.git
+          git -C /tmp/dhl-atmosphere fetch --depth=1 origin 3e8915011e1de89f595462d929c1cc3294470896
+          git -C /tmp/dhl-atmosphere checkout --detach FETCH_HEAD
+          mkdir -p artifacts/mesosphere-audit
+          python3 scripts/audit_mesosphere_timing.py /tmp/dhl-atmosphere > artifacts/mesosphere-audit/source-anchors.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mesosphere-timing-source-audit
+          path: artifacts/mesosphere-audit/
+          if-no-files-found: error
