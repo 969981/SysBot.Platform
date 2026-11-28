@@ -9,7 +9,7 @@ static bool backend(void* context,const Sbp2ReadPlan* p,uint8_t* out,size_t n){
 }
 static void hello(Sbp2Session* s,uint32_t supported,uint32_t limit){
     assert(sbp2_session_init(s,42,supported,SBP2_MAX_PAYLOAD));
-    uint8_t q[8]={0},out[16];fo_put32(q,SBP2_CAP_FREEZE_OWNERSHIP|SBP2_CAP_WRITE_ACK|SBP2_CAP_DEVICE_IDENTITY);fo_put32(q+4,limit);
+    uint8_t q[8]={0},out[16];fo_put32(q,SBP2_CAP_FREEZE_OWNERSHIP|SBP2_CAP_WRITE_ACK|SBP2_CAP_DEVICE_IDENTITY|SBP2_CAP_FREEZE_MAP_V2);fo_put32(q+4,limit);
     Sbp2Header h={.request_id=1,.command=SBP2_CMD_HELLO,.payload_length=8},a;
     assert(sbp2_dispatch(s,&h,q,8,&a,out,16,backend,NULL)&&a.status==0);
 }
@@ -26,5 +26,9 @@ int main(void){
     assert(sbp2_dispatch(&s,&h,q,48,&a,out,sizeof(out),backend,NULL)&&a.status==SBP2_STATUS_INVALID_ARGUMENT&&calls==1);
     h.request_id++;h.command=SBP2_CMD_FREEZE_MAP;fail=true;
     assert(sbp2_dispatch(&s,&h,q,48,&a,out,sizeof(out),backend,NULL)&&a.status==SBP2_STATUS_OUTCOME_UNKNOWN&&s.closed&&calls==2);
+    fail=false;hello(&s,caps|SBP2_CAP_FREEZE_MAP_V2,SBP2_MAX_PAYLOAD);
+    assert(!(s.capabilities&SBP2_CAP_FREEZE_MAP_V2));
+    h.request_id=2;h.command=SBP2_CMD_FREEZE_MAP_V2;h.payload_length=48;
+    assert(sbp2_dispatch(&s,&h,q,48,&a,out,sizeof(out),backend,NULL)&&a.status==SBP2_STATUS_UNSUPPORTED_COMMAND&&calls==2);
     puts("freeze dispatcher: opt-in, dependencies, snapshot capacity, malformed request, uncertain mutation passed");return 0;
 }
