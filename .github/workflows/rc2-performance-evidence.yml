@@ -1,15 +1,6 @@
 name: V2.6 RC2 performance evidence
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - 'src/SysBot.Base/**'
-      - 'benchmarks/LegacyAssemblyBench/**'
-      - 'benchmarks/UsbWorkerBench/**'
-      - 'scripts/validate_rc2_evidence.py'
-      - '.github/workflows/legacy-rc2-benchmark.yml'
-      - '.github/workflows/usb-worker-benchmark.yml'
-      - '.github/workflows/rc2-performance-evidence.yml'
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read

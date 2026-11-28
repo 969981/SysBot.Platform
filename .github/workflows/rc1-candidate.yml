@@ -1,4 +1,4 @@
-name: V2.6 RC1 candidate artifacts
+name: V2.6 RC2 candidate artifacts
 on:
   pull_request:
     branches: [main]
@@ -6,8 +6,10 @@ on:
 permissions:
   contents: read
 jobs:
+  performance:
+    uses: ./.github/workflows/rc2-performance-evidence.yml
   build:
-    name: RC1 / ${{ matrix.target }}
+    name: RC2 / ${{ matrix.target }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     strategy:
@@ -23,6 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - name: Build exact checked out commit
         shell: bash
@@ -31,32 +34,39 @@ jobs:
           TOOLCHAIN: ${{ matrix.toolchain }}
         run: |
           set -euxo pipefail
-          test "$(python3 -c 'import json; print(json.load(open("versions.json"))["firmware"])')" = 2.6.0-rc.1
-          docker build --target "$TOOLCHAIN" -t rc1-local .
-          mkdir -p "$RUNNER_TEMP/rc1"
-          docker run --rm -v "$PWD:/source:ro" -v "$RUNNER_TEMP/rc1:/out" rc1-local "$TARGET"
-          cd "$RUNNER_TEMP/rc1/$TARGET"
+          test "$(python3 -c 'import json; print(json.load(open("versions.json"))["firmware"])')" = 2.6.0-rc.2
+          docker build --target "$TOOLCHAIN" -t rc2-local .
+          mkdir -p "$RUNNER_TEMP/rc2"
+          docker run --rm -v "$PWD:/source:ro" -v "$RUNNER_TEMP/rc2:/out" rc2-local "$TARGET"
+          cd "$RUNNER_TEMP/rc2/$TARGET"
           sha256sum -c SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: rc1-${{ matrix.target }}
-          path: ${{ runner.temp }}/rc1/${{ matrix.target }}/
+          name: rc2-build-${{ matrix.target }}
+          path: ${{ runner.temp }}/rc2/${{ matrix.target }}/
           if-no-files-found: error
           retention-days: 30
   stage:
-    needs: build
+    needs: [build, performance]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          pattern: rc1-*
+          pattern: rc2-build-*
           path: incoming
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: rc2-performance-evidence
+          path: performance-evidence
       - name: Stage exact candidate and verify inventory
-        run: python3 scripts/stage_rc1.py incoming staged "$(git rev-parse HEAD)"
+        run: python3 scripts/stage_rc1.py incoming staged "$(git rev-parse HEAD)" performance-evidence/rc2-evidence.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: V2.6-RC1-review-only
+          name: V2.6-RC2-review-only
           path: staged/
           if-no-files-found: error
           retention-days: 30

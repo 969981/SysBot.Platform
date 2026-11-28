@@ -1,7 +1,7 @@
 {
-  "sdk": "2.6.0-rc.1",
-  "cli": "2.6.0-rc.1",
-  "firmware": "2.6.0-rc.1",
+  "sdk": "2.6.0-rc.2",
+  "cli": "2.6.0-rc.2",
+  "firmware": "2.6.0-rc.2",
   "protocol": "1",
   "supported_protocols": [
     1,

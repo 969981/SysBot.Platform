@@ -77,3 +77,6 @@ a59e8ef 36/38 CI passed; original/V25/RC2 4KiB PokeMain Windows 708.4645/395.198
 
 ## RC2 USB results and TCP dependency fix
 ee0e2fb: 36 passed, 4 failed (two ACNH historical replacement, two TCP benchmark), 1 evidence skipped. Both USB A/B passed. Original TCP seven scenarios passed; V2.5 NLog 5 runtime dependency missing in isolated build output. RC2 TCP not reached. Fixed copy-local runtime dependencies and preflight, added partial checkpoints. USB 4KiB / 8 concurrency / 0ms dedicated throughput +45.1% Windows, +28.7% Linux; sequential slower. Default unchanged. Historical ImageSharp vulnerability warnings confined to isolated benchmark; no decoding. No release/version bump.
+
+## RC2 candidate preparation
+bafdf01: 39/41 jobs passed, both TCP/USB benchmark platforms and aggregate evidence gate passed (46119475909). 150 total rows, 20244 formal samples. 16KiB main read Windows old/V25/RC2 24894.788/765.238/440.834 us; Linux 24386.706/462.126/227.898 us. Windows 8B regression vs V25 noted. Package versions now 2.6.0-rc.2, unchanged CLR identity and wire defaults; candidate stage requires exact head host evidence in same run, review-only. No merge, physical validation or publication. HOME-Live matrix still needs actual runnable CI.
