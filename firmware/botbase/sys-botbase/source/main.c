@@ -29,7 +29,7 @@ void handle_disconnect(void);
 bool usb = false;
 static bool binary_v2 = false;
 static bool dual_v2 = false;
-static bool binary_writes=false;
+static bool binary_writes=false,binary_hid=false;
 static bool usb_initialized=false, socket_initialized=false;
 static Result transport_init_result;
 int fd_count = 0;
@@ -128,7 +128,7 @@ void __appExit(void)
 int main(void)
 {
     if (!runtime_start()) return 1;
-    if (binary_v2) sbp2MainLoop(usb,dual_v2,binary_writes);
+    if (binary_v2) sbp2MainLoop(usb,dual_v2,binary_writes,binary_hid);
     else if (usb) usbMainLoop();
     else wifiMainLoop();
     runtime_stop();
@@ -139,17 +139,22 @@ void botbase_send_text(const char* text) { response_text(text); }
 
 bool isUSB(void)
 {
-    char str[16] = {0};
+    char str[32] = {0};
     FILE* config = fopen("sdmc:/atmosphere/contents/430000000000000B/config.cfg", "r");
     if (config)
     {
         if (fgets(str, sizeof(str), config)) str[strcspn(str, "\r\n")] = 0;
         fclose(config);
         strlwr(str);
-        binary_writes=strcmp(str,"wifi2-write")==0||strcmp(str,"usb2-write")==0||strcmp(str,"dual2-write")==0;
-        dual_v2=strcmp(str,"dual2")==0||strcmp(str,"dual2-write")==0;
-        binary_v2 = binary_writes || dual_v2 || strcmp(str,"wifi2")==0 || strcmp(str,"usb2")==0;
-        if (strcmp(str,"wifi")==0 || strcmp(str,"wifi2")==0||strcmp(str,"wifi2-write")==0) return false;
+        const char* suffix=NULL;
+        if(!strncmp(str,"wifi2",5)||!strncmp(str,"dual2",5))suffix=str+5;
+        else if(!strncmp(str,"usb2",4))suffix=str+4;
+        if(suffix && (!*suffix||!strcmp(suffix,"-write")||!strcmp(suffix,"-hid")||!strcmp(suffix,"-write-hid"))){
+            binary_v2=true;binary_writes=strstr(suffix,"-write")!=NULL;binary_hid=strstr(suffix,"-hid")!=NULL;
+            dual_v2=!strncmp(str,"dual2",5);
+            return strncmp(str,"wifi2",5)!=0;
+        }
+        if(!strcmp(str,"wifi"))return false;
     }
     return true;
 }

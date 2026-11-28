@@ -46,6 +46,8 @@ bool sbp2_known_command(uint16_t command)
         case SBP2_CMD_GET_CAPABILITIES:
         case SBP2_CMD_GET_DEVICE_IDENTITY:
         case SBP2_CMD_GET_PERFORMANCE_METRICS:
+        case SBP2_CMD_GET_RUNTIME_METRICS:
+        case SBP2_CMD_HID_CONTROL:
         case SBP2_CMD_READ_MAIN:
         case SBP2_CMD_READ_HEAP:
         case SBP2_CMD_READ_ABSOLUTE:

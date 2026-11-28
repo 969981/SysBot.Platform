@@ -10,6 +10,7 @@
 #include "util.h"
 #include "request_scheduler.h"
 #include "sbp2_write.h"
+#include "controller_session.h"
 #include <fcntl.h>
 #include <arpa/inet.h>
 #include <netinet/tcp.h>
@@ -24,10 +25,41 @@ static atomic_uint_least32_t epoch_counter;
 static RequestScheduler scheduler;
 static Mutex scheduler_mutex;
 static CondVar scheduler_changed;
-static bool dual_enabled,write_enabled;
+static bool dual_enabled,write_enabled,hid_enabled;
+static Mutex controller_mutex;
+static ControllerSession controller;
+static uint64_t active_sessions,total_sessions;
+extern bool binary_controller_apply(void*,const ControllerState*);
+extern void binary_controller_shutdown(void);
 extern bool sbp2_device_read(void*,const Sbp2ReadPlan*,uint8_t*,size_t);
 
 typedef struct { bool usb; int fd; } Channel;
+static bool runtime_backend(void* context,const Sbp2ReadPlan* plan,uint8_t* out,size_t n)
+{
+    DeviceSession* device=context;
+    if(plan->command==SBP2_CMD_GET_RUNTIME_METRICS){
+        if(n!=SBP2_RUNTIME_METRICS_SIZE)return false;
+        MemoryRuntimeStats m=memory_runtime_stats();
+        mutexLock(&scheduler_mutex);
+        uint64_t values[]={m.live_response,m.peak_response,m.live_heap_response,m.peak_heap_response,
+            m.live_heap_request,m.peak_heap_request,m.allocation_failures,scheduler.count,scheduler.outstanding,
+            scheduler.reserved,scheduler.peak_outstanding,scheduler.peak_reserved,scheduler.admitted,
+            scheduler.completed,scheduler.cancelled,scheduler.running?1u:0u,active_sessions,total_sessions};
+        mutexUnlock(&scheduler_mutex);
+        for(size_t i=0;i<sizeof(values)/sizeof(values[0]);i++)
+            for(unsigned j=0;j<8;j++)out[8*i+j]=(uint8_t)(values[i]>>(8*j));
+        return true;
+    }
+    if(plan->command==SBP2_CMD_HID_CONTROL){
+        ControllerOperation op;ControllerState value;
+        if(!hid_enabled||!device||n!=4||!controller_parse(plan->payload,plan->payload_length,&op,&value))return false;
+        mutexLock(&controller_mutex);
+        ControllerResult result=controller_execute(&controller,device->protocol.epoch,perf_now(),op,&value,binary_controller_apply,NULL);
+        mutexUnlock(&controller_mutex);
+        sw_put32(out,(uint32_t)result);return true;
+    }
+    return sbp2_device_read(NULL,plan,out,n);
+}
 static bool exact(Channel c,void* data,size_t size,bool write)
 {
     uint8_t* p=data;
@@ -54,7 +86,8 @@ static bool serve(Channel c)
     uint32_t epoch;
     DeviceSession device;
     if(!device_epoch_next(&epoch_counter,&epoch) ||
-       !device_session_open(&device,c.usb?DEVICE_USB:DEVICE_TCP,epoch,SBP2_READ_CAPS|SBP2_META_CAPS|(dual_enabled?SBP2_CAP_DUAL_TRANSPORT:0)|(write_enabled?SBP2_WRITE_CAPS:0),SBP2_MAX_PAYLOAD))return false;
+       !device_session_open(&device,c.usb?DEVICE_USB:DEVICE_TCP,epoch,SBP2_READ_CAPS|SBP2_META_CAPS|(dual_enabled?SBP2_CAP_DUAL_TRANSPORT:0)|(write_enabled?SBP2_WRITE_CAPS:0)|SBP2_CAP_RUNTIME_METRICS|(hid_enabled?SBP2_CAP_HID_CONTROL:0),SBP2_MAX_PAYLOAD))return false;
+    mutexLock(&scheduler_mutex);active_sessions++;total_sessions++;mutexUnlock(&scheduler_mutex);
     while(!atomic_load(&runtimeStopping)) {
         uint8_t header[SBP2_HEADER_SIZE];
         if(!c.usb) {
@@ -95,7 +128,7 @@ static bool serve(Channel c)
         mutexUnlock(&scheduler_mutex);
         if(!taken){request_release(&request);break;}
         uint64_t start=perf_now();
-        bool ok=request_execute(&request,sbp2_device_read,NULL);
+        bool ok=request_execute(&request,runtime_backend,&device);
         mutexLock(&scheduler_mutex);scheduler_complete(&scheduler,&ticket);condvarWakeAll(&scheduler_changed);mutexUnlock(&scheduler_mutex);
         ResponseContext* response=&request.response;
         if(header_value.command!=SBP2_CMD_GET_PERFORMANCE_METRICS)perf_record(PERF_DISPATCH,start,!ok || response->header.status!=0);
@@ -109,6 +142,8 @@ static bool serve(Channel c)
         mutexLock(&scheduler_mutex);scheduler_release(&scheduler,&ticket);condvarWakeAll(&scheduler_changed);mutexUnlock(&scheduler_mutex);
         if(!ok || device.protocol.closed)break;
     }
+    if(hid_enabled){mutexLock(&controller_mutex);controller_disconnect(&controller,epoch,binary_controller_apply,NULL);mutexUnlock(&controller_mutex);}
+    mutexLock(&scheduler_mutex);active_sessions--;mutexUnlock(&scheduler_mutex);
     device_session_close(&device);return false;
 }
 /* Two fixed TCP client workers share a nonblocking listener. Every accepted
@@ -153,9 +188,10 @@ static void usb_worker(void* ignored)
     serve((Channel){true,-1});
     /* Fault is isolated to USB until sysmodule restart. TCP remains available. */
 }
-void sbp2MainLoop(bool usb_mode,bool dual_mode,bool writes)
+void sbp2MainLoop(bool usb_mode,bool dual_mode,bool writes,bool hid)
 {
-    dual_enabled=dual_mode;write_enabled=writes;
+    dual_enabled=dual_mode;write_enabled=writes;hid_enabled=hid;
+    mutexInit(&controller_mutex);
     mutexInit(&scheduler_mutex);condvarInit(&scheduler_changed);
     if(!usb_mode || dual_mode){
         binary_listener=open_listener();
@@ -178,12 +214,17 @@ void sbp2MainLoop(bool usb_mode,bool dual_mode,bool writes)
     }
     if(ok){
         flashLed();
-        while(!atomic_load(&runtimeStopping))runtime_sleep(100000000ULL);
+        while(!atomic_load(&runtimeStopping)){
+            if(hid_enabled){mutexLock(&controller_mutex);controller_expire(&controller,perf_now(),binary_controller_apply,NULL);mutexUnlock(&controller_mutex);}
+            runtime_sleep(100000000ULL);
+        }
     }
     atomic_store(&runtimeStopping,true);
+    if(hid_enabled){mutexLock(&controller_mutex);if(controller.owner)(void)controller_clear(&controller,binary_controller_apply,NULL);controller.faulted=true;mutexUnlock(&controller_mutex);}
     for(size_t i=0;i<count;i++){
         if(started[i])threadWaitForExit(&workers[i]);
         if(created[i])threadClose(&workers[i]);
     }
+    if(hid_enabled)binary_controller_shutdown();
     if(binary_listener>=0){close(binary_listener);binary_listener=-1;}
 }

@@ -9,6 +9,7 @@ public enum Sbp2Command : ushort
     GetCapabilities = 2,
     GetDeviceIdentity = 3,
     GetPerformanceMetrics = 4,
+    GetRuntimeMetrics = 5,
     ReadMain = 16,
     ReadHeap = 17,
     ReadAbsolute = 18,
@@ -17,6 +18,7 @@ public enum Sbp2Command : ushort
     ReadPointerBatch = 21,
     WriteMemory = 32,
     WriteBatch = 33,
+    HidControl = 48,
 }
 
 public enum Sbp2Status : ushort
@@ -49,4 +51,6 @@ public enum Sbp2Capability : uint
     WriteReadback = 64,
     DualTransport = 128,
     DeviceIdentity = 256,
+    RuntimeMetrics = 512,
+    HidControl = 1024,
 }
