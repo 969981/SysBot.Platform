@@ -8,6 +8,7 @@
 #include "wire.h"
 #include "response.h"
 #include "util.h"
+#include "read_buffer.h"
 
 
 
@@ -33,23 +34,23 @@ void peek(u64 offset, u64 size)
 {
     if (size > BOTBASE_RESPONSE_CAP || (size && size - 1 > UINT64_MAX - offset)) { response_empty(); return; }
     if (!size) { response_empty(); return; }
-    u8* out = malloc(size);
+    u8* out = read_buffer_acquire(size);
     if (!out) { response_empty(); return; }
-    if (!attach()) { free(out); response_empty(); return; }
+    if (!attach()) { read_buffer_release(out, size); response_empty(); return; }
     Result rc = readMem(out, offset, size);
     detach();
     if (R_FAILED(rc)) response_empty();
     else response_bytes(out, size, false);
-    free(out);
+    read_buffer_release(out, size);
 }
 
 void peekInfinite(u64 offset, u64 size)
 {
     if (size > BOTBASE_RESPONSE_CAP || (size && size - 1 > UINT64_MAX - offset)) { response_empty(); return; }
     if (!size) { response_empty(); return; }
-    u8* out = malloc(size);
+    u8* out = read_buffer_acquire(size);
     if (!out) { response_empty(); return; }
-    if (!attach()) { free(out); response_empty(); return; }
+    if (!attach()) { read_buffer_release(out, size); response_empty(); return; }
     bool ok = true;
     for (u64 pos = 0; pos < size;) {
         u64 n = size - pos > MAX_LINE_LENGTH ? MAX_LINE_LENGTH : size - pos;
@@ -59,7 +60,7 @@ void peekInfinite(u64 offset, u64 size)
     detach();
     if (ok) response_bytes(out, size, false);
     else response_empty();
-    free(out);
+    read_buffer_release(out, size);
 }
 
 void peekMulti(u64* offset, u64* size, u64 count)
@@ -71,9 +72,9 @@ void peekMulti(u64* offset, u64* size, u64 count)
         total += size[i];
     }
     if (!total) { response_empty(); return; }
-    u8* out = malloc(total);
+    u8* out = read_buffer_acquire(total);
     if (!out) { response_empty(); return; }
-    if (!attach()) { free(out); response_empty(); return; }
+    if (!attach()) { read_buffer_release(out, total); response_empty(); return; }
     bool ok = true;
     u64 pos = 0;
     for (u64 i = 0; i < count; ++i) {
@@ -83,7 +84,7 @@ void peekMulti(u64* offset, u64* size, u64 count)
     detach();
     if (ok) response_bytes(out, total, false);
     else response_empty();
-    free(out);
+    read_buffer_release(out, total);
 }
 
 Result readMem(u8* out, u64 offset, u64 size)

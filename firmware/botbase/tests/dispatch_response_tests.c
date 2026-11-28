@@ -7,7 +7,7 @@
 #include <string.h>
 #include <unistd.h>
 
-static uint8_t output[128];
+static uint8_t output[32768];
 static size_t output_size;
 static int writes;
 static bool fail_write;
@@ -88,6 +88,19 @@ int main(void)
     response_bind((ResponseSink){true,capture,NULL}); output_size=0; writes=0;
     response_begin(); response_bool(true);
     assert(writes==1 && output_size==1 && output[0]==1 && response_unbind());
+    static uint8_t input[8193];
+    for (size_t i=0;i<sizeof(input);++i) input[i]=(uint8_t)i;
+    for (int lower=0;lower<=1;++lower) {
+        response_bind((ResponseSink){false,capture,NULL}); output_size=0; writes=0;
+        response_bytes(input,sizeof(input),lower!=0);
+        assert(response_unbind() && output_size==2*sizeof(input)+1 && writes==4);
+        const char* alphabet=lower?"0123456789abcdef":"0123456789ABCDEF";
+        for(size_t i=0;i<sizeof(input);++i) {
+            assert(output[2*i]==(uint8_t)alphabet[input[i]>>4]);
+            assert(output[2*i+1]==(uint8_t)alphabet[input[i]&15]);
+        }
+        assert(output[output_size-1]=='\n');
+    }
     puts("55 registry entries and isolated TCP/USB response sinks passed");
     return 0;
 }

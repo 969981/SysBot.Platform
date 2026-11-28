@@ -607,8 +607,7 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
                 len = delta;
 
             var cmd = b.Peek(offset + (uint)i, len);
-            var bytes = await ReadBytesFromCmdAsync(cmd, len, token).ConfigureAwait(false);
-            bytes.CopyTo(result, i);
+            await ReadBytesFromCmdAsync(cmd, len, token, result, i).ConfigureAwait(false);
             await Task.Delay((MaximumTransferSize / DelayFactor) + BaseDelay, token).ConfigureAwait(false);
         }
         return result;
@@ -617,7 +616,7 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
     internal Task<byte[]> QueryFixedBytesAsync(byte[] command, int length, CancellationToken token)
         => ReadBytesFromCmdAsync(command, length, token);
 
-    private async Task<byte[]> ReadBytesFromCmdAsync(byte[] cmd, int length, CancellationToken token)
+    private async Task<byte[]> ReadBytesFromCmdAsync(byte[] cmd, int length, CancellationToken token, byte[]? destination = null, int destinationOffset = 0)
     {
         if (length < 0 || length > TransportBounds.MaxFrameBytes)
             throw new ArgumentOutOfRangeException(nameof(length));
@@ -677,18 +676,9 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
                                 $"prefixHex={ResponsePrefixHex(buffer.AsSpan(0, received))}. " +
                                 "The LF boundary was consumed; the TCP stream remains synchronized.");
 
-                        for (int i = 0; i < size - 1; i++)
-                        {
-                            byte ch = buffer[i];
-                            if (!((ch >= (byte)'0' && ch <= (byte)'9') ||
-                                  (ch >= (byte)'a' && ch <= (byte)'f') ||
-                                  (ch >= (byte)'A' && ch <= (byte)'F')))
-                                throw new InvalidDataException(
-                                    $"Malformed sys-botbase hex response at character {i}; " +
-                                    $"command={commandName}; frameConsumed=true; reconnect not required.");
-                        }
-
-                        return DecodeResult(buffer.AsMemory(0, size), length);
+                        byte[] result = destination ?? new byte[length];
+                        TcpFrameCodec.DecodeHexInto(buffer.AsSpan(0, size), result.AsSpan(destinationOffset, length), commandName);
+                        return result;
                     }
 
                     received += count;

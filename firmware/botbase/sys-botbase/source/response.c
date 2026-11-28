@@ -47,7 +47,7 @@ void response_bytes(const void* data, size_t size, bool lower_hex)
     if (sink.binary) { write_part(data, size); return; }
     const uint8_t* bytes = data;
     const char* alphabet = lower_hex ? "0123456789abcdef" : "0123456789ABCDEF";
-    char chunk[512];
+    char chunk[8192];
     for (size_t pos = 0; pos < size && !failed;) {
         size_t n = size - pos > sizeof(chunk)/2 ? sizeof(chunk)/2 : size-pos;
         for (size_t i = 0; i < n; ++i) {

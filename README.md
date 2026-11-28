@@ -6,6 +6,7 @@
 
 - [V2.5 变更及兼容性说明](docs/development/V2.5.md)
 - [版本变更记录](CHANGELOG.md)
+- [V2.5.2 兼容性能优化计划](docs/performance/LEGACY_V2.5.2.md)
 
 - [AI 开发规范](AGENTS.md)
 - [上游来源与导入状态](UPSTREAM.md)

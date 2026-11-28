@@ -66,15 +66,36 @@ public static class TcpFrameCodec
         if (frame.Length != checked(expectedBytes * 2 + 1) || frame[^1] != (byte)'\n')
             throw new InvalidDataException("Unexpected TCP hex frame length or missing LF.");
         var bytes = new byte[expectedBytes];
+        DecodePayload(frame, bytes, null);
+        return bytes;
+    }
+
+    internal static void DecodeHexInto(ReadOnlySpan<byte> frame, Span<byte> destination, string commandName)
+    {
+        if (destination.Length > TransportBounds.MaxFrameBytes || frame.Length != checked(destination.Length * 2 + 1) || frame[^1] != (byte)'\n')
+            throw new InvalidDataException("Unexpected TCP hex frame length or missing LF.");
+        DecodePayload(frame, destination, commandName);
+    }
+
+    private static void DecodePayload(ReadOnlySpan<byte> frame, Span<byte> bytes, string? commandName)
+    {
         static int Nibble(byte ch)
         {
             if (ch >= '0' && ch <= '9') return ch - '0';
             if (ch >= 'a' && ch <= 'f') return ch - 'a' + 10;
             if (ch >= 'A' && ch <= 'F') return ch - 'A' + 10;
-            throw new InvalidDataException("Invalid TCP hexadecimal payload.");
+            return -1;
         }
         for (int i = 0; i < bytes.Length; i++)
-            bytes[i] = (byte)((Nibble(frame[2 * i]) << 4) | Nibble(frame[2 * i + 1]));
-        return bytes;
+        {
+            int high = Nibble(frame[2 * i]), low = Nibble(frame[2 * i + 1]);
+            if ((high | low) < 0)
+            {
+                if (commandName is null) throw new InvalidDataException("Invalid TCP hexadecimal payload.");
+                int bad = 2 * i + (high < 0 ? 0 : 1);
+                throw new InvalidDataException($"Malformed sys-botbase hex response at character {bad}; command={commandName}; frameConsumed=true; reconnect not required.");
+            }
+            bytes[i] = (byte)((high << 4) | low);
+        }
     }
 }
