@@ -2,7 +2,7 @@
 
 面向 Nintendo Switch 自有设备的统一通讯、诊断与自动化基础设施。计划在同一仓库内维护 TCP/USB 固件、C# SDK、机器可读协议与中英文接口文档。
 
-**状态：初始化与静态审计阶段，尚无可用 SDK 或固件发布。**
+**状态：SDK 源码与双固件基线已导入；编译验收及实机测试待确认，尚无正式发布。**
 
 - [AI 开发规范](AGENTS.md)
 - [上游来源与导入状态](UPSTREAM.md)
@@ -12,4 +12,7 @@
 
 目标为兼容原版 sys-botbase 与 Koi USB-Botbase，保留两种传输的独立分帧规则。C# SDK 保留 SysBot.Base 命名空间。游戏业务、资源、存档事务和订单系统留在下游应用。
 
-两套公开固件的文本源码快照已导入 firmware/upstream/，42 个文件与上游 Git blob SHA 一致。SDK 导入、迁移测试、构建 CI 仍待完成。未通过实机验证的能力不宣称已支持。仅用于授权设备；原版无认证端口不得暴露公网。
+两套公开固件的文本源码快照已导入 firmware/upstream/，42 个文件与上游 Git blob SHA 一致。SDK 50 个文本文件已迁移，旧 UI PNG 待补齐；两份 TCP 回归测试已移植，CI 已定义，运行结果待确认。未通过实机验证的能力不宣称已支持。仅用于授权设备；原版无认证端口不得暴露公网。
+
+- [TCP / USB 协议审计](docs/protocol/tcp-usb-audit.md)
+- [开发与构建指南](docs/development/BUILD.md)

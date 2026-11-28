@@ -1,0 +1,13 @@
+**/bin/
+**/obj/
+**/build/
+**/TestResults/
+**/*.elf
+**/*.nso
+**/*.nsp
+**/*.npdm
+**/*.map
+*.user
+*.log
+.vs/
+artifacts/

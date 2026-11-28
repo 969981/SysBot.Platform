@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/SysBot.Base/SysBot.Base.csproj" />
+  <Project Path="tests/SysBot.Platform.Tests/SysBot.Platform.Tests.csproj" />
+</Solution>

@@ -4,7 +4,7 @@
 
 本仓库是 Nintendo Switch 自有设备的通讯、诊断与自动化基础设施 Monorepo。目标是统一维护 C/libnx 服务端固件、C#/.NET SDK、TCP/USB 协议、测试、文档与独立发布产物。HOME-Live、ACNH-Platform 等是下游应用，不应反向依赖其业务模型、游戏偏移、存档事务、订单逻辑或私有资源。保持 SysBot.Base 命名空间与现有公开 API 的兼容性；不为通过 CI 而删减现有功能或降低安全校验。
 
-本仓库目前为初始化阶段。下述目录、接口及发布目标为规划，未导入、编译或验收的能力不得描述为已完成。
+本仓库目前为基线验收阶段。下述目录、接口及发布目标为规划，未导入、编译或验收的能力不得描述为已完成。
 
 ## 2. 上游与证据基线
 
@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | TCP 固件 | https://github.com/olliz0r/sys-botbase | ae13548c587b75abf54f32032ad8d52f51eda05e |
 | TCP/USB 固件 | https://github.com/Koi-3088/usb-botbase | 73a0e75f3537b3280e464ce811c8804121a7db5c |
-| C# SDK | 维护者提供的现有 SysBot.Base 子目录 | 导入时记录经批准的 commit 与路径 |
+| C# SDK | 维护者提供的现有 SysBot.Base 子目录 | aaaa4e42eb8f4e1ed099a632f33eeaa4b31848f7 |
 
 前两套固件的源码版本字符串均为 2.5，但不可据此假定其能力或行为完全相同。原版审计发现 50 个顶层命令，Koi 版本发现 53 个（新增 getSwitchTime、setSwitchTime、resetSwitchTime）；这仅是分派器名称计数，不是实机测试结论。configure 的参数与 game 子命令单独建矩阵。
 
@@ -86,3 +86,7 @@ P1：同步 TCP/USB 安全修复 → 补齐专用命令 → capabilities/profile
 P2：CLI、多语言客户端、可控的增强协议、双通讯同时运行可行性、性能基准。
 
 每次只推进可验证的任务。对不确定的偏移、协议字段、命令支持和实机结果标记待验证；最终报告明确已完成、剩余任务、阻塞及证据链接。
+ 
+## 9. 当前构建入口与文档
+
+读取 docs/development/BUILD.md、docs/protocol/tcp-usb-audit.md、UPSTREAM.md 了解当前源码基线与未闭合事项。使用 SysBot.Platform.slnx 执行 .NET 构建与测试，scripts/validate_protocol.py 验证命令清单；CI 为 .github/workflows/baseline-acceptance.yml。Koi USB getBuildID 仅一字节、freezeCount 无帧、时间查询潜在副作用均须保留为待修复问题，不得视为已兼容。
