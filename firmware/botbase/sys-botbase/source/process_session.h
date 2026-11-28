@@ -7,14 +7,16 @@ bool debug_handle_open(Handle* handle,u64 pid);
 void debug_handle_close(Handle* handle);
 Result debug_handle_read(Handle handle,void* output,u64 address,u64 size);
 Result debug_handle_write(Handle handle,const void* data,u64 address,u64 size);
-/* Binary request-local handle, never the Legacy global debughandle.
- * Caller owns the context until end; no copying or retention across requests. */
+/* Request-local handle, never the Legacy global debughandle.
+ * A borrowed lock must already be held by the caller until end. */
 typedef struct {
     Handle handle;
     u64 pid;
     bool locked;
+    bool owns_mutex;
 } ProcessSession;
 bool process_session_begin(ProcessSession* session);
+bool process_session_begin_locked(ProcessSession* session);
 bool process_session_identity(void* context,uint8_t* out,size_t length);
 bool process_session_current(const ProcessSession* session);
 bool process_session_read(void* context,uint64_t address,void* output,size_t length);

@@ -21,7 +21,24 @@ internal static class TcpLoopbackBench
     {
         var b=Pattern(0x9000,16384);b[0]=255;b[1]=216;b[^2]=255;b[^1]=217;return b;
     }
-    private static byte[] Hex(byte[] data)=>Encoding.ASCII.GetBytes(Convert.ToHexString(data)+"\n");
+    private static byte[] Hex(byte[] data)
+    {
+        string? encoder=Environment.GetEnvironmentVariable("BOTBASE_NATIVE_RESPONSE_FIXTURE");
+        if(string.IsNullOrEmpty(encoder))return Encoding.ASCII.GetBytes(Convert.ToHexString(data)+"\n");
+        string input=Path.GetTempFileName(),output=Path.GetTempFileName();
+        try{
+            File.WriteAllBytes(input,data);
+            var info=new ProcessStartInfo(encoder){UseShellExecute=false};
+            info.ArgumentList.Add(input);info.ArgumentList.Add(output);
+            using var process=Process.Start(info)??throw new IOException("Could not start native response fixture.");
+            if(!process.WaitForExit(10000)){process.Kill();throw new TimeoutException("Native response fixture timeout.");}
+            if(process.ExitCode!=0)throw new InvalidDataException("Native response fixture failed.");
+            var bytes=File.ReadAllBytes(output);
+            if(!bytes.AsSpan().SequenceEqual(Encoding.ASCII.GetBytes(Convert.ToHexString(data)+"\n")))
+                throw new InvalidDataException("Native response differs from expected legacy wire.");
+            return bytes;
+        }finally{File.Delete(input);File.Delete(output);}
+    }
     private static ulong Address(string s)
         =>ulong.Parse(s[2..],NumberStyles.HexNumber,CultureInfo.InvariantCulture);
     public static async Task RunAsync(string[] paths,string output)
@@ -139,7 +156,7 @@ internal static class TcpLoopbackBench
             var checkpoint=new{schema=1,environment="localhost_tcp_synthetic",hardware_verified=false,complete=false,completed_versions=labels.Take(index+1).ToArray(),rows};
             File.WriteAllText(Path.Combine(Path.GetDirectoryName(output)!,"tcp-loopback-partial.json"),JsonSerializer.Serialize(checkpoint,new JsonSerializerOptions{WriteIndented=true}));
         }
-        var report=new{schema=1,environment="localhost_tcp_synthetic",hardware_verified=false,client_chunk_bytes=Chunk,base_delay=0,delay_factor=int.MaxValue,tcp_no_delay=true,allocation_bytes_measured=false,notes="Synthetic screenshot envelope, not JPEG decode; latency includes server and host network stack; not physical device performance.",rows};
+        var report=new{schema=1,environment="localhost_tcp_synthetic",native_response_encoder=!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("BOTBASE_NATIVE_RESPONSE_FIXTURE")),hardware_verified=false,client_chunk_bytes=Chunk,base_delay=0,delay_factor=int.MaxValue,tcp_no_delay=true,allocation_bytes_measured=false,notes="Synthetic screenshot envelope, not JPEG decode; latency includes server and host network stack; not physical device performance.",rows};
         string json=JsonSerializer.Serialize(report,new JsonSerializerOptions{WriteIndented=true});File.WriteAllText(output,json);Console.WriteLine(json);
         File.Delete(Path.Combine(Path.GetDirectoryName(output)!,"tcp-loopback-partial.json"));
     }

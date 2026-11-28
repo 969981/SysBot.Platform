@@ -5,6 +5,9 @@ on:
       packaged:
         type: boolean
         default: false
+      native_wire:
+        type: boolean
+        default: false
   workflow_dispatch:
 permissions:
   contents: read
@@ -13,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: ${{ fromJSON(inputs.native_wire && '["ubuntu-latest"]' || '["ubuntu-latest","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -30,6 +33,13 @@ jobs:
         with:
           name: rc2-build-sdk
           path: packaged-sdk
+      - name: Build actual C Legacy response fixture
+        if: inputs.native_wire == true
+        shell: bash
+        run: |
+          s=firmware/botbase/sys-botbase/source
+          cc -std=c11 -Wall -Wextra -Werror -I "$s" firmware/botbase/tests/legacy_response_fixture.c "$s/response.c" "$s/performance_metrics.c" -o "$RUNNER_TEMP/legacy-response-fixture"
+          echo "BOTBASE_NATIVE_RESPONSE_FIXTURE=$RUNNER_TEMP/legacy-response-fixture" >> "$GITHUB_ENV"
       - name: Build and compare three actual assemblies
         env:
           PACKAGED: ${{ inputs.packaged || false }}

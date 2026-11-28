@@ -37,12 +37,14 @@ void process_session_end(ProcessSession* s)
         uint64_t start=perf_now();debug_handle_close(&s->handle);perf_record(PERF_DETACH,start,false);
     }
     s->pid=0;
-    if(s->locked){s->locked=false;mutexUnlock(&freezeMutex);}
+    if(s->locked){s->locked=false;if(s->owns_mutex)mutexUnlock(&freezeMutex);}
+    s->owns_mutex=false;
 }
-bool process_session_begin(ProcessSession* s)
+static bool begin_session(ProcessSession* s,bool acquire_mutex)
 {
-    if(!s || s->locked || s->handle)return false;
-    mutexLock(&freezeMutex);s->locked=true;
+    if(!s || s->locked || s->handle || s->owns_mutex)return false;
+    if(acquire_mutex)mutexLock(&freezeMutex);
+    s->locked=true;s->owns_mutex=acquire_mutex;
     uint64_t start=perf_now();
     bool ok=!atomic_load(&runtimeStopping) && R_SUCCEEDED(pmdmntGetApplicationProcessId(&s->pid)) && s->pid;
     if(ok)ok=debug_handle_open(&s->handle,s->pid)&&process_session_current(s);
@@ -50,6 +52,8 @@ bool process_session_begin(ProcessSession* s)
     if(!ok)process_session_end(s);
     return ok;
 }
+bool process_session_begin(ProcessSession* s){return begin_session(s,true);}
+bool process_session_begin_locked(ProcessSession* s){return begin_session(s,false);}
 bool process_session_read(void* context,uint64_t address,void* out,size_t length)
 {
     ProcessSession* s=context;
