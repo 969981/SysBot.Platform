@@ -80,6 +80,8 @@ public sealed class Sbp2TransportTests
         private bool freezeOwned;
         private byte[]? freezeOwner;
         public bool ChangeFreezeIdentity;
+        public bool EnableAcnhIdentity,ChangeAcnhIdentity;
+        public int AcnhReadOperations;
         public int Requests;
         public Action? BeforeRead;
         public void Open(){IsOpen=true;pending=null;response.Clear();}
@@ -101,15 +103,27 @@ public sealed class Sbp2TransportTests
         {
             var req=pending!.Value;pending=null;Requests++;
             Assert.That(data.Length,Is.EqualTo(req.PayloadLength));
-            if(req.Command==(ushort)Sbp2Command.Hello && (EnableWrites||EnableHid||EnableRuntime||EnableScreenshot||EnableFreeze))
+            if(req.Command==(ushort)Sbp2Command.Hello && (EnableWrites||EnableHid||EnableRuntime||EnableScreenshot||EnableFreeze||EnableAcnhIdentity))
             {
                 var negotiated=Respond(req,data);
-                uint offered=(EnableWrites?0x16fu:15u)|(EnableHid?3072u:0u)|(EnableRuntime?512u:0u)|(EnableScreenshot?4096u:0u)|(EnableFreeze?8192u:0u);
+                uint offered=(EnableWrites?0x16fu:15u)|(EnableHid?3072u:0u)|(EnableRuntime?512u:0u)|(EnableScreenshot?4096u:0u)|(EnableFreeze?8192u:0u)|(EnableAcnhIdentity?256u:0u);
                 BinaryPrimitives.WriteUInt32LittleEndian(negotiated.Body,offered & BinaryPrimitives.ReadUInt32LittleEndian(data));
                 if(EnableScreenshot||EnableFreeze)BinaryPrimitives.WriteUInt32LittleEndian(negotiated.Body.AsSpan(4),2097152);
                 foreach(byte b in Encode(negotiated.Header).Concat(negotiated.Body))response.Enqueue(b);
                 return;
             }
+            if(req.Command==(ushort)Sbp2Command.GetDeviceIdentity&&EnableAcnhIdentity){
+                byte[] identity=new byte[72];
+                BinaryPrimitives.WriteUInt64LittleEndian(identity,ChangeAcnhIdentity?99ul:1ul);
+                BinaryPrimitives.WriteUInt64LittleEndian(identity.AsSpan(8),SysBot.ACNH.Adapter.Sbp2AcnhReadSession.AcnhTitle);
+                BinaryPrimitives.WriteUInt64LittleEndian(identity.AsSpan(16),2);
+                BinaryPrimitives.WriteUInt64LittleEndian(identity.AsSpan(24),4096);
+                BinaryPrimitives.WriteUInt64LittleEndian(identity.AsSpan(32),8192);
+                identity.AsSpan(40).Fill(0xAB);
+                foreach(byte b in Encode(req with{Flags=1,PayloadLength=72}).Concat(identity))response.Enqueue(b);
+                return;
+            }
+            if(EnableAcnhIdentity&&req.Command==(ushort)Sbp2Command.ReadHeap)AcnhReadOperations++;
             if(req.Command==(ushort)Sbp2Command.FreezeIdentity){
                 Assert.That(EnableFreeze,Is.True);Assert.That(data[0],Is.EqualTo(1)); // recovery may only observe
                 byte[] ack=new byte[48];
@@ -459,5 +473,26 @@ public sealed class Sbp2TransportTests
             Assert.That(active.Record.Freeze.State,Is.EqualTo(SysBot.ACNH.Adapter.FreezeLeaseState.Released));
             Assert.That(usb.FreezeOperations,Is.EqualTo(2));
         }finally{transport.Disconnect();if(Directory.Exists(directory))Directory.Delete(directory,true);}
+    }
+
+    [Test]
+    public async Task AcnhReadSessionRejectsIdentityChangeBeforeReadAndNeverReconnects()
+    {
+        string root=Path.Combine(Path.GetTempPath(),"acnh-native-read-"+Guid.NewGuid().ToString("N"));
+        try{
+            var usb=new BinaryUsb{EnableAcnhIdentity=true};
+            using var device=new SysBot.ACNH.Adapter.DeviceLifecycleCoordinator(root).Open("switch","maintenance");
+            var expected=new Sbp2DeviceIdentity(1,SysBot.ACNH.Adapter.Sbp2AcnhReadSession.AcnhTitle,2,4096,8192,string.Concat(Enumerable.Repeat("AB",32)));
+            await using var session=await SysBot.ACNH.Adapter.Sbp2AcnhReadSession.OpenUsbAsync(usb,device,expected);
+            Assert.That(await session.ReadHeapAsync(100,4),Is.EqualTo(new byte[]{0,1,2,3}));
+            Assert.That(usb.AcnhReadOperations,Is.EqualTo(1));
+            usb.ChangeAcnhIdentity=true;
+            Assert.ThrowsAsync<IOException>(async()=>await session.ReadHeapAsync(100,4));
+            Assert.That(usb.AcnhReadOperations,Is.EqualTo(1));Assert.That(usb.IsOpen,Is.False);
+            usb.ChangeAcnhIdentity=false;
+            int requests=usb.Requests;
+            Assert.ThrowsAsync<ObjectDisposedException>(async()=>await session.ReadHeapAsync(100,4));
+            Assert.That(usb.Requests,Is.EqualTo(requests));
+        }finally{if(Directory.Exists(root))Directory.Delete(root,true);}
     }
 }
