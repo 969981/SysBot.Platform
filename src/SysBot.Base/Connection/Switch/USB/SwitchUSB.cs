@@ -12,6 +12,9 @@ public abstract class SwitchUSB : IConsoleConnection
 {
     private readonly object _sync = new();
     private readonly IUsbEndpointChannel endpoint;
+    private readonly Func<byte[], int, int, int, int> readEndpoint;
+    private readonly byte[] requestHeader = new byte[4];
+    private readonly byte[] responseHeader = new byte[4];
     private long generation;
     protected long CaptureGeneration()=>Interlocked.Read(ref generation);
     protected T ExecuteForGeneration<T>(long expected,Func<T> action,CancellationToken token)
@@ -24,6 +27,7 @@ public abstract class SwitchUSB : IConsoleConnection
     protected SwitchUSB(int port, IUsbEndpointChannel endpoint)
     {
         this.endpoint = endpoint ?? throw new ArgumentNullException(nameof(endpoint));
+        readEndpoint = this.endpoint.Read;
         Name = Label = $"USB-{port}";
     }
 
@@ -118,10 +122,10 @@ public abstract class SwitchUSB : IConsoleConnection
         lock (_sync)
         {
             token.ThrowIfCancellationRequested();
-            SendInternal(command);
+            SendInternal(command, token);
             try
             {
-                byte[] data = ReadFrame(token);
+                byte[] data = ReadFrame(token, expectedBytes ?? UsbFrameCodec.MaxResponseBytes);
                 return expectedBytes.HasValue ? UsbFrameCodec.RequireLength(data, expectedBytes.Value) : data;
             }
             catch { Disconnect(); throw; }
@@ -133,7 +137,7 @@ public abstract class SwitchUSB : IConsoleConnection
         lock (_sync)
         {
             token.ThrowIfCancellationRequested();
-            return SendInternal(command);
+            return SendInternal(command, token);
         }
     }
 
@@ -157,12 +161,17 @@ public abstract class SwitchUSB : IConsoleConnection
         }
     }
 
-    private byte[] ReadFrame(CancellationToken token)
+    private void PrepareRead()
     {
         if (!Connected || !endpoint.IsOpen) throw new IOException("USB device not connected.");
         int delay=InitialReadDelayMilliseconds;
         if(delay!=0)Thread.Sleep(delay);
-        return UsbFrameCodec.ReadFrame(endpoint.Read, token: token);
+    }
+
+    private byte[] ReadFrame(CancellationToken token, int maxBytes = UsbFrameCodec.MaxResponseBytes)
+    {
+        PrepareRead();
+        return UsbFrameCodec.ReadFrame(readEndpoint, responseHeader, maxBytes: maxBytes, token: token);
     }
 
     // Forward the legacy binary entry point to the same validated transaction engine.
@@ -193,9 +202,13 @@ public abstract class SwitchUSB : IConsoleConnection
             {
                 token.ThrowIfCancellationRequested();
                 int length = Math.Min(chunkSize, data.Length - i);
-                SendInternal(b.Poke(offset + (ulong)i, data.Slice(i, length), false));
+                SendInternal(b.Poke(offset + (ulong)i, data.Slice(i, length), false), token);
                 if (i + length < data.Length)
-                    Thread.Sleep(chunkSize / DelayFactor + BaseDelay);
+                {
+                    int delay = chunkSize / DelayFactor + BaseDelay;
+                    if (token.CanBeCanceled) { if (token.WaitHandle.WaitOne(delay)) token.ThrowIfCancellationRequested(); }
+                    else Thread.Sleep(delay);
+                }
             }
         }
     }
@@ -204,28 +217,31 @@ public abstract class SwitchUSB : IConsoleConnection
     {
         try
         {
-            byte[] data = ReadFrame(CancellationToken.None);
-            if (data.Length > buffer.Length) throw new InvalidDataException("USB response exceeds destination.");
-            data.CopyTo(buffer, 0);
-            return data.Length;
+            PrepareRead();
+            // Keep caller storage unchanged on incomplete or malformed frames.
+            return UsbFrameCodec.ReadInto(readEndpoint, responseHeader, buffer, direct: false);
         }
         catch { Disconnect(); throw; }
     }
 
-    private int SendInternal(byte[] buffer)
+    private int SendInternal(byte[] buffer, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(buffer);
-        byte[] header = UsbFrameCodec.RequestHeader(buffer.Length);
+        UsbFrameCodec.WriteRequestHeader(requestHeader, buffer.Length);
         // Legacy USB payload excludes CR/LF, firmware inserts them.
         if (Array.IndexOf(buffer, (byte)'\n') >= 0 || Array.IndexOf(buffer, (byte)'\r') >= 0)
             throw new ArgumentException("USB commands must be one unterminated payload.", nameof(buffer));
         if (!Connected || !endpoint.IsOpen) throw new IOException("USB device not connected.");
+        token.ThrowIfCancellationRequested();
         try
         {
-            int n = endpoint.Write(header, 2000);
-            if (n != header.Length) throw new IOException("USB request header short write.");
+            int n = endpoint.Write(requestHeader, 2000);
+            if (n != requestHeader.Length) throw new IOException("USB request header short write.");
+            // After any bytes are sent cancellation leaves the untagged stream uncertain.
+            token.ThrowIfCancellationRequested();
             n = endpoint.Write(buffer, 2000);
             if (n != buffer.Length) throw new IOException("USB request payload short write.");
+            token.ThrowIfCancellationRequested();
             return n;
         }
         catch { Disconnect(); throw; }

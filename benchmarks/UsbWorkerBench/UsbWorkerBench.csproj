@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><Optimize>true</Optimize></PropertyGroup>
   <ItemGroup Condition="'$(CandidateDirectory)' == ''">
-    <ProjectReference Include="../../src/SysBot.Base/SysBot.Base.csproj" />
+    <ProjectReference Include="$(SdkProject)" Condition="'$(SdkProject)' != ''" />
+    <ProjectReference Include="../../src/SysBot.Base/SysBot.Base.csproj" Condition="'$(SdkProject)' == ''" />
   </ItemGroup>
   <ItemGroup Condition="'$(CandidateDirectory)' != ''">
     <Reference Include="SysBot.Base"><HintPath>$(CandidateDirectory)/SysBot.Base.dll</HintPath><Private>true</Private></Reference>

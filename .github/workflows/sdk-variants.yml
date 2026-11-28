@@ -1,7 +1,7 @@
 name: CSharp SDK variants
 on:
   push:
-    branches: [main, 'feat/sdk-variants-integration']
+    branches: [main, 'feat/sdk-variants-integration', 'feat/legacy-usb-fast-v2.6']
     paths: ['sdk-variants/**','src/**','tests/**','.github/workflows/sdk-variants.yml']
   pull_request:
     branches: [main]

@@ -23,8 +23,8 @@ public sealed class SwitchUSBAsync : SwitchUSB, ISwitchConnectionAsync
     public bool DedicatedIoEnabled=>worker!=null;
     private Task<T> Schedule<T>(Func<T> action,CancellationToken token)
     {
-        if(worker==null)return Task.Run(action,token);
         long generation=CaptureGeneration();
+        if(worker==null)return Task.Run(()=>ExecuteForGeneration(generation,action,token),token);
         return worker.Submit(()=>ExecuteForGeneration(generation,action,token),token);
     }
     private Task Schedule(Action action,CancellationToken token)

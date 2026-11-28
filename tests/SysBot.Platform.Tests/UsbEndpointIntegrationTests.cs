@@ -170,6 +170,41 @@ public sealed class UsbEndpointIntegrationTests
     }
 
     [Test]
+    public void TypedReadRejectsOversizedHeaderBeforeReadingPayload()
+    {
+        var endpoint = Device();
+        endpoint.ReadFragment = 4;
+        endpoint.Respond = _ => new byte[4096];
+        int reads = 0;
+        endpoint.OnRead = () => reads++;
+        var usb = new SwitchUSBAsync(1, endpoint);
+        usb.Connect();
+        Assert.ThrowsAsync<InvalidDataException>(async () => await usb.ReadBytesMainAsync(0x10, 2, default));
+        Assert.That(reads, Is.EqualTo(1));
+        Assert.That(usb.Connected, Is.False);
+    }
+
+    [Test]
+    public void RawReadFailureDoesNotPublishPartialBytes()
+    {
+        var endpoint = Device();
+        endpoint.TransformFrame = frame => frame[..5]; // declared 2, only 1 byte arrives
+        var usb = new SwitchUSBSync(1, endpoint);
+        usb.Connect();
+        usb.Send(Encoding.ASCII.GetBytes("peekMain 0x0000000000000010 2"));
+        byte[] destination = { 0xCC, 0xCC };
+        Assert.Catch<Exception>(() => usb.Read(destination));
+        Assert.That(destination, Is.EqualTo(new byte[] { 0xCC, 0xCC }));
+        Assert.That(usb.Connected, Is.False);
+        endpoint.TransformFrame = frame => frame;
+        usb.Connect();
+        usb.Send(Encoding.ASCII.GetBytes("peekMain 0x0000000000000010 2"));
+        Assert.That(usb.Read(destination), Is.EqualTo(2));
+        Assert.That(destination, Is.EqualTo(new byte[] { 1, 2 }));
+        usb.Disconnect();
+    }
+
+    [Test]
     public void SyncFacadeAndFailedOpenUseSameEngine()
     {
         var endpoint = Device();

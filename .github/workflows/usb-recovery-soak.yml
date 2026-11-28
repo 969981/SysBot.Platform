@@ -1,0 +1,54 @@
+name: USB recovery fault soak
+on:
+  push:
+    branches: ['feat/legacy-usb-fast-v2.6']
+    paths: ['src/**','sdk-variants/**','benchmarks/UsbRecoverySoak/**','.github/workflows/usb-recovery-soak.yml']
+  pull_request:
+    branches: [main]
+    paths: ['src/**','sdk-variants/**','benchmarks/UsbRecoverySoak/**','.github/workflows/usb-recovery-soak.yml']
+  workflow_dispatch:
+    inputs:
+      seconds_per_mode:
+        description: "Synthetic soak seconds per scheduler mode (10 to 7200)"
+        required: true
+        default: "3600"
+        type: string
+permissions:
+  contents: read
+jobs:
+  recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 250
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [modern-v26, legacy-v252, acnh-legacy-rc4, rc4-modern-diagnostic]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: 10.0.x
+      - name: Run synthetic fault and explicit recovery soak
+        env:
+          PROFILE: ${{ matrix.profile }}
+          SECONDS_PER_MODE: ${{ inputs.seconds_per_mode || '10' }}
+        run: |
+          set -euo pipefail
+          flags=()
+          case "$PROFILE" in
+            modern-v26) root=src/SysBot.Base ;;
+            legacy-v252) root=sdk-variants/legacy-v252/src/SysBot.Base ;;
+            acnh-legacy-rc4) root=sdk-variants/acnh-rc4/src/SysBot.Base; flags+=(-p:AcnhLegacy=true) ;;
+            rc4-modern-diagnostic) root=sdk-variants/acnh-rc4/src/SysBot.Base ;;
+            *) exit 2 ;;
+          esac
+          mkdir -p artifacts/usb-recovery
+          dotnet run --project benchmarks/UsbRecoverySoak -c Release -p:SdkProject="$PWD/$root/SysBot.Base.csproj" "${flags[@]}" -- "$PROFILE" "$SECONDS_PER_MODE" artifacts/usb-recovery/report.json
+          git rev-parse HEAD > artifacts/usb-recovery/commit.txt
+          python3 -c 'import json,hashlib,pathlib,os; r=json.load(open("artifacts/usb-recovery/report.json")); assert r["hardware_verified"] is False and r["physical_reconnect_verified"] is False and r["profile"]==os.environ["PROFILE"]; assert r["assembly_sha256"]==hashlib.sha256(pathlib.Path("benchmarks/UsbRecoverySoak/bin/Release/net10.0/SysBot.Base.dll").read_bytes()).hexdigest().upper(); assert len(r["rows"])==2 and {x["mode"] for x in r["rows"]}=={"threadpool","dedicated"}; assert all(x["verified"] and x["duration_seconds"]>=r["requested_seconds_per_mode"] and x["cycles"]>0 and all(x[k]==x["cycles"] for k in ("short_headers","short_payloads","ambiguous_mutations","truncated_responses","canceled_after_header","canceled_before_send","mutation_commits")) and x["explicit_opens"]==1+5*x["cycles"] and x["idle_worker_restart"]==(x["mode"]=="dedicated") for x in r["rows"])'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: usb-recovery-${{ matrix.profile }}-${{ github.sha }}
+          path: artifacts/usb-recovery/
+          if-no-files-found: warn

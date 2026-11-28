@@ -91,6 +91,8 @@ jobs:
           s=firmware/botbase/sys-botbase/source
           cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/tests/native_access_mock -I "$s" firmware/botbase/tests/native_access_tests.c "$s/domain_memory.c" "$s/domain_pointer.c" "$s/backend_memory.c" "$s/backend_pointer.c" "$s/process_session.c" "$s/memory_plan.c" "$s/response.c" "$s/performance_metrics.c" "$s/wire.c" "$s/sbp2_session.c" "$s/sbp2_frame.c" -o /tmp/unified-native-access-tests
           /tmp/unified-native-access-tests
+          cc -O2 -std=c11 -Wall -Wextra -Werror -I "$s" firmware/botbase/tests/legacy_usb_io_tests.c "$s/legacy_usb_io.c" "$s/wire.c" "$s/response.c" "$s/performance_metrics.c" -o /tmp/legacy-usb-io-tests
+          /tmp/legacy-usb-io-tests
           cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/sbp2_frame_tests.c firmware/botbase/sys-botbase/source/sbp2_frame.c -o /tmp/sbp2-frame-tests
           /tmp/sbp2-frame-tests protocol/sbp2-header-vectors.tsv
           cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/sbp2_session_tests.c firmware/botbase/sys-botbase/source/sbp2_session.c firmware/botbase/sys-botbase/source/sbp2_frame.c -o /tmp/sbp2-session-tests
@@ -137,6 +139,20 @@ jobs:
         with:
           name: firmware-platform-fast-${{ github.sha }}
           path: dist/platform-fast/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+      - name: Package opt-in Legacy USB fast candidate
+        run: |
+          python3 scripts/package_firmware.py --target platform-usb-fast --output dist/platform-usb-fast --commit "$(git rev-parse HEAD)" --run-id "$GITHUB_RUN_ID"
+          (cd dist/platform-usb-fast && sha256sum -c SHA256SUMS)
+          python3 -c 'import json; from pathlib import Path; a=json.loads(Path("dist/platform/manifest.json").read_text()); b=json.loads(Path("dist/platform-usb-fast/manifest.json").read_text()); assert a["nsp_sha256"]==b["nsp_sha256"] and b["experimental"] and not b["hardware_verified"] and [i["mode"] for i in b["installations"]]==["usb-fast"]'
+      - name: Upload opt-in Legacy USB fast candidate
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: firmware-platform-usb-fast-${{ github.sha }}
+          path: dist/platform-usb-fast/
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
