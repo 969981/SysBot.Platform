@@ -66,6 +66,33 @@ static void socket_checks(void)
     assert(!botbase_tcp_read_line(b[1],&bb,line,&st)&&st.failures==2);
     close(a[0]);close(a[1]);close(b[0]);close(b[1]);
 }
+static void event_socket_checks(void)
+{
+    int a[2],b[2];pair(a);pair(b);
+    TcpReadBuffer ab={0},bb={0};
+    TcpPartialLine ap={0},bp={0};
+    TcpReadStats st={0};
+    assert(botbase_tcp_read_step(a[1],&ab,&ap,&st)==TCP_STEP_WAIT && ap.used==0 && st.failures==0);
+    send_all(a[0],"peek ",5);
+    while(ap.used<5){assert(botbase_tcp_read_step(a[1],&ab,&ap,&st)==TCP_STEP_WAIT);if(ap.used<5)sleep_ms(1);}
+    assert(botbase_tcp_read_step(a[1],&ab,&ap,&st)==TCP_STEP_WAIT && ap.used==5);
+    send_all(b[0],"getVersion\r\n",12);
+    TcpStepStatus peer;
+    do{peer=botbase_tcp_read_step(b[1],&bb,&bp,&st);if(peer==TCP_STEP_WAIT)sleep_ms(1);}while(peer==TCP_STEP_WAIT);
+    assert(peer==TCP_STEP_READY && !strcmp(bp.line,"getVersion"));
+    const char* tail="0x10 2\r\nclick A\n";
+    send_all(a[0],tail,strlen(tail));
+    /* Loopback may split a send. Wait for readiness between bounded steps. */
+    TcpStepStatus status;
+    do{status=botbase_tcp_read_step(a[1],&ab,&ap,&st);if(status==TCP_STEP_WAIT)sleep_ms(1);}while(status==TCP_STEP_WAIT);
+    assert(status==TCP_STEP_READY && !strcmp(ap.line,"peek 0x10 2"));
+    do{status=botbase_tcp_read_step(a[1],&ab,&ap,&st);if(status==TCP_STEP_WAIT)sleep_ms(1);}while(status==TCP_STEP_WAIT);
+    assert(status==TCP_STEP_READY && !strcmp(ap.line,"click A"));
+    send_all(a[0],"partial",7);assert(shutdown(a[0],SHUT_WR)==0);
+    do{status=botbase_tcp_read_step(a[1],&ab,&ap,&st);if(status==TCP_STEP_WAIT)sleep_ms(1);}while(status==TCP_STEP_WAIT);
+    assert(status==TCP_STEP_CLOSED && st.failures==1 && st.lines==3);
+    close(a[0]);close(a[1]);close(b[0]);close(b[1]);
+}
 typedef struct { int fd;unsigned iterations,delay;bool buffered;const char* expected;TcpReadStats stats; } Server;
 static void* serve(void* arg)
 {
@@ -101,8 +128,8 @@ static void run(bool buffered,unsigned delay,unsigned bytes,unsigned iterations,
 }
 int main(void)
 {
-    socket_checks();
-    puts("{\"schema\":1,\"environment\":\"host_ipv4_loopback\",\"hardware_verified\":false,\"synthetic_reply\":true,\"socket_checks\":true,\"rows\":[");
+    socket_checks();event_socket_checks();
+    puts("{\"schema\":1,\"environment\":\"host_ipv4_loopback\",\"hardware_verified\":false,\"synthetic_reply\":true,\"socket_checks\":true,\"event_step_checks\":true,\"rows\":[");
     run(false,0,32,100,false);run(true,0,32,100,true);
     run(false,0,8192,100,true);run(true,0,8192,100,true);
     run(true,50,32,21,true);run(true,5,32,21,true);run(true,0,32,21,true);

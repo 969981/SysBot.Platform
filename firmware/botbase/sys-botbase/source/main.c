@@ -154,6 +154,11 @@ bool isUSB(void)
             dual_v2=!strncmp(str,"dual2",5);
             return strncmp(str,"wifi2",5)!=0;
         }
+        if(!strcmp(str,"wifi-event")){
+            legacyEventDriven=true;
+            mainLoopSleepTime=0; /* explicit mode only; configure can still override */
+            return false;
+        }
         if(!strcmp(str,"wifi"))return false;
     }
     return true;
