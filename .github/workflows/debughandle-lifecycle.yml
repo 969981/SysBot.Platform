@@ -25,7 +25,9 @@ jobs:
           c++ -std=c++17 -O2 -Wall -Wextra -Werror -fno-exceptions -fno-rtti "$d/test_kernel_timing_core.cpp" -o /tmp/dhl-kernel-core
           /tmp/dhl-kernel-core
           c++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -fno-exceptions -fno-rtti "$d/test_kernel_timing_collector.cpp" -o /tmp/dhl-kernel-collector
-          /tmp/dhl-kernel-collector
+          /tmp/dhl-kernel-collector /tmp/dhl-collector-synthetic.bin
+          python3 "$d/test_decode_kernel_collector.py" /tmp/dhl-collector-synthetic.bin
+          python3 "$d/decode_kernel_collector.py" /tmp/dhl-collector-synthetic.bin --tick-hz 1000000 --operation read --output artifacts/debug-lifecycle/synthetic-kernel-collector.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: debug-lifecycle-synthetic-matrix

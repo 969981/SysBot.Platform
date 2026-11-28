@@ -6,12 +6,17 @@ namespace ams::kern::dhl_probe {
     using ::dhl::Stage;
     inline uint64_t Tick(void*) { return static_cast<uint64_t>(KHardwareTimer::GetTick()); }
     inline ::dhl::Collector<128> g_dhl_read_collector{};
+    inline ::dhl::Collector<128> g_dhl_write_collector{};
     struct Profile {
         ::dhl::Request timing;
         bool matched=false;
-        explicit Profile(bool on):timing(Tick,nullptr,on){}
+        bool write;
+        explicit Profile(bool on,bool is_write=false):timing(Tick,nullptr,on),write(is_write){}
         void Finish(bool ok){
-            if(timing.enabled&&matched&&timing.finish(ok))g_dhl_read_collector.publish(timing);
+            if(timing.enabled&&matched&&timing.finish(ok)){
+                auto& collector=write?g_dhl_write_collector:g_dhl_read_collector;
+                collector.publish(timing);
+            }
         }
     };
     class LockTimer {
