@@ -36,7 +36,13 @@ public static class Sbp2PayloadCodec
         var value=(Sbp2Capability)U32(data);
         if((value&Sbp2Capability.PointerPrefixReuse)!=0 && (value&Sbp2Capability.ReadPointer)==0)
             throw new InvalidDataException("Invalid capability dependency.");
-        return new(value,U32(data[4..]));
+        var freeze=Sbp2Capability.FreezeOwnership|Sbp2Capability.FreezeMapV2;
+        var prerequisites=Sbp2Capability.DeviceIdentity|Sbp2Capability.WriteAck;
+        uint max=U32(data[4..]);
+        if((value&freeze)!=0&&((value&prerequisites)!=prerequisites||max<72)||
+           (value&Sbp2Capability.FreezeMapV2)!=0&&((value&Sbp2Capability.FreezeOwnership)==0||max<4176))
+            throw new InvalidDataException("Invalid freeze capability dependency.");
+        return new(value,max);
     }
     public static byte[] EncodeRead(Sbp2MemoryBase kind,Sbp2Range range)
     {

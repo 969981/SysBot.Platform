@@ -200,3 +200,6 @@ Imported pinned ownership/MapV2 C# codecs and two NUnit suites, no transport or 
 
 ## Native Freeze SBP2 admission candidate
 0ace203 all 17 CI passed. Registered IDs 64/65/68/70 and capability dependencies, strict request parser, fixed ACK reservation, unknown mutation session close vs observation failure, device backend under freezeMutex and distinct readback receipt. Firmware still does not advertise new caps. Host TCP/USB channel-model request scheduler tests added. No physical transport or airport acceptance; pending CI.
+
+## Modern typed Freeze transport candidate
+Added independent client allowFreeze, typed operations, negotiated bounds/dependencies, receipt validation inside existing gate, unknown mutation closes without retry. Mock USB SDK tests lost commit ACK, explicit Status after reconnect and malformed ACK isolation, opt-in checks. No firmware advertisement, historical SDK unchanged. Pending CI.
