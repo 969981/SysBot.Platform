@@ -81,6 +81,11 @@ public sealed class SwitchTransport : ISwitchTransport
         Capabilities = new(profile);
         if (Capabilities.UseCRLF) throw new ArgumentException("USB profile required.", nameof(profile));
     }
+    public void ConfigureTcpSocketPerformance(bool noDelay, int? receiveBufferBytes = null, int? sendBufferBytes = null)
+    {
+        if (connection is not SwitchSocketAsync tcp) throw new NotSupportedException("TCP transport required.");
+        tcp.ConfigureSocketPerformance(noDelay, receiveBufferBytes, sendBufferBytes);
+    }
     public BotbaseCapabilities Capabilities { get; }
     public bool Connected => connection.Connected &&
         (connection is not SwitchSocketAsync tcp || !tcp.IsTransportDesynchronized);

@@ -85,10 +85,17 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
         catch (Exception ex) { LogError("Transport fault observer failed: " + ex.GetType().Name); }
     }
 
+    private CancellationTokenSource CreateIoDeadline(CancellationToken token)
+    {
+        if (!token.CanBeCanceled) return new CancellationTokenSource(_responseTimeout);
+        var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(_responseTimeout);
+        return deadline;
+    }
+
     private async Task SendCommandCoreAsync(byte[] command, CancellationToken token)
     {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-        deadline.CancelAfter(_responseTimeout);
+        using var deadline = CreateIoDeadline(token);
         int sent = 0;
         try
         {
@@ -209,6 +216,7 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
         Log("Connecting to device...");
         try
         {
+            ApplySocketPerformance();
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             try
             {
@@ -336,11 +344,7 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
             await SendCommandCoreAsync(SwitchCommand.PixelPeek(), token).ConfigureAwait(false);
             await Task.Delay((Connection.ReceiveBufferSize / DelayFactor) + BaseDelay, token)
                 .ConfigureAwait(false);
-            byte[] data = await FlexRead(token).ConfigureAwait(false);
-            if (data.Length == 0 || data[^1] != (byte)'\n')
-                throw new IOException("Incomplete sys-botbase PixelPeek response.");
-            if ((data.Length - 1) % 2 != 0) throw new InvalidDataException("Odd-length screenshot HEX frame.");
-            return TcpFrameCodec.DecodeHex(data, (data.Length - 1) / 2);
+            return await FlexRead(token).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -416,8 +420,7 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
             RequireSynchronizedTransport();
             await SendCommandCoreAsync(command, token).ConfigureAwait(false);
             // Read the complete newline-delimited reply, not only the legacy hint size.
-            using var responseTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-            responseTimeout.CancelAfter(_responseTimeout);
+            using var responseTimeout = CreateIoDeadline(token);
             byte[] reply;
             try
             {
@@ -569,23 +572,33 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
 
     private async Task<byte[]> FlexRead(CancellationToken token)
     {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-        deadline.CancelAfter(_responseTimeout);
-        using var response = new MemoryStream();
-        byte[] chunk = new byte[8192];
+        using var deadline = CreateIoDeadline(token);
+        byte[] frame = ArrayPool<byte>.Shared.Rent(8192);
+        int used = 0;
         try
         {
-            while (response.Length < MaxPixelResponseBytes)
+            while (used < MaxPixelResponseBytes)
             {
-                int limit = (int)Math.Min(chunk.Length, MaxPixelResponseBytes - response.Length);
-                int received = await Connection.ReceiveAsync(chunk.AsMemory(0, limit),
+                if (used == frame.Length)
+                {
+                    byte[] next = ArrayPool<byte>.Shared.Rent(Math.Min(MaxPixelResponseBytes, checked(frame.Length * 2)));
+                    frame.AsSpan(0, used).CopyTo(next);
+                    ArrayPool<byte>.Shared.Return(frame, clearArray: true);
+                    frame = next;
+                }
+                int limit = Math.Min(8192, Math.Min(frame.Length - used, MaxPixelResponseBytes - used));
+                int received = await Connection.ReceiveAsync(frame.AsMemory(used, limit),
                     SocketFlags.None, deadline.Token).ConfigureAwait(false);
                 if (received <= 0) throw new IOException("PixelPeek response terminated early.");
-                int lf = Array.IndexOf(chunk, (byte)'\n', 0, received);
-                if (lf >= 0 && lf != received - 1)
+                int lf = Array.IndexOf(frame, (byte)'\n', used, received);
+                if (lf >= 0 && lf != used + received - 1)
                     throw new IOException("Unexpected trailing bytes after PixelPeek response.");
-                response.Write(chunk, 0, received);
-                if (lf >= 0) return response.ToArray();
+                used += received;
+                if (lf >= 0)
+                {
+                    if ((used - 1) % 2 != 0) throw new InvalidDataException("Odd-length screenshot HEX frame.");
+                    return TcpFrameCodec.DecodeHex(frame.AsSpan(0, used), (used - 1) / 2);
+                }
             }
             throw new IOException("PixelPeek response exceeded its size limit.");
         }
@@ -593,6 +606,32 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
         {
             throw new TimeoutException("PixelPeek response timed out.", ex);
         }
+        finally { ArrayPool<byte>.Shared.Return(frame, clearArray: true); }
+    }
+
+    private sealed record TcpSocketSettings(bool NoDelay, int? ReceiveBytes, int? SendBytes);
+    private TcpSocketSettings? socketSettings;
+
+    /// <summary>Optional socket tuning, applied on the next fresh connection.
+    /// Null buffer sizes preserve OS defaults. Does not modify command pacing.</summary>
+    public void ConfigureSocketPerformance(bool noDelay, int? receiveBufferBytes = null, int? sendBufferBytes = null)
+    {
+        if (receiveBufferBytes is < 4096 or > 4*1024*1024)
+            throw new ArgumentOutOfRangeException(nameof(receiveBufferBytes));
+        if (sendBufferBytes is < 4096 or > 4*1024*1024)
+            throw new ArgumentOutOfRangeException(nameof(sendBufferBytes));
+        Volatile.Write(ref socketSettings, new TcpSocketSettings(noDelay, receiveBufferBytes, sendBufferBytes));
+    }
+
+    public void ResetSocketPerformance() => Volatile.Write(ref socketSettings, null);
+
+    private void ApplySocketPerformance()
+    {
+        var settings = Volatile.Read(ref socketSettings);
+        if (settings is null) return;
+        Connection.NoDelay = settings.NoDelay;
+        if (settings.ReceiveBytes is int receive) Connection.ReceiveBufferSize = receive;
+        if (settings.SendBytes is int send) Connection.SendBufferSize = send;
     }
 
     private sealed record ReadPerformanceSettings(int ChunkBytes, bool SkipDelay);
@@ -673,8 +712,7 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
             RequireSynchronizedTransport();
             await SendCommandCoreAsync(cmd, token).ConfigureAwait(false);
 
-            using var responseTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-            responseTimeout.CancelAfter(_responseTimeout);
+            using var responseTimeout = CreateIoDeadline(token);
             try
             {
                 while (received < size)

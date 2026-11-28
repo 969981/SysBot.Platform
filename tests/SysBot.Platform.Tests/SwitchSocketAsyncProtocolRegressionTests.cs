@@ -136,6 +136,37 @@ public sealed class SwitchSocketAsyncProtocolRegressionTests
     }
 
     [Test]
+    public async Task PixelPeek_LargeFragmentedFrameReturnsExactBytes()
+    {
+        var (listener, bot, cts) = Setup();
+        using(cts)
+        {
+            try
+            {
+                bot.DelayFactor = int.MaxValue;
+                bot.BaseDelay = 0;
+                bot.ConfigureSocketPerformance(true, 65536, 65536);
+                bot.Connect();
+                using var peer = await listener.AcceptTcpClientAsync(cts.Token);
+                await using var stream = peer.GetStream();
+                byte[] expected = new byte[32771];
+                for(int i=0;i<expected.Length;i++) expected[i]=(byte)i;
+                byte[] frame = Encoding.ASCII.GetBytes(Convert.ToHexString(expected)+"\n");
+                var server = Task.Run(async () =>
+                {
+                    Assert.That(await ReadLine(stream,cts.Token),Is.EqualTo("pixelPeek"));
+                    for(int i=0;i<frame.Length;i+=777)
+                        await stream.WriteAsync(frame.AsMemory(i,Math.Min(777,frame.Length-i)),cts.Token);
+                },cts.Token);
+                Assert.That(await bot.PixelPeek(cts.Token),Is.EqualTo(expected));
+                await server;
+                bot.ResetSocketPerformance();
+            }
+            finally { listener.Stop(); }
+        }
+    }
+
+    [Test]
     public async Task FragmentedHexFrame_IsReassembledAcrossTcpReads()
     {
         var (listener, bot, cts) = Setup();

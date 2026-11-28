@@ -7,3 +7,5 @@ Phase A latest cb39dff: all three CI runs successful. Phase B: explicit SDK read
 Phase B 33c546e: PR baseline and Docker passed; push Linux SDK had intermittent SafeWaitHandle ObjectDisposedException in reconnect regression, package skipped. Retried failed jobs; replace APM wait handles in Connect/Disconnect with cancellable Socket task APIs, preserve 5s connect deadline, outer disconnect bound and quarantine/teardown. New CI required before Phase C.
 
 Phase C: 7928a37 three CI green; 33c546e push retry also green. Added per-session USB headers, cached read delegate, timestamp deadline, pooled safe raw read and opt-in direct/skip delay; .NET runtime HEX acceleration and native NEON encoder, offline large/fragmented USB and malformed HEX tests. Preserve default pacing and lock, protocol and mutation paths. New CI pending; no device benchmark or merge.
+
+Phase D: 57ec776 full CI green. Implement PERF-22–26 initial scope, adapt offline/device benchmark, comparison script, tests, package CI and docs. Hardware and final compatibility audit pending; no merge or tag changes.
