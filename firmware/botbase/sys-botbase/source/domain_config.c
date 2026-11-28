@@ -82,6 +82,9 @@ int command_configure(int argc, char** argv)
         if (!strcmp(argv[1], "freezePauseStats") && !strcmp(argv[2],"1")) {
             freeze_worker_pause_log();
         }
+        if (!strcmp(argv[1], "freezePauseAbandonEmpty") && !strcmp(argv[2],"1")) {
+            freeze_worker_pause_abandon_empty();
+        }
 
         if (!strcmp(argv[1], "readUnlockExperimental") &&
             (!strcmp(argv[2],"0") || !strcmp(argv[2],"1"))) {

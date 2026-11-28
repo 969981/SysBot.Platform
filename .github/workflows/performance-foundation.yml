@@ -31,6 +31,13 @@ jobs:
         run: |
           cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/freeze_pause_policy_tests.c -o /tmp/freeze-pause-policy-tests
           /tmp/freeze-pause-policy-tests
+      - name: Actual Freeze Worker pause and fault lifecycle
+        if: runner.os == 'Linux'
+        run: |
+          s=firmware/botbase/sys-botbase/source
+          cc -O2 -std=c11 -Wall -Wextra -Werror -I firmware/botbase/tests/native_access_mock -I "$s" firmware/botbase/tests/freeze_worker_pause_integration_tests.c "$s/worker_freeze.c" "$s/domain_freeze.c" "$s/process_session.c" "$s/freeze.c" "$s/response.c" "$s/performance_metrics.c" -o /tmp/freeze-worker-pause-tests
+          /tmp/freeze-worker-pause-tests > artifacts/performance/freeze-worker-pause.json
+          cat artifacts/performance/freeze-worker-pause.json
       - name: Freeze lock classification and counters
         if: runner.os == 'Linux'
         run: |

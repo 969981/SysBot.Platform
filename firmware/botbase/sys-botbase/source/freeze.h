@@ -55,6 +55,7 @@ bool freeze_worker_can_resume(void);
 /* Under freezeMutex, explicit pause can survive an empty map (opt-in). */
 void freeze_worker_pause_configure(bool enable);
 void freeze_worker_pause_log(void);
+void freeze_worker_pause_abandon_empty(void);
 void freeze_worker_pause(void);
 void freeze_worker_resume(void);
 void freeze_worker_after_dispatch(void);

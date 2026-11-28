@@ -11,6 +11,24 @@
 static bool freeze_stop(void* context);
 static bool batch_enabled,batch_fault;
 static FreezePausePolicy pause_policy;
+static u64 pause_pid,pause_title;
+static bool pause_identity_rejected;
+static void capture_pause_identity(void)
+{
+    pause_pid=pause_title=0;pause_identity_rejected=false;
+    u64 pid=0;
+    if(R_SUCCEEDED(pmdmntGetApplicationProcessId(&pid)) && pid){
+        u64 title=getTitleId(pid);
+        if(title){pause_pid=pid;pause_title=title;}
+    }
+}
+static bool pause_identity_current(void)
+{
+    u64 pid=0;
+    return pause_pid && pause_title &&
+        R_SUCCEEDED(pmdmntGetApplicationProcessId(&pid)) && pid==pause_pid &&
+        getTitleId(pid)==pause_title;
+}
 static FreezeWorkerStats stats;
 typedef struct {
     uint64_t loops,active_loops,grace_loops,no_process,attach_attempts,attach_success,attach_ns,
@@ -77,28 +95,51 @@ static bool profile_write(void* context,uint64_t address,const uint8_t* data,siz
 }
 static uint8_t* batch_scratch;
 static void release_scratch(void){free(batch_scratch);batch_scratch=NULL;}
-void freeze_worker_reset(void){release_scratch();batch_enabled=false;batch_fault=false;pause_policy=(FreezePausePolicy){0};stats=(FreezeWorkerStats){0};profile=(FreezeProfile){0};profile_enabled=false;profile_epoch=0;dispatch_profile=(FreezeLockProfile){0};atomic_store(&dispatch_token,0);}
+void freeze_worker_reset(void){release_scratch();batch_enabled=false;batch_fault=false;pause_policy=(FreezePausePolicy){0};pause_pid=pause_title=0;pause_identity_rejected=false;stats=(FreezeWorkerStats){0};profile=(FreezeProfile){0};profile_enabled=false;profile_epoch=0;dispatch_profile=(FreezeLockProfile){0};atomic_store(&dispatch_token,0);}
 void freeze_worker_configure(bool enable){if(!batch_fault){batch_enabled=enable;if(!enable)release_scratch();}}
 void freeze_worker_clear_fault(void){release_scratch();batch_fault=false;batch_enabled=false;}
 bool freeze_worker_can_resume(void){return !batch_fault;}
 void freeze_worker_pause_configure(bool enable)
 {
     /* Turning the setting off is not authorization to resume a held pause. */
+    bool held=freeze_pause_held(&pause_policy);
     (void)freeze_pause_configure(&pause_policy,enable,freeze_thr_state==Pause);
+    if(!held && freeze_pause_held(&pause_policy))capture_pause_identity();
 }
 void freeze_worker_pause_log(void)
 {
-    printf("FreezePauseStatusV1 sticky=%d latched=%d state=%d active_blocks=%d batch_fault=%d\n",
-        pause_policy.enabled,pause_policy.latched,(int)freeze_thr_state,getFreezeCount(false),batch_fault);
+    printf("FreezePauseStatusV2 sticky=%d latched=%d state=%d active_blocks=%d batch_fault=%d identity_captured=%d identity_rejected=%d\n",
+        pause_policy.enabled,pause_policy.latched,(int)freeze_thr_state,getFreezeCount(false),batch_fault,
+        pause_pid!=0 && pause_title!=0,pause_identity_rejected);
 }
 void freeze_worker_pause(void)
 {
+    bool held=freeze_pause_held(&pause_policy);
     freeze_pause_explicit(&pause_policy);
+    if(!held && freeze_pause_held(&pause_policy))capture_pause_identity();
     freeze_thr_state=Pause;
 }
 void freeze_worker_resume(void)
 {
-    if(freeze_pause_resume(&pause_policy,batch_fault))freeze_thr_state=Active;
+    if(freeze_pause_held(&pause_policy) &&
+       (pause_identity_rejected || !pause_identity_current())){
+        /* Never refresh a held pause's identity on a repeat pause or resume. */
+        pause_identity_rejected=true;freeze_thr_state=Pause;return;
+    }
+    if(freeze_pause_resume(&pause_policy,batch_fault)){
+        pause_pid=pause_title=0;pause_identity_rejected=false;
+        freeze_thr_state=Active;
+    }
+}
+void freeze_worker_pause_abandon_empty(void)
+{
+    /* Explicit operator recovery, only after discarding all old freeze data.
+     * This never resumes old writes, and is not a verified ownership release. */
+    if(!freeze_pause_held(&pause_policy) || batch_fault || getFreezeCount(false)!=0)return;
+    if(freeze_pause_resume(&pause_policy,false)){
+        pause_pid=pause_title=0;pause_identity_rejected=false;
+        freeze_thr_state=Idle;
+    }
 }
 void freeze_worker_after_clear(void)
 {
@@ -174,7 +215,12 @@ void freeze_worker(void* arg)
         stats.lock_wait_ns+=waited;
         if(profile_enabled){profile.loops++;profile.wait_ns+=waited;}
         int active=getFreezeCount(false);
-        if(freeze_pause_held(&pause_policy))freeze_thr_state=Pause;
+        if(freeze_pause_held(&pause_policy)){
+            freeze_thr_state=Pause;
+            /* Observe process loss/change while paused; absence is not a valid
+             * scene signal. Keep rejection sticky even if the PID reappears. */
+            if(!pause_identity_rejected && !pause_identity_current())pause_identity_rejected=true;
+        }
         if(freeze_thr_state==Idle && active>0 && !batch_fault) freeze_thr_state=Active;
         if(freeze_thr_state==Active && active>0) {
             if(profile_enabled)profile.active_loops++;
