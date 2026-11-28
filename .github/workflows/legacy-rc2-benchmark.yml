@@ -38,9 +38,10 @@ jobs:
           cp "$d/acnh/deps/SysBot.Base.dll" "$d/old/"
           # Original app uses NLog 4.7.6; restore it separately rather than bind to V2.5 NLog 5.
           mkdir -p "$d/old-deps"
-          printf '%s\n' '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework><CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies></PropertyGroup><ItemGroup><PackageReference Include="NLog" Version="4.7.6" /></ItemGroup></Project>' > "$d/old-deps/OldDependencies.csproj"
+          printf '%s\n' '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework><CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies></PropertyGroup><ItemGroup><PackageReference Include="NLog" Version="4.7.6" /><PackageReference Include="LibUsbDotNet" Version="2.2.29" /><PackageReference Include="SixLabors.ImageSharp" Version="2.1.12" /></ItemGroup></Project>' > "$d/old-deps/OldDependencies.csproj"
           dotnet build "$d/old-deps/OldDependencies.csproj" -c Release -o "$d/old-deps-out"
-          cp "$d/old-deps-out/NLog.dll" "$d/old/"
+          cp "$d/old-deps-out/"*.dll "$d/old/"
+          rm "$d/old/OldDependencies.dll"
           git worktree add --detach "$d/stable" 5d330cbe85216f04d1fb7389e5f10aacf7240810
           dotnet build "$d/stable/src/SysBot.Base/SysBot.Base.csproj" -c Release -o "$d/v25"
           dotnet build src/SysBot.Base/SysBot.Base.csproj -c Release -o "$d/rc2"

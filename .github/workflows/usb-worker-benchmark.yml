@@ -1,0 +1,34 @@
+name: RC2 USB worker benchmark
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'benchmarks/UsbWorkerBench/**'
+      - 'src/SysBot.Base/**'
+      - '.github/workflows/usb-worker-benchmark.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Compare real SDK worker paths on the same synthetic endpoint
+        run: dotnet run --project benchmarks/UsbWorkerBench -c Release -- artifacts/usb-worker/comparison.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: usb-worker-${{ matrix.os }}
+          path: artifacts/usb-worker/
+          if-no-files-found: error
