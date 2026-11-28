@@ -29,7 +29,12 @@ int main(void)
     }
     char longline[BOTBASE_LINE_CAP];
     memset(longline, 'x', sizeof(longline)); longline[sizeof(longline)-3] = '\n';
-    Input bad = {longline, sizeof(longline), 0, 4096, 0};
+    Input limit = {longline, sizeof(longline)-2, 0, 4096, 0};
+    TcpReceiveBuffer at_limit = {0};
+    assert(tcp_read_line(&at_limit, receive, &limit, line, sizeof(line)));
+    assert(strlen(line)==BOTBASE_LINE_CAP-3);
+    longline[sizeof(longline)-3] = 'x'; longline[sizeof(longline)-2] = '\n';
+    Input bad = {longline, sizeof(longline)-1, 0, 4096, 0};
     TcpReceiveBuffer b = {0};
     assert(!tcp_read_line(&b, receive, &bad, line, sizeof(line)));
     const char* invalid = "foo\rbar\n";
