@@ -393,16 +393,15 @@ public sealed class Sbp2TransportTests
     public async Task FreezeTransportExplicitOptInAndLostAckReconciliation()
     {
         var usb=new BinaryUsb{EnableWrites=true,EnableFreeze=true};
+        var acquire=new Sbp2FreezeRequest(Sbp2FreezeOperation.Acquire,new(1,2),3,1,new(4,5));
         var denied=new Sbp2SwitchTransport(usb,true);
         try{
         await denied.ConnectAsync();
         Assert.That((denied.Negotiated!.Value.Capabilities&Sbp2Capability.FreezeOwnership)==0,Is.True);
-        var acquire=new Sbp2FreezeRequest(Sbp2FreezeOperation.Acquire,new(1,2),3,1,new(4,5));
         int requests=usb.Requests;
         Assert.ThrowsAsync<InvalidOperationException>(async()=>await denied.FreezeOwnershipAsync(acquire));
         Assert.That(usb.Requests,Is.EqualTo(requests));
         }finally{denied.Disconnect();}
-        var acquire=new Sbp2FreezeRequest(Sbp2FreezeOperation.Acquire,new(1,2),3,1,new(4,5));
         var transport=new Sbp2SwitchTransport(usb,true,true);
         try{
         await transport.ConnectAsync();
