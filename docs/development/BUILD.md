@@ -27,3 +27,6 @@ PR 工作流 baseline-acceptance.yml 包含 SDK Windows/Linux、两套固件构�
 
 ## Unified candidate
 Run `make -C firmware/botbase` with the same pinned devkitA64 environment. Candidate CI also compiles portable wire/tokenizer tests using host cc. The three firmware builds are independent. See [FIRMWARE.md](FIRMWARE.md).
+
+## Firmware artifacts
+After each successful firmware build, scripts/package_firmware.py validates and creates mode-specific Atmosphere install ZIPs plus debug/source ZIP and checksums. CI uploads per-target artifacts (14 days). See [PACKAGING.md](PACKAGING.md). No automatic formal release.

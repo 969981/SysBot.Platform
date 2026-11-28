@@ -16,3 +16,6 @@ response.h 定义 ResponseSink（binary、write callback、context），每个�
 - Runtime stop 在传输循环返回或启动失败时执行，尚无外部 graceful stop 控制，USB 阻塞和异常恢复仍需实机验证。
 - Freeze 的进程身份检查缩小但未消除 OS 进程切换竞态；不得宣称设备内存写入原子性或成功确认。
 - 通用错误码、增强协议、完整命令参数审计、实机回归、可复现发布包与 NuGet 发布尚未完成。不得以构建通过代替硬件验收。
+
+## 验收更新
+修复提交 dec18a7 的 Push 46101751551 / PR 46101755165 均 6/6 成功。下一阶段固件打包见 [PACKAGING.md](PACKAGING.md)；仍未完成真实设备验收。

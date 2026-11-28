@@ -105,3 +105,6 @@ Keep both upstream snapshots immutable. Candidate lives in firmware/botbase, bas
 
 ## 13. Runtime / ResponseSink
 候选固件正常响应只能经 response.h 与当前请求绑定的 sink 输出；不得重新引入 stdout 重定向。线程创建与退出由 runtime.c 统一管理，不能 join 未启动线程，不可自动重放写入。见 docs/development/RUNTIME.md。
+
+## 14. Firmware artifact packaging
+Use scripts/package_firmware.py after clean successful firmware builds. Preserve source and license, SHA256SUMS and manifest. Upload three independent Actions artifacts, never combine same-title installation ZIPs. CI artifacts are hardware-unverified; do not publish Releases without authorization. See docs/development/PACKAGING.md.

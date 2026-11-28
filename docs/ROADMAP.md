@@ -47,3 +47,6 @@ PR #2 merged at 07b45e05758a41074c0d593b6d6f08b33dc8a59a. FIRMWARE-001–009/011
 
 ## Phase 4 — Runtime and ResponseSink
 PR #3 已合并 main 17658a2；新分支 feat/runtime-response-sink 实现 Runtime Core、Freeze/HID worker 独立文件、线程部分启动失败回收、显式响应 sink 和 DebugHandle 清理。共享 HID 状态、真实设备生命周期与增强错误协议尚未闭合，须重新 CI 验收。
+
+## Phase 5 — Candidate packaging
+PR #4 Runtime baseline 6/6 in both CI runs. Added three firmware artifact bundles with five selectable install ZIPs, corresponding sources/debug symbols, SHA256 and manifest, and package tests. Latest packaging CI still needs acceptance. Hardware, full HID races, formal Release and NuGet pending.

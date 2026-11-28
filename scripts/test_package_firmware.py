@@ -1,0 +1,47 @@
+import json
+from pathlib import Path
+import struct
+import tempfile
+import unittest
+import zipfile
+from package_firmware import archive, installation_entries, verify_install, verify_nsp, PREFIX
+
+def nsp():
+    strings=b"main\0main.npdm\0"
+    a,b=b"NSO0mock",b"METAmeta"
+    return b"PFS0"+struct.pack("<III",2,len(strings),0)+struct.pack("<QQII",0,len(a),0,0)+struct.pack("<QQII",len(a),len(b),5,0)+strings+a+b
+
+class PackageTests(unittest.TestCase):
+    def test_nsp_valid_and_invalid(self):
+        self.assertEqual(verify_nsp(nsp()),["main","main.npdm"])
+        for value in [b"",b"not-nsp",nsp()[:-1],nsp().replace(b"NSO0",b"FAIL"),nsp().replace(b"META",b"FAIL")]:
+            with self.assertRaises(ValueError):
+                verify_nsp(value)
+    def test_all_modes_and_deterministic_zip(self):
+        toolbox=json.dumps({"tid":"430000000000000B"}).encode()
+        for kind, modes in [("legacy-tcp",["wifi"]),("legacy-koi",["wifi","usb"]),("platform",["wifi","usb"])]:
+            for mode in modes:
+                entries=installation_entries(kind,mode,nsp(),toolbox)
+                self.assertEqual(entries[PREFIX+"flags/boot2.flag"],b"")
+                self.assertEqual(entries[PREFIX+"exefs.nsp"],nsp())
+                if kind=="legacy-tcp":
+                    self.assertNotIn(PREFIX+"config.cfg",entries)
+                else:
+                    self.assertEqual(entries[PREFIX+"config.cfg"],(mode+"\n").encode())
+                with tempfile.TemporaryDirectory() as d:
+                    a,b=Path(d)/"a.zip",Path(d)/"b.zip"
+                    archive(a,entries); archive(b,entries)
+                    verify_install(a,entries)
+                    self.assertEqual(a.read_bytes(),b.read_bytes())
+                    with zipfile.ZipFile(a,"a") as z:
+                        z.writestr("unwanted",b"x")
+                    with self.assertRaises(ValueError):
+                        verify_install(a,entries)
+    def test_wrong_mode_and_title(self):
+        with self.assertRaises(ValueError):
+            installation_entries("legacy-tcp","usb",nsp(),b'{"tid":"430000000000000B"}')
+        with self.assertRaises(ValueError):
+            installation_entries("platform","usb",nsp(),b'{"tid":"0000000000000000"}')
+
+if __name__=="__main__":
+    unittest.main()
