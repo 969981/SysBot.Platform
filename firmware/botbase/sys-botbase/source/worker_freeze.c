@@ -20,11 +20,12 @@ void freeze_worker(void* arg)
             if(!pid || !title) { waiting=true; last_pid=last_title=0; delay=1000000000; }
             else if(waiting || pid!=last_pid || title!=last_title) {
                 waiting=false; last_pid=pid; last_title=title; delay=30000000000ULL;
-            } else if(attach()) {
+            } else if(attachProcess(pid)) {
                 u64 current=0;
                 if(R_SUCCEEDED(pmdmntGetApplicationProcessId(&current)) && current==pid) {
                     u64 heap=getHeapBase(debughandle);
                     if(heap) for(int i=0;i<FREEZE_DIC_LENGTH && !atomic_load(&runtimeStopping);i++) {
+                        if(R_FAILED(pmdmntGetApplicationProcessId(&current)) || current!=pid) break;
                         FreezeBlock* b=&freezes[i];
                         if(b->state && b->titleId==title && b->address<=UINT64_MAX-heap &&
                            b->size && b->size-1<=UINT64_MAX-(heap+b->address))

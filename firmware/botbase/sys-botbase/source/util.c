@@ -114,6 +114,7 @@ u8* parseStringToByteBuffer(char* arg, u64* size)
     u64 bufferSize = length / 2;
     if (isOdd) bufferSize++;
     u8* buffer = malloc(bufferSize);
+    if (!buffer) { *size = 0; return NULL; }
 
 
 

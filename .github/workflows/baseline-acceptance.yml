@@ -89,6 +89,13 @@ jobs:
           /tmp/botbase-legacy-performance-tests
           cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/legacy_read_plan_tests.c firmware/botbase/sys-botbase/source/legacy_read_plan.c firmware/botbase/sys-botbase/source/wire.c -o /tmp/botbase-legacy-read-plan-tests
           /tmp/botbase-legacy-read-plan-tests
+          src=firmware/botbase/sys-botbase/source
+          tests=firmware/botbase/tests
+          for flags in '0 0' '1 0' '1 1'; do
+            read -r fast merge <<< "$flags"
+            cc -std=c11 -Wall -Wextra -Werror -DBOTBASE_FAST_READS="$fast" -DBOTBASE_MERGE_READS="$merge" -I "$tests/native_access_mock" -I "$src" "$tests/native_access_tests.c" "$src/legacy_read_context.c" "$src/legacy_read_plan.c" "$src/domain_memory.c" "$src/domain_pointer.c" "$src/read_buffer.c" "$src/response.c" "$src/wire.c" -o /tmp/botbase-native-access-tests
+            /tmp/botbase-native-access-tests
+          done
       - name: Compile experimental opt-in read variants (not packaged)
         run: |
           docker pull devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282

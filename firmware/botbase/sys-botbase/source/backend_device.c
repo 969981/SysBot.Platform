@@ -18,9 +18,16 @@ bool attach(void)
     u64 pid = 0;
     Result rc = pmdmntGetApplicationProcessId(&pid);
     if (R_FAILED(rc) || !pid) return false;
-    rc = svcDebugActiveProcess(&debughandle, pid);
-    if (R_FAILED(rc)) { debughandle = 0; return false; }
-    return debughandle != 0;
+    return attachProcess(pid);
+}
+
+bool attachProcess(u64 pid)
+{
+    detach();
+    if(!pid || R_FAILED(svcDebugActiveProcess(&debughandle,pid)) || !debughandle) { debughandle=0; return false; }
+    u64 current=0;
+    if(R_FAILED(pmdmntGetApplicationProcessId(&current)) || current!=pid) { detach(); return false; }
+    return true;
 }
 
 void detach(void)
