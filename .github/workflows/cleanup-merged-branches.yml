@@ -20,11 +20,13 @@ jobs:
           set -euo pipefail
           git fetch origin main
           main=$(git rev-parse origin/main)
-          git merge-base --is-ancestor 09b7f9aa79cce860067cf2e5736e70a22ce4b891 "$main"
+          git merge-base --is-ancestor ae9bb1541c6fb8c028621eb139fe7db692c87f77 "$main"
           branches=(
             'feat/unified-firmware-core-v2.6:26cb51f2f499d721bfb395a1e6210d142bfa22dd'
             'feat/performance-foundation-v2.6:0e253e6688e4a7deeb4064a0bf56d0d6326d6e56'
             'release/v2.5-preview:050fb046cbec86a9df540d34ac4a1af39e7d2e5b'
+            'feat/sdk-variants-integration:d174218fd48673f6c13c94efd5e2b501ad0b3652'
+            'feat/legacy-c-core-reconciliation:ae9bb1541c6fb8c028621eb139fe7db692c87f77'
           )
           leases=()
           deletes=()
@@ -42,7 +44,43 @@ jobs:
             leases+=("--force-with-lease=$ref:$expected")
             deletes+=(":$ref")
           done
+          # Historical branches contain non-ancestor commits. Preserve their full
+          # histories at exact archival refs, never claim they were merged wholesale.
+          # Archive and delete in ONE atomic push; changed branches fail the lease.
+          archives=(
+            'feat/legacy-performance-v2.5.2:ad5481683ad3cdc7ea2c203926916f766688f162:archive/legacy-v252-rc3-ad548168'
+            'feat/acnh-legacy-compat-rc4:37caff25f225799eef5082bab04360db91fb5919:archive/acnh-rc4-37caff25'
+          )
+          for entry in "${archives[@]}"; do
+            IFS=: read -r branch expected tag <<< "$entry"
+            ref="refs/heads/$branch"
+            archive="refs/tags/$tag"
+            actual=$(git ls-remote --heads origin "$ref" | cut -f1)
+            saved=$(git ls-remote --tags origin "$archive" | cut -f1)
+            if [[ -n "$saved" && "$saved" != "$expected" ]]; then
+              echo "Archive changed: $tag"; exit 1
+            fi
+            if [[ -z "$actual" ]]; then
+              [[ "$saved" == "$expected" ]] || { echo "Missing source and archive: $branch"; exit 1; }
+              continue
+            fi
+            [[ "$actual" == "$expected" ]] || { echo "Branch changed: $branch"; exit 1; }
+            git fetch --no-tags origin "$ref"
+            [[ "$(git rev-parse FETCH_HEAD)" == "$expected" ]] || { echo "Fetched tip changed"; exit 1; }
+            if [[ -z "$saved" ]]; then
+              leases+=("--force-with-lease=$archive:")
+              deletes+=("$expected:$archive")
+            fi
+            leases+=("--force-with-lease=$ref:$expected")
+            deletes+=(":$ref")
+          done
           if (( ${#deletes[@]} )); then
             git push --atomic "${leases[@]}" origin "${deletes[@]}"
           fi
+          for entry in "${archives[@]}"; do
+            IFS=: read -r branch expected tag <<< "$entry"
+            [[ "$(git ls-remote --tags origin "refs/tags/$tag" | cut -f1)" == "$expected" ]]
+            [[ -z "$(git ls-remote --heads origin "refs/heads/$branch")" ]]
+          done
           git ls-remote --heads origin
+          git ls-remote --tags origin 'refs/tags/archive/*'
