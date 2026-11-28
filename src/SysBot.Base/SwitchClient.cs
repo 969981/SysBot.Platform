@@ -115,6 +115,33 @@ public sealed class SwitchClient : IDisposable
             };
             return c.Read(cmd, length, token);
         }
+        /// <summary>Returns bytes concatenated in caller order. Takes a bounded synchronous snapshot
+        /// before transport I/O. Legacy rejects repeated starting offsets; SBP/2 preserves them.</summary>
+        public Task<byte[]> ReadOrderedRangesAsync(SwitchOffsetType type,IReadOnlyList<MemoryReadRange> ranges,CancellationToken token=default)
+        {
+            c.Check();token.ThrowIfCancellationRequested();
+            ArgumentNullException.ThrowIfNull(ranges);
+            if(!Enum.IsDefined(type))throw new ArgumentOutOfRangeException(nameof(type));
+            int count=ranges.Count;
+            if(count is <1 or >40)throw new ArgumentException("Expected 1..40 ranges.",nameof(ranges));
+            var snapshot=new MemoryReadRange[count];
+            int total=0;
+            for(int i=0;i<count;i++){
+                var range=ranges[i];
+                if(range.Length<=0)throw new ArgumentOutOfRangeException(nameof(ranges));
+                TransportBounds.ValidateMemoryRange(type,range.Offset,range.Length);
+                total=checked(total+range.Length);
+                if(total>TransportBounds.MaxFrameBytes)throw new ArgumentOutOfRangeException(nameof(ranges));
+                snapshot[i]=range;
+            }
+            if(c.Binary is not null){
+                var kind=type switch{SwitchOffsetType.Main=>Sbp2MemoryBase.Main,SwitchOffsetType.Heap=>Sbp2MemoryBase.Heap,_=>Sbp2MemoryBase.Absolute};
+                return c.BinaryRead(Sbp2Command.ReadBatch,Sbp2PayloadCodec.EncodeOrderedBatch(kind,snapshot),token);
+            }
+            if(c.Capabilities.IsPlatform&&total>2*1024*1024)throw new ArgumentOutOfRangeException(nameof(ranges));
+            var cmd=SwitchCommand.PeekOrdered(type,snapshot,c.Tcp);
+            return c.Read(cmd,total,token);
+        }
         public Task<Sbp2WriteAcknowledgement> WriteAcknowledgedAsync(Sbp2DeviceIdentity expected,IReadOnlyList<Sbp2WriteItem> items,bool verify=true,CancellationToken token=default)
         {
             c.Check();

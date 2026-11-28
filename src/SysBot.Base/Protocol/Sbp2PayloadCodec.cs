@@ -56,6 +56,18 @@ public static class Sbp2PayloadCodec
         if(!TryReadSize(Sbp2Command.ReadBatch,data,Sbp2FrameCodec.MaxPayload,out _,out _)) throw new ArgumentException("Invalid batch size.");
         return data;
     }
+    internal static byte[] EncodeOrderedBatch(Sbp2MemoryBase kind,ReadOnlySpan<SysBot.Base.MemoryReadRange> ranges)
+    {
+        if(ranges.Length is <1 or >MaxBatch)throw new ArgumentException("Invalid range count.");
+        byte[] data=new byte[8+12*ranges.Length];Put(data,(uint)kind);Put(data.AsSpan(4),(uint)ranges.Length);
+        for(int i=0;i<ranges.Length;i++){
+            var range=ranges[i];
+            if(range.Length<=0||!RangeOk((uint)kind,range.Offset,(uint)range.Length,Sbp2FrameCodec.MaxPayload))throw new ArgumentException("Invalid range.");
+            var target=data.AsSpan(8+12*i,12);BinaryPrimitives.WriteUInt64LittleEndian(target,range.Offset);Put(target[8..],(uint)range.Length);
+        }
+        if(!TryReadSize(Sbp2Command.ReadBatch,data,Sbp2FrameCodec.MaxPayload,out _,out _))throw new ArgumentException("Invalid batch size.");
+        return data;
+    }
     private static int PointerSize(Sbp2Pointer pointer)
     {
         if(pointer.Jumps is null || pointer.Jumps.Length<2 || pointer.Jumps.Length>MaxJumps || pointer.Length==0 || pointer.Length>Sbp2FrameCodec.MaxPayload)
