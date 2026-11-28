@@ -209,11 +209,15 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
         Log("Connecting to device...");
         try
         {
-            IAsyncResult result = Connection.BeginConnect(Info.IP, Info.Port, null, null);
-            using var completion = result.AsyncWaitHandle;
-            if (!completion.WaitOne(5000, true))
-                throw new TimeoutException("Failed to connect to device within 5 seconds.");
-            Connection.EndConnect(result);
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            try
+            {
+                Connection.ConnectAsync(Info.IP, Info.Port, deadline.Token).AsTask().GetAwaiter().GetResult();
+            }
+            catch (OperationCanceledException ex) when (deadline.IsCancellationRequested)
+            {
+                throw new TimeoutException("Failed to connect to device within 5 seconds.", ex);
+            }
             if (!Connection.Connected)
                 throw new IOException("Failed to connect to device.");
         }
@@ -245,12 +249,16 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
                 // bound the whole operation; Dispose() in the finally always aborts it.
                 var graceful = Task.Run(() =>
                 {
-                    IAsyncResult result = socket.BeginDisconnect(false, null, null);
-                    using var completion = result.AsyncWaitHandle;
-                    if (!completion.WaitOne(GracefulDisconnectTimeout, true))
+                    using var deadline = new CancellationTokenSource(GracefulDisconnectTimeout);
+                    try
+                    {
+                        socket.DisconnectAsync(false, deadline.Token).AsTask().GetAwaiter().GetResult();
+                    }
+                    catch (OperationCanceledException ex) when (deadline.IsCancellationRequested)
+                    {
                         throw new TimeoutException(
-                            $"Failed to disconnect from device within {GracefulDisconnectTimeout.TotalSeconds:0}s.");
-                    socket.EndDisconnect(result);
+                            $"Failed to disconnect from device within {GracefulDisconnectTimeout.TotalSeconds:0}s.", ex);
+                    }
                     if (socket.Connected)
                         throw new IOException("Failed to disconnect from device.");
                 });
