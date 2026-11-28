@@ -185,3 +185,6 @@ All 13 d7c42b8 CI passed. Original airport native research 47b9aad has persisted
 
 ## Native Freeze ownership reconciliation baseline
 73f71ef all 13 CI passed, actual Worker mock 9 iterations/5 writes/3 attach-detach pairs/24 no-ACK (46150168355). Audit confirmed divergent worker, freeze table and SBP2 registry/transport. Imported only pinned portable ownership and runtime headers and matching tests from 47b9aad; no production Worker or protocol change. Regression CI pending; main unchanged. Worker binding and native airport end-to-end recovery remain open.
+
+## Native ownership Worker binding candidate
+Following fdbb086 portable import, connected internal owner/generation state to current Worker and Legacy command fencing without live wire registration. Empty idle bind, no sticky/batch coexistence, quarantine on identity/guard/native failure; existing unbound behavior retained. Real Worker mock test for lost ACK, foreign token, blocked Legacy mutation, explicit release and identity loss. CI pending; not complete Map V2 or airport integration, hardware false.
