@@ -1,0 +1,40 @@
+{
+  "metadata": {
+    "baseline": "e39005ae7a58b054ae517fec00af1bcdbaea7a4d",
+    "device_model": "",
+    "hos": "",
+    "atmosphere": "",
+    "conditions": "",
+    "runner_sha256": ""
+  },
+  "runs": [
+    {
+      "profile": "disabled",
+      "boot_label": "boot-1",
+      "image_sha256": "88f2b8dc188d6fdbfdc6514b3de080435f026f19eb38c9476ceac96ddff4ffa9",
+      "report": "boot-1.jsonl",
+      "snapshot": null
+    },
+    {
+      "profile": "enabled",
+      "boot_label": "boot-2",
+      "image_sha256": "c06413e03dd8ee7200ac0b1e188bc2b96fe389e299e6f128df228bb93d68c125",
+      "report": "boot-2.jsonl",
+      "snapshot": "boot-2-collector.bin"
+    },
+    {
+      "profile": "enabled",
+      "boot_label": "boot-3",
+      "image_sha256": "c06413e03dd8ee7200ac0b1e188bc2b96fe389e299e6f128df228bb93d68c125",
+      "report": "boot-3.jsonl",
+      "snapshot": "boot-3-collector.bin"
+    },
+    {
+      "profile": "disabled",
+      "boot_label": "boot-4",
+      "image_sha256": "88f2b8dc188d6fdbfdc6514b3de080435f026f19eb38c9476ceac96ddff4ffa9",
+      "report": "boot-4.jsonl",
+      "snapshot": null
+    }
+  ]
+}

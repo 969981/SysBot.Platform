@@ -24,7 +24,7 @@ for role,tid in (("fixture","0x430000000000D110"),("runner","0x430000000000D111"
     for name in ("device_common.h","device_init.c",f"device_{role}.c"):
         shutil.copyfile(src/name,dest/"source"/name)
     if role=="runner":
-        for name in ("debug_lifecycle_bench.h","debug_lifecycle_bench.c","debug_lifecycle_report.h","debug_lifecycle_report.c","switch_adapter.c"):
+        for name in ("debug_lifecycle_bench.h","debug_lifecycle_bench.c","debug_lifecycle_report.h","debug_lifecycle_report.c","switch_adapter.c","focused_mode.h"):
             shutil.copyfile(src/name,dest/"source"/name)
     subprocess.run(["make","-C",str(dest)],check=True)
     package=out/"package"/"atmosphere"/"contents"/tid[2:]

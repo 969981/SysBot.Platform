@@ -1,5 +1,6 @@
 #include "device_common.h"
 #include "debug_lifecycle_report.h"
+#include "focused_mode.h"
 #include <stdatomic.h>
 #include <inttypes.h>
 extern bool dhl_initialized(void);
@@ -84,6 +85,12 @@ int main(void){
     unlink(DHL_READY);unlink(DHL_REQUEST);unlink(DHL_REPORT ".tmp");
     /* Prevent an old successful report being mistaken for this armed run. */
     if(access(DHL_REPORT,F_OK)==0&&rename(DHL_REPORT,DHL_REPORT ".previous"))return 1;
+    size_t focus_size=0,focus_batch=0;
+    char arm[64];FILE* af=fopen(DHL_DIR "/arm.used","rb");
+    if(!af)return 1;
+    size_t n=fread(arm,1,sizeof arm,af);
+    bool arm_ok=!ferror(af)&&feof(af)&&dhl_mode(arm,n,&focus_size,&focus_batch);
+    if(fclose(af)||!arm_ok)return 1;
     uint64_t nonce=armGetSystemTick();if(!nonce)return 1;
     FILE*f=fopen(DHL_REQUEST ".tmp","w");if(!f)return 1;
     int wrote=fprintf(f,"%016" PRIx64 "\n",nonce);int closed=fclose(f);
@@ -93,13 +100,24 @@ int main(void){
     if(!ok){unlink(DHL_REQUEST);return 1;}
     dhl_fill(expected,nonce);
     f=fopen(DHL_REPORT ".tmp","w");if(!f){unlink(DHL_REQUEST);return 1;}
-    fprintf(f,"{\"schema\":\"DHL-device-header\",\"hardware_verified\":false,\"tick_hz\":%" PRIu64 ",\"hos_version\":%u}\n",(uint64_t)armGetSystemTickFreq(),(unsigned)hosversionGet());
+    if(focus_size){
+        if(fprintf(f,"{\"schema\":\"DHL-focused-header-v1\",\"hardware_verified\":false,\"tick_hz\":%" PRIu64 ",\"hos_version\":%u,\"size\":%zu,\"batch\":%zu,\"reads\":%u}\n",(uint64_t)armGetSystemTickFreq(),(unsigned)hosversionGet(),focus_size,focus_batch,DHL_FOCUSED_READS)<0){fclose(f);unlink(DHL_REQUEST);return 1;}
+    }else{
+        if(fprintf(f,"{\"schema\":\"DHL-device-header\",\"hardware_verified\":false,\"tick_hz\":%" PRIu64 ",\"hos_version\":%u}\n",(uint64_t)armGetSystemTickFreq(),(unsigned)hosversionGet())<0){fclose(f);unlink(DHL_REQUEST);return 1;}
+    }
     DlOps ops=dl_switch_ops();ops.pid=fixture_pid;ops.now=now;
     DlSamples s={.storage=raw,.capacity=DL_SAMPLE_CAP};DlReport report;DlCounter calibration;
     ok=dl_calibrate(&ops,128,cal,DL_SAMPLE_CAP,&calibration);
     const size_t sizes[]={8,344,448,4096,16384,65536},batches[]={4,16,64};
     uint64_t start=armGetSystemTick();
-    for(size_t i=0;i<6&&ok;i++){
+    if(focus_size&&ok){
+        /* No read warmup: each eligible request must fit the fixed collector.
+         * Fresh research boot required; only one serial 64-read trial. */
+        ok=dl_run_sampled(&ops,pid,address,expected,scratch,focus_size,DHL_FOCUSED_READS,focus_batch,&report,&s);
+        bool reported=dl_json_report(f,focus_size,DHL_FOCUSED_READS,focus_batch,ok,&report,&s,&calibration,cal,work,DL_SAMPLE_CAP);
+        ok=ok&&reported;
+    }
+    for(size_t i=0;!focus_size&&i<6&&ok;i++){
         ok=copy_control(f,sizes[i]);
         for(size_t j=0;j<3&&ok;j++){
             size_t order[]={1,batches[j],batches[j],1};

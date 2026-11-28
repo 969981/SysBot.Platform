@@ -49,3 +49,6 @@ Both 46130017015 and 46130193949 completed all six jobs; Mesosphere images were 
 
 ## Phase H follow-up — tool invocation
 46130811923: Disabled compiled and linked mesosphere.bin, but symbol inspection failed with exit 127 because aarch64-none-elf-nm was not on the direct Docker process PATH. Fix invokes the pinned toolchain's absolute nm path via the container shell and requires nonempty symbol output. No changes to profile assertions, compiler guards, kernel source or production firmware. Enabled result still pending at time of fix; no binary profile attestation until both jobs complete.
+
+## Phase I — focused hardware acceptance preparation
+46131020934 accepted all six jobs, linked proof confirms 47120-byte read/write collectors in enabled and absent in disabled, four profiled signatures enabled only. Freeze e39005a kernel source profile; no kernel overlay modifications. Existing matrix exceeds 128-slot capacity, so add opt-in focused runner (64 reads, no warmup, serial, same-size/batch one fresh boot), offline ABBA manifest and correlation validator. Operator-supplied provenance only; no live acquisition, no kernel export interface, no physical device results. Snapshot acquisition via existing validated lab mechanism remains prerequisite. New runner requires CI build acceptance. Only synthetic regression tests run in CI.

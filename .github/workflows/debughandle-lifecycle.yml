@@ -20,6 +20,8 @@ jobs:
           mkdir -p artifacts/debug-lifecycle
           /tmp/debug-matrix > artifacts/debug-lifecycle/synthetic-matrix.jsonl
           python3 "$d/validate_matrix.py" artifacts/debug-lifecycle/synthetic-matrix.jsonl
+          /tmp/debug-matrix "DHL-F1 344 16" > /tmp/dhl-focused-synthetic.jsonl
+          python3 "$d/test_focused_abba.py" /tmp/dhl-focused-synthetic.jsonl artifacts/debug-lifecycle/synthetic-focused-abba.json
           python3 "$d/test_analyze_device_report.py" artifacts/debug-lifecycle/synthetic-matrix.jsonl /tmp/dhl-synthetic-device.jsonl
           python3 "$d/analyze_device_report.py" /tmp/dhl-synthetic-device.jsonl --synthetic-fixture --output artifacts/debug-lifecycle/synthetic-analysis.json
           c++ -std=c++17 -O2 -Wall -Wextra -Werror -fno-exceptions -fno-rtti "$d/test_kernel_timing_core.cpp" -o /tmp/dhl-kernel-core
