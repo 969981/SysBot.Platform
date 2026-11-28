@@ -80,7 +80,9 @@ def generate(root):
     update(INC/"kern_k_debug_base.hpp",lambda t:signature(header(t),"            Result ReadMemory(KProcessAddress buffer, KProcessAddress address, size_t size);"))
     update(INC/"kern_k_page_table_base.hpp",lambda t:signature(header(t),"            Result ReadDebugMemory(void *buffer, KProcessAddress address, size_t size, bool force_debug_prod);"))
     def wrapper(t):
-        t=header(t)
+        # This header lives in the nested ARM64 namespace, unlike KPageTableBase.
+        anchor="namespace ams::kern::arch::arm64 {"
+        t=replace(t,anchor,guarded("namespace ams::kern::dhl_probe { struct Profile; }")+"\n"+anchor)
         old="            Result ReadDebugMemory(void *buffer, KProcessAddress address, size_t size, bool force_debug_prod) {"
         t=line(t,old,old.replace(") {",", dhl_probe::Profile *profile = nullptr) {"))
         old="                R_RETURN(m_page_table.ReadDebugMemory(buffer, address, size, force_debug_prod));"
