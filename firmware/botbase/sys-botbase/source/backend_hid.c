@@ -9,6 +9,7 @@
 #include "wire.h"
 #include "response.h"
 #include "util.h"
+#include "hid_native.h"
 
 
 
@@ -46,19 +47,13 @@ void initController()
         printf("hiddbgInitialize(): 0x%x\n", rc);
     }
     else {
-        workmem = aligned_alloc(0x1000, workmem_size);
+        workmem = hid_native_alloc(workmem_size);
         if (workmem) initflag = 1;
         else printf("workmem alloc failed\n");
     }
 
     // Set the controller type to Pro-Controller, and set the npadInterfaceType.
-    controllerDevice.deviceType = controllerInitializedType;
-    controllerDevice.npadInterfaceType = HidNpadInterfaceType_Bluetooth;
-    // Set the controller colors. The grip colors are for Pro-Controller on [9.0.0+].
-    controllerDevice.singleColorBody = RGBA8_MAXALPHA(255, 255, 255);
-    controllerDevice.singleColorButtons = RGBA8_MAXALPHA(0, 0, 0);
-    controllerDevice.colorLeftGrip = RGBA8_MAXALPHA(230, 255, 0);
-    controllerDevice.colorRightGrip = RGBA8_MAXALPHA(0, 40, 20);
+    controllerDevice = hid_native_device(controllerInitializedType,true);
 
     // Setup example controller state.
     controllerState.battery_level = 4; // Set battery charge to full.
@@ -106,7 +101,7 @@ void press(HidNpadButton btn)
 {
     initController();
     controllerState.buttons |= btn;
-    Result rc = hiddbgSetHdlsState(controllerHandle, &controllerState);
+    Result rc = hid_native_submit(controllerHandle, &controllerState);
     if (R_FAILED(rc) && debugResultCodes)
         printf("hiddbgSetHdlsState: %d\n", rc);
 }
@@ -115,7 +110,7 @@ void release(HidNpadButton btn)
 {
     initController();
     controllerState.buttons &= ~btn;
-    Result rc = hiddbgSetHdlsState(controllerHandle, &controllerState);
+    Result rc = hid_native_submit(controllerHandle, &controllerState);
     if (R_FAILED(rc) && debugResultCodes)
         printf("hiddbgSetHdlsState: %d\n", rc);
 }
@@ -133,7 +128,7 @@ void setStickState(int side, int dxVal, int dyVal)
         controllerState.analog_stick_r.x = dxVal;
         controllerState.analog_stick_r.y = dyVal;
     }
-    hiddbgSetHdlsState(controllerHandle, &controllerState);
+    hid_native_submit(controllerHandle, &controllerState);
 }
 
 void touch(HidTouchState* state, u64 sequentialCount, u64 holdTime, bool hold, atomic_uchar* token)

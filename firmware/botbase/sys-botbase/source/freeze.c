@@ -118,22 +118,31 @@ static bool eligible(const FreezeBlock* b,uint64_t heap,uint64_t title)
         b->address<=UINT64_MAX-heap && b->size<=SIZE_MAX &&
         b->size-1<=UINT64_MAX-(heap+b->address);
 }
+/* Share the exact slot-order grouping policy with the experimental executor. */
+static size_t batch_end(size_t first,uint64_t heap,uint64_t title,size_t cap,size_t* length)
+{
+    const FreezeBlock* b=&freezes[first];
+    uint64_t start=heap+b->address;
+    *length=(size_t)b->size;
+    size_t end=first+1;
+    while(end<slot_limit && *length<=cap && *length<=UINT64_MAX-start){
+        const FreezeBlock* next=&freezes[end];
+        if(!eligible(next,heap,title) || next->size>cap-*length ||
+           heap+next->address!=start+*length)break;
+        *length+=(size_t)next->size;
+        end++;
+    }
+    return end;
+}
 FreezeBatchEstimate freeze_estimate_batches(uint64_t heap,uint64_t title,size_t cap)
 {
     FreezeBatchEstimate r={0};
     if(!freezes || !heap || !title || !cap || cap>FREEZE_BATCH_CAP)return r;
-    size_t span=0;
-    uint64_t start=0;
-    for(size_t i=0;i<slot_limit;i++){
-        const FreezeBlock* b=&freezes[i];
-        if(!eligible(b,heap,title)){span=0;continue;}
-        size_t n=(size_t)b->size;
-        uint64_t addr=heap+b->address;
+    for(size_t i=0;i<slot_limit;){
+        if(!eligible(&freezes[i],heap,title)){i++;continue;}
+        size_t n=0,end=batch_end(i,heap,title,cap,&n);
         if(n>SIZE_MAX-r.bytes)return (FreezeBatchEstimate){0};
-        r.eligible++;r.bytes+=n;
-        if(!span || span>cap || n>cap-span || span>UINT64_MAX-start || addr!=start+span){
-            r.groups++;start=addr;span=n;
-        }else span+=n;
+        r.groups++;r.eligible+=end-i;r.bytes+=n;i=end;
     }
     return r;
 }
@@ -150,4 +159,36 @@ FreezeCycleResult freeze_apply_cycle(uint64_t heap,uint64_t title,FreezeWriteFn 
         if(write(context,heap+b->address,b->vData,(size_t)b->size))result.succeeded++;
     }
     return result;
+}
+
+FreezeBatchResult freeze_apply_batches(uint64_t heap,uint64_t title,uint8_t* scratch,size_t cap,FreezeWriteFn write,FreezeStopFn stop,void* context)
+{
+    FreezeBatchResult r={0};
+    if(!freezes || !heap || !title || !scratch || !cap || cap>FREEZE_BATCH_CAP || !write)return r;
+    for(size_t i=0;i<slot_limit;){
+        if(stop && stop(context)){r.stopped=true;break;}
+        const FreezeBlock* b=&freezes[i];
+        if(!eligible(b,heap,title)){i++;continue;}
+        size_t n=0,end=batch_end(i,heap,title,cap,&n);
+        const uint8_t* data=b->vData;
+        if(end>i+1){
+            size_t pos=0;
+            for(size_t j=i;j<end;j++){
+                memcpy(scratch+pos,freezes[j].vData,(size_t)freezes[j].size);
+                pos+=(size_t)freezes[j].size;
+            }
+            data=scratch;
+        }
+        if(stop && stop(context)){r.stopped=true;break;}
+        if(n>SIZE_MAX-r.bytes){r.stopped=true;break;}
+        r.groups++;r.blocks+=end-i;r.bytes+=n;
+        if(write(context,heap+b->address,data,n))r.confirmed+=end-i;
+        else{
+            /* A failed kernel write may have modified a prefix. Do not
+             * replay the group or issue further writes in this cycle. */
+            r.uncertain+=end-i;r.stopped=true;break;
+        }
+        i=end;
+    }
+    return r;
 }

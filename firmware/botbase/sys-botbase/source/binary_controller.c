@@ -2,6 +2,7 @@
 #include <switch.h>
 #include <stdlib.h>
 #include "controller_session.h"
+#include "hid_native.h"
 static HiddbgHdlsHandle handle;
 static HiddbgHdlsSessionId session_id;
 static void* work;
@@ -13,14 +14,11 @@ bool binary_controller_apply(void* ignored,const ControllerState* value)
     if(!attached){
         if(R_FAILED(hiddbgInitialize())){failed=true;return false;}
         initialized=true;
-        work=aligned_alloc(0x1000,0x1000);
+        work=hid_native_alloc(0x1000);
         if(!work){failed=true;return false;}
         if(R_FAILED(hiddbgAttachHdlsWorkBuffer(&session_id,work,0x1000))){failed=true;return false;}
         buffer_attached=true;
-        HiddbgHdlsDeviceInfo device={0};
-        device.deviceType=HidDeviceType_FullKey3;device.npadInterfaceType=HidNpadInterfaceType_Bluetooth;
-        device.singleColorBody=RGBA8_MAXALPHA(255,255,255);
-        device.singleColorButtons=RGBA8_MAXALPHA(0,0,0);
+        HiddbgHdlsDeviceInfo device=hid_native_device(HidDeviceType_FullKey3,false);
         if(R_FAILED(hiddbgAttachHdlsVirtualDevice(&handle,&device))){failed=true;return false;}
         attached=true;
     }
@@ -28,13 +26,13 @@ bool binary_controller_apply(void* ignored,const ControllerState* value)
     state.battery_level=4;state.buttons=value->buttons;
     state.analog_stick_l.x=value->lx;state.analog_stick_l.y=value->ly;
     state.analog_stick_r.x=value->rx;state.analog_stick_r.y=value->ry;
-    return R_SUCCEEDED(hiddbgSetHdlsState(handle,&state));
+    return R_SUCCEEDED(hid_native_submit(handle,&state));
 }
 void binary_controller_shutdown(void)
 {
     if(attached){
         HiddbgHdlsState neutral={0};neutral.battery_level=4;
-        (void)hiddbgSetHdlsState(handle,&neutral);
+        (void)hid_native_submit(handle,&neutral);
         (void)hiddbgDetachHdlsVirtualDevice(handle);attached=false;
     }
     bool released=!buffer_attached||R_SUCCEEDED(hiddbgReleaseHdlsWorkBuffer(session_id));
