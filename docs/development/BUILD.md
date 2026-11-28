@@ -15,10 +15,12 @@ SDK 仍使用 net10.0、NLog 5.4.0、LibUsbDotNet 2.2.75；测试使用原 NUnit
 make -C firmware/upstream/sys-botbase
 make -C firmware/upstream/usb-botbase
 ```
-CI 使用 devkitPro 官方 devkita64 容器执行两个独立 job。初始容器 tag 尚未固定 digest，CI 输出实际镜像 ID；正式可复现发布前必须固定 digest。原始 Makefile 不改动。检查 .nsp/.nso/.npdm/.elf 产物；编译成功不代表可在所有系统版本运行。
+CI 使用 devkitPro 官方 devkita64 容器执行两个独立 job。容器固定已验收的 digest：`devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282`。CI 输出镜像 ID。原始 Makefile 不改动。检查 .nsp/.nso/.npdm/.elf 产物；编译成功不代表可在所有系统版本运行。
 
 ## 验收
 PR 工作流 baseline-acceptance.yml 包含 SDK Windows/Linux、两套固件构建及协议清单验证；任何失败应排查真实原因，不得降低安全校验或跳过测试。硬件操作与下游仓库构建不在本次公开 CI 执行范围内。实机 USB/TCP 兼容性仍待验证。先读 AGENTS.md，再读协议审计和路线图。
 
 ## 发布
 尚未发布任何可用固件或 NuGet；三套构建都成功、协议回归全部通过才可认为基础编译验收通过。后续再迁移真实设备兼容测试、完整错误规范及统一固件。
+
+参见 [统一通讯层与协议开发](TRANSPORT.md) 了解新接口与测试。

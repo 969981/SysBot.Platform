@@ -16,12 +16,14 @@ namespace SysBot.Base;
 /// </remarks>
 public sealed class SwitchUSBAsync(int Port) : SwitchUSB(Port), ISwitchConnectionAsync
 {
+    internal Task<byte[]> QueryFixedBytesAsync(byte[] command, int length, CancellationToken token)
+        => Task.Run(() => Exchange(command, token, length), token);
+
     public Task<string> GetBotbaseVersion(CancellationToken token)
     {
         return Task.Run(() =>
         {
-            Send(SwitchCommand.GetBotbaseVersion(false));
-            byte[] baseBytes = ReadBulkUSB();
+            byte[] baseBytes = Exchange(SwitchCommand.GetBotbaseVersion(false), token);
             return Encoding.UTF8.GetString(baseBytes).Trim('\0');
         }, token);
     }
@@ -30,8 +32,7 @@ public sealed class SwitchUSBAsync(int Port) : SwitchUSB(Port), ISwitchConnectio
     {
         return Task.Run(() =>
         {
-            Send(SwitchCommand.GetGameInfo(info, false));
-            byte[] baseBytes = ReadBulkUSB();
+            byte[] baseBytes = Exchange(SwitchCommand.GetGameInfo(info, false), token);
             return Encoding.UTF8.GetString(baseBytes).Trim('\0');
         }, token);
     }
@@ -40,8 +41,7 @@ public sealed class SwitchUSBAsync(int Port) : SwitchUSB(Port), ISwitchConnectio
     {
         return Task.Run(() =>
         {
-            Send(SwitchCommand.GetHeapBase(false));
-            byte[] baseBytes = ReadBulkUSB();
+            byte[] baseBytes = Exchange(SwitchCommand.GetHeapBase(false), token, 8);
             return BitConverter.ToUInt64(baseBytes, 0);
         }, token);
     }
@@ -50,8 +50,7 @@ public sealed class SwitchUSBAsync(int Port) : SwitchUSB(Port), ISwitchConnectio
     {
         return Task.Run(() =>
         {
-            Send(SwitchCommand.GetMainNsoBase(false));
-            byte[] baseBytes = ReadBulkUSB();
+            byte[] baseBytes = Exchange(SwitchCommand.GetMainNsoBase(false), token, 8);
             return BitConverter.ToUInt64(baseBytes, 0);
         }, token);
     }
@@ -60,8 +59,7 @@ public sealed class SwitchUSBAsync(int Port) : SwitchUSB(Port), ISwitchConnectio
     {
         return Task.Run(() =>
         {
-            Send(SwitchCommand.GetTitleID(false));
-            byte[] baseBytes = ReadBulkUSB();
+            byte[] baseBytes = Exchange(SwitchCommand.GetTitleID(false), token, 8);
             return BitConverter.ToUInt64(baseBytes, 0).ToString("X16").Trim();
         }, token);
     }
@@ -70,8 +68,7 @@ public sealed class SwitchUSBAsync(int Port) : SwitchUSB(Port), ISwitchConnectio
     {
         return Task.Run(() =>
         {
-            Send(SwitchCommand.IsProgramRunning(pid, false));
-            byte[] baseBytes = ReadBulkUSB();
+            byte[] baseBytes = Exchange(SwitchCommand.IsProgramRunning(pid, false), token, 1);
             return baseBytes.Length == 1 && BitConverter.ToBoolean(baseBytes, 0);
         }, token);
     }
@@ -80,8 +77,7 @@ public sealed class SwitchUSBAsync(int Port) : SwitchUSB(Port), ISwitchConnectio
     {
         return Task.Run(() =>
         {
-            Send(SwitchCommand.PixelPeek(false));
-            return PixelPeekUSB();
+            return Exchange(SwitchCommand.PixelPeek(false), token);
         }, token);
     }
 
@@ -89,8 +85,7 @@ public sealed class SwitchUSBAsync(int Port) : SwitchUSB(Port), ISwitchConnectio
     {
         return Task.Run(() =>
         {
-            Send(SwitchCommand.PointerAll(jumps, false));
-            byte[] baseBytes = ReadBulkUSB();
+            byte[] baseBytes = Exchange(SwitchCommand.PointerAll(jumps, false), token, 8);
             return BitConverter.ToUInt64(baseBytes, 0);
         }, token);
     }
@@ -99,62 +94,59 @@ public sealed class SwitchUSBAsync(int Port) : SwitchUSB(Port), ISwitchConnectio
     {
         return Task.Run(() =>
         {
-            Send(SwitchCommand.PointerPeek(jumps, size, false));
-            return ReadBulkUSB();
+            return Exchange(SwitchCommand.PointerPeek(jumps, size, false), token, size);
         }, token);
     }
 
     public Task PointerPoke(byte[] data, IEnumerable<long> jumps, CancellationToken token)
     {
-        return Task.Run(() => Send(SwitchCommand.PointerPoke(jumps, data, false)), token);
+        return Task.Run(() => SendWithCancellation(SwitchCommand.PointerPoke(jumps, data, false), token), token);
     }
 
     public Task<ulong> PointerRelative(IEnumerable<long> jumps, CancellationToken token)
     {
         return Task.Run(() =>
         {
-            Send(SwitchCommand.PointerRelative(jumps, false));
-            byte[] baseBytes = ReadBulkUSB();
+            byte[] baseBytes = Exchange(SwitchCommand.PointerRelative(jumps, false), token, 8);
             return BitConverter.ToUInt64(baseBytes, 0);
         }, token);
     }
 
-    public Task<byte[]> ReadBytesAbsoluteAsync(ulong offset, int length, CancellationToken token) => Task.Run(() => Read(Absolute, offset, length), token);
+    public Task<byte[]> ReadBytesAbsoluteAsync(ulong offset, int length, CancellationToken token) => Task.Run(() => Read(Absolute, offset, length, token), token);
 
-    public Task<byte[]> ReadBytesAbsoluteMultiAsync(IReadOnlyDictionary<ulong, int> offsetSizes, CancellationToken token) => Task.Run(() => ReadMulti(Absolute, offsetSizes), token);
+    public Task<byte[]> ReadBytesAbsoluteMultiAsync(IReadOnlyDictionary<ulong, int> offsetSizes, CancellationToken token) => Task.Run(() => ReadMulti(Absolute, offsetSizes, token), token);
 
-    public Task<byte[]> ReadBytesAsync(uint offset, int length, CancellationToken token) => Task.Run(() => Read(Heap, offset, length), token);
+    public Task<byte[]> ReadBytesAsync(uint offset, int length, CancellationToken token) => Task.Run(() => Read(Heap, offset, length, token), token);
 
-    public Task<byte[]> ReadBytesMainAsync(ulong offset, int length, CancellationToken token) => Task.Run(() => Read(Main, offset, length), token);
+    public Task<byte[]> ReadBytesMainAsync(ulong offset, int length, CancellationToken token) => Task.Run(() => Read(Main, offset, length, token), token);
 
-    public Task<byte[]> ReadBytesMainMultiAsync(IReadOnlyDictionary<ulong, int> offsetSizes, CancellationToken token) => Task.Run(() => ReadMulti(Main, offsetSizes), token);
+    public Task<byte[]> ReadBytesMainMultiAsync(IReadOnlyDictionary<ulong, int> offsetSizes, CancellationToken token) => Task.Run(() => ReadMulti(Main, offsetSizes, token), token);
 
-    public Task<byte[]> ReadBytesMultiAsync(IReadOnlyDictionary<ulong, int> offsetSizes, CancellationToken token) => Task.Run(() => ReadMulti(Heap, offsetSizes), token);
+    public Task<byte[]> ReadBytesMultiAsync(IReadOnlyDictionary<ulong, int> offsetSizes, CancellationToken token) => Task.Run(() => ReadMulti(Heap, offsetSizes, token), token);
 
     public Task<byte[]> ReadRaw(byte[] command, int length, CancellationToken token)
     {
         return Task.Run(() =>
         {
-            Send(command);
-            return ReadBulkUSB();
+            return Exchange(command, token);
         }, token);
     }
 
     public ValueTask<int> SendAsync(byte[] data, CancellationToken token)
     {
         Debug.Assert(data.Length < MaximumTransferSize);
-        var res = Task.Run(() => Send(data), token);
+        var res = Task.Run(() => SendWithCancellation(data, token), token);
         return new ValueTask<int>(res);
     }
 
     public Task SendRaw(byte[] command, CancellationToken token)
     {
-        return Task.Run(() => Send(command), token);
+        return Task.Run(() => SendWithCancellation(command, token), token);
     }
 
-    public Task WriteBytesAbsoluteAsync(byte[] data, ulong offset, CancellationToken token) => Task.Run(() => Write(Absolute, data, offset), token);
+    public Task WriteBytesAbsoluteAsync(byte[] data, ulong offset, CancellationToken token) => Task.Run(() => Write(Absolute, data, offset, token), token);
 
-    public Task WriteBytesAsync(byte[] data, uint offset, CancellationToken token) => Task.Run(() => Write(Heap, data, offset), token);
+    public Task WriteBytesAsync(byte[] data, uint offset, CancellationToken token) => Task.Run(() => Write(Heap, data, offset, token), token);
 
-    public Task WriteBytesMainAsync(byte[] data, ulong offset, CancellationToken token) => Task.Run(() => Write(Main, data, offset), token);
+    public Task WriteBytesMainAsync(byte[] data, ulong offset, CancellationToken token) => Task.Run(() => Write(Main, data, offset, token), token);
 }

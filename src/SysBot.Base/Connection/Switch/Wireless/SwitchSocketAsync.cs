@@ -20,7 +20,7 @@ namespace SysBot.Base;
 /// <summary>A single sys-botbase absolute poke, not a contiguous or whole-slot write.</summary>
 public readonly record struct SwitchSparseAbsolutePoke(ulong Address, byte[] Data);
 
-public sealed class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
+public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
 {
     // sys-botbase uses one untagged request/response stream per Wi-Fi socket.
     // An overlapping peek and getTitleID can steal each other's responses.
@@ -166,7 +166,7 @@ public sealed class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
         }
     }
 
-    private SwitchSocketAsync(IWirelessConnectionConfig cfg, TimeSpan responseTimeout) : base(cfg)
+    protected SwitchSocketAsync(IWirelessConnectionConfig cfg, TimeSpan responseTimeout) : base(cfg)
     {
         ResponseTimeout = responseTimeout;
     }
@@ -544,12 +544,7 @@ public sealed class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
     public Task WriteBytesMainAsync(byte[] data, ulong offset, CancellationToken token) => Write(Main, data, offset, token);
 
     private static byte[] DecodeResult(ReadOnlyMemory<byte> buffer, int length)
-    {
-        var result = new byte[length];
-        var span = buffer.Span[..^1]; // Last byte is always a terminator
-        Decoder.LoadHexBytesTo(span, result, 2);
-        return result;
-    }
+        => TcpFrameCodec.DecodeHex(buffer.Span, length);
 
     private static byte[] GetPoke(ICommandBuilder b, byte[] data, ulong offset, int i, int length)
     {
@@ -608,6 +603,9 @@ public sealed class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
         }
         return result;
     }
+
+    internal Task<byte[]> QueryFixedBytesAsync(byte[] command, int length, CancellationToken token)
+        => ReadBytesFromCmdAsync(command, length, token);
 
     private async Task<byte[]> ReadBytesFromCmdAsync(byte[] cmd, int length, CancellationToken token)
     {
@@ -730,7 +728,7 @@ public sealed class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
         IReadOnlyDictionary<ulong, int> offsetSizes,
         CancellationToken token)
     {
-        var totalSize = offsetSizes.Values.Sum();
+        var totalSize = TransportBounds.ValidateMulti(b.Type, offsetSizes);
         var cmd = b.PeekMulti(offsetSizes);
         return ReadBytesFromCmdAsync(cmd, totalSize, token);
     }
@@ -739,6 +737,8 @@ public sealed class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
     private async Task Write(ICommandBuilder b, byte[] data, ulong offset, CancellationToken token)
     {
         // MaximumTransferSize may be 0x5FA0 for reads; outgoing hex pokes must be smaller.
+        TransportBounds.ValidateMemoryRange(b.Type, offset, data.Length);
+        if (DelayFactor <= 0) throw new InvalidOperationException("Invalid delay factor.");
         int writeChunkSize = Math.Min(MaximumTransferSize, SafeWiFiWriteChunkBytes);
         if (writeChunkSize <= 0)
             throw new InvalidOperationException("Invalid sys-botbase Wi-Fi write chunk size.");

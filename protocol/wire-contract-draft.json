@@ -11,7 +11,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "peekAbsolute",
@@ -23,7 +26,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "peekMain",
@@ -35,7 +41,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "peekMulti",
@@ -47,7 +56,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "peekAbsoluteMulti",
@@ -59,7 +71,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "peekMainMulti",
@@ -71,7 +86,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "poke",
@@ -83,7 +101,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "pokeAbsolute",
@@ -95,7 +116,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "pokeMain",
@@ -107,7 +131,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "pointer",
@@ -119,7 +146,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "pointerAll",
@@ -131,7 +161,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "pointerRelative",
@@ -143,7 +176,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "pointerPeek",
@@ -155,7 +191,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "pointerPeekMulti",
@@ -167,7 +206,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "pointerPoke",
@@ -179,7 +221,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "click",
@@ -191,7 +236,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "press",
@@ -203,7 +251,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "release",
@@ -215,7 +266,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "setStick",
@@ -227,7 +281,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "detachController",
@@ -239,7 +296,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "clickCancel",
@@ -251,7 +311,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "clickSeq",
@@ -263,7 +326,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "key",
@@ -275,7 +341,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "keyMulti",
@@ -287,7 +356,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "keyMod",
@@ -299,7 +371,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "touch",
@@ -311,7 +386,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "touchDraw",
@@ -323,7 +401,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "touchHold",
@@ -335,7 +416,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "touchCancel",
@@ -347,7 +431,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "freeze",
@@ -359,7 +446,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "unFreeze",
@@ -371,7 +461,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "freezeCount",
@@ -383,7 +476,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "no_usb_response_found",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "Koi USB known defect"
     },
     {
       "name": "freezeClear",
@@ -395,7 +491,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "freezePause",
@@ -407,7 +506,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "freezeUnpause",
@@ -419,7 +521,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "pixelPeek",
@@ -431,7 +536,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "screenOff",
@@ -443,7 +551,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "screenOn",
@@ -455,7 +566,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "getVersion",
@@ -467,7 +581,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "getTitleID",
@@ -479,7 +596,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "getTitleVersion",
@@ -491,7 +611,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "getHeapBase",
@@ -503,7 +626,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "getMainNsoBase",
@@ -515,7 +641,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "getBuildID",
@@ -527,7 +656,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "Koi USB known defect"
     },
     {
       "name": "getSystemLanguage",
@@ -539,7 +671,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "isProgramRunning",
@@ -551,7 +686,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "game",
@@ -563,7 +701,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "charge",
@@ -575,7 +716,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "fdCount",
@@ -587,7 +731,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "configure",
@@ -599,7 +746,10 @@
       "original_tcp": true,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "static candidate"
     },
     {
       "name": "getSwitchTime",
@@ -611,7 +761,10 @@
       "original_tcp": false,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "Koi only"
     },
     {
       "name": "setSwitchTime",
@@ -623,7 +776,10 @@
       "original_tcp": false,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "Koi only"
     },
     {
       "name": "resetSwitchTime",
@@ -635,7 +791,10 @@
       "original_tcp": false,
       "koi_tcp": true,
       "koi_usb": "implementation_present",
-      "verification": "static_only"
+      "verification": "static_only",
+      "error_contract": "Legacy may emit empty LF, debug output or no response; no uniform status code. Consult source audit.",
+      "sdk_encoder": "present",
+      "sdk_profile_availability": "Koi only"
     }
   ]
 }

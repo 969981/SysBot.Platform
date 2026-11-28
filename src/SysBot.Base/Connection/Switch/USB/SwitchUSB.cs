@@ -2,6 +2,7 @@ using LibUsbDotNet;
 using LibUsbDotNet.Main;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading;
 
 namespace SysBot.Base;
@@ -43,31 +44,35 @@ public abstract class SwitchUSB : IConsoleConnection
 
     public void Connect()
     {
-        SwDevice = TryFindUSB();
-        if (SwDevice == null)
-            throw new Exception("USB device not found.");
-        if (SwDevice is not IUsbDevice usb)
-            throw new Exception("Device is using a WinUSB driver. Use libusbK and create a filter.");
-
         lock (_sync)
         {
-            if (!usb.UsbRegistryInfo.IsAlive)
-                usb.ResetDevice();
-
-            if (usb.IsOpen)
-                usb.Close();
-            usb.Open();
-
-            usb.SetConfiguration(1);
-            bool resagain = usb.ClaimInterface(0);
-            if (!resagain)
+            if (Connected && SwDevice is { IsOpen: true }) return;
+            Disconnect();
+            try
             {
-                usb.ReleaseInterface(0);
-                usb.ClaimInterface(0);
+                SwDevice = TryFindUSB() ?? throw new IOException("USB device not found.");
+                if (SwDevice is not IUsbDevice usb)
+                    throw new IOException("Device is using a WinUSB driver. Use libusbK and create a filter.");
+                if (!usb.UsbRegistryInfo.IsAlive) usb.ResetDevice();
+                if (usb.IsOpen) usb.Close();
+                usb.Open();
+                if (!usb.IsOpen) throw new IOException("USB device open failed.");
+                usb.SetConfiguration(1);
+                if (!usb.ClaimInterface(0))
+                {
+                    usb.ReleaseInterface(0);
+                    if (!usb.ClaimInterface(0)) throw new IOException("USB interface claim failed.");
+                }
+                reader = SwDevice.OpenEndpointReader(ReadEndpointID.Ep01);
+                writer = SwDevice.OpenEndpointWriter(WriteEndpointID.Ep01);
+                if (reader == null || writer == null) throw new IOException("USB endpoints unavailable.");
+                Connected = true;
             }
-
-            reader = SwDevice.OpenEndpointReader(ReadEndpointID.Ep01);
-            writer = SwDevice.OpenEndpointWriter(WriteEndpointID.Ep01);
+            catch
+            {
+                Disconnect();
+                throw;
+            }
         }
     }
 
@@ -75,19 +80,21 @@ public abstract class SwitchUSB : IConsoleConnection
     {
         lock (_sync)
         {
-            if (SwDevice is { IsOpen: true } x)
+            Connected = false;
+            try { reader?.Dispose(); } catch (Exception ex) { LogError(ex.Message); }
+            try { writer?.Dispose(); } catch (Exception ex) { LogError(ex.Message); }
+            reader = null;
+            writer = null;
+            try
             {
-                if (x is IUsbDevice wholeUsbDevice)
+                if (SwDevice is { IsOpen: true } x)
                 {
-                    if (!wholeUsbDevice.UsbRegistryInfo.IsAlive)
-                        wholeUsbDevice.ResetDevice();
-                    wholeUsbDevice.ReleaseInterface(0);
+                    try { if (x is IUsbDevice usb) usb.ReleaseInterface(0); }
+                    finally { x.Close(); }
                 }
-                x.Close();
             }
-
-            reader?.Dispose();
-            writer?.Dispose();
+            catch (Exception ex) { LogError(ex.Message); }
+            finally { SwDevice = null; }
         }
     }
 
@@ -105,8 +112,7 @@ public abstract class SwitchUSB : IConsoleConnection
 
     public void Reset()
     {
-        Disconnect();
-        Connect();
+        lock (_sync) { Disconnect(); Connect(); }
     }
 
     public int Send(byte[] buffer)
@@ -117,6 +123,8 @@ public abstract class SwitchUSB : IConsoleConnection
 
     public void WriteSmall(ICommandBuilder b, ReadOnlySpan<byte> data, ulong offset)
     {
+        TransportBounds.ValidateMemoryRange(b.Type, offset, data.Length);
+        if (data.Length > 0x1000) throw new ArgumentOutOfRangeException(nameof(data));
         lock (_sync)
         {
             var cmd = b.Poke(offset, data, false);
@@ -125,121 +133,118 @@ public abstract class SwitchUSB : IConsoleConnection
         }
     }
 
-    protected byte[] PixelPeekUSB()
+    protected byte[] PixelPeekUSB() => ReadBulkUSB();
+
+    // Every typed query sends and consumes the response under one lock.
+    // Cancellation while waiting is checked before any bytes are sent.
+    protected byte[] Exchange(byte[] command, CancellationToken token = default, int? expectedBytes = null)
     {
-        Thread.Sleep(1);
         lock (_sync)
         {
-            byte[] sizeOfReturn = new byte[4];
-            if (reader == null)
-                throw new Exception("USB device not found or not connected.");
-
-            reader.Read(sizeOfReturn, 5000, out _);
-            int size = BitConverter.ToInt32(sizeOfReturn, 0);
-            byte[] buffer = new byte[size];
-            int transfSize = 0;
-            while (transfSize < size)
+            token.ThrowIfCancellationRequested();
+            SendInternal(command);
+            try
             {
-                Thread.Sleep(1);
-                var ec = reader.Read(buffer, transfSize, Math.Min(reader.ReadBufferSize, size - transfSize), 5000, out int lenVal);
-                if (ec != ErrorCode.None)
-                {
-                    LogError($"Error while getting screenshot: {UsbDevice.LastErrorString}");
-                    Disconnect();
-                    break;
-                }
-                transfSize += lenVal;
+                byte[] data = ReadFrame(token);
+                return expectedBytes.HasValue ? UsbFrameCodec.RequireLength(data, expectedBytes.Value) : data;
             }
-            return buffer;
+            catch { Disconnect(); throw; }
         }
     }
 
-    protected byte[] Read(ICommandBuilder b, ulong offset, int length)
+    protected int SendWithCancellation(byte[] command, CancellationToken token)
     {
-        var cmd = b.Peek(offset, length, false);
-        SendInternal(cmd);
-        return ReadBulkUSB();
+        lock (_sync)
+        {
+            token.ThrowIfCancellationRequested();
+            return SendInternal(command);
+        }
+    }
+
+    protected byte[] Read(ICommandBuilder b, ulong offset, int length, CancellationToken token = default)
+    {
+        TransportBounds.ValidateMemoryRange(b.Type, offset, length);
+        if (length == 0) return Array.Empty<byte>();
+        return Exchange(b.Peek(offset, length, false), token, length);
     }
 
     protected byte[] ReadBulkUSB()
     {
-        // Give it time to push back.
-        Thread.Sleep(1);
-
         lock (_sync)
         {
-            if (reader == null)
-                throw new Exception("USB device not found or not connected.");
-
-            // Let usb-botbase tell us the response size.
-            byte[] sizeOfReturn = new byte[4];
-            reader.Read(sizeOfReturn, 5000, out _);
-
-            int size = BitConverter.ToInt32(sizeOfReturn, 0);
-            byte[] buffer = new byte[size];
-
-            // Loop until we have read everything.
-            int transfSize = 0;
-            while (transfSize < size)
-            {
-                Thread.Sleep(1);
-                var ec = reader.Read(buffer, transfSize, Math.Min(reader.ReadBufferSize, size - transfSize), 5000, out int lenVal);
-                if (ec != ErrorCode.None)
-                {
-                    Disconnect();
-                    throw new Exception(UsbDevice.LastErrorString);
-                }
-                transfSize += lenVal;
-            }
-            return buffer;
+            try { return ReadFrame(CancellationToken.None); }
+            catch { Disconnect(); throw; }
         }
     }
 
-    protected byte[] ReadMulti(ICommandBuilder b, IReadOnlyDictionary<ulong, int> offsetSizes)
+    private byte[] ReadFrame(CancellationToken token)
     {
-        var cmd = b.PeekMulti(offsetSizes, false);
-        SendInternal(cmd);
-        return ReadBulkUSB();
+        if (!Connected || reader == null) throw new IOException("USB device not connected.");
+        Thread.Sleep(1);
+        return UsbFrameCodec.ReadFrame((buffer, offset, count, timeout) =>
+        {
+            var ec = reader.Read(buffer, offset, Math.Min(reader.ReadBufferSize, count), timeout, out int n);
+            if (ec != ErrorCode.None) throw new IOException("USB read failed: " + UsbDevice.LastErrorString);
+            return n;
+        }, token: token);
     }
 
-    protected void Write(ICommandBuilder b, ReadOnlySpan<byte> data, ulong offset)
+    protected byte[] ReadMulti(ICommandBuilder b, IReadOnlyDictionary<ulong, int> offsetSizes, CancellationToken token = default)
     {
-        if (data.Length > MaximumTransferSize)
-            WriteLarge(b, data, offset);
-        else
-            WriteSmall(b, data, offset);
+        int total = TransportBounds.ValidateMulti(b.Type, offsetSizes);
+        if (total == 0) return Array.Empty<byte>();
+        return Exchange(b.PeekMulti(offsetSizes, false), token, total);
+    }
+
+    protected void Write(ICommandBuilder b, ReadOnlySpan<byte> data, ulong offset, CancellationToken token = default)
+    {
+        TransportBounds.ValidateMemoryRange(b.Type, offset, data.Length);
+        if (MaximumTransferSize <= 0 || DelayFactor <= 0 || BaseDelay < 0)
+            throw new InvalidOperationException("Invalid USB transfer settings.");
+        lock (_sync)
+        {
+            token.ThrowIfCancellationRequested();
+            int chunkSize = Math.Min(MaximumTransferSize, 0x1000);
+            for (int i = 0; i < data.Length; i += chunkSize)
+            {
+                token.ThrowIfCancellationRequested();
+                int length = Math.Min(chunkSize, data.Length - i);
+                SendInternal(b.Poke(offset + (ulong)i, data.Slice(i, length), false));
+                if (i + length < data.Length)
+                    Thread.Sleep(chunkSize / DelayFactor + BaseDelay);
+            }
+        }
     }
 
     private int ReadInternal(byte[] buffer)
     {
-        byte[] sizeOfReturn = new byte[4];
-        if (reader == null)
-            throw new Exception("USB device not found or not connected.");
-
-        reader.Read(sizeOfReturn, 5000, out _);
-        reader.Read(buffer, 5000, out var lenVal);
-        return lenVal;
+        try
+        {
+            byte[] data = ReadFrame(CancellationToken.None);
+            if (data.Length > buffer.Length) throw new InvalidDataException("USB response exceeds destination.");
+            data.CopyTo(buffer, 0);
+            return data.Length;
+        }
+        catch { Disconnect(); throw; }
     }
 
     private int SendInternal(byte[] buffer)
     {
-        if (writer == null)
-            throw new Exception("USB device not found or not connected.");
-
-        uint pack = (uint)buffer.Length + 2;
-        var ec = writer.Write(BitConverter.GetBytes(pack), 2000, out _);
-        if (ec != ErrorCode.None)
+        ArgumentNullException.ThrowIfNull(buffer);
+        byte[] header = UsbFrameCodec.RequestHeader(buffer.Length);
+        // Legacy USB payload excludes CR/LF, firmware inserts them.
+        if (Array.IndexOf(buffer, (byte)'\n') >= 0 || Array.IndexOf(buffer, (byte)'\r') >= 0)
+            throw new ArgumentException("USB commands must be one unterminated payload.", nameof(buffer));
+        if (!Connected || writer == null) throw new IOException("USB device not connected.");
+        try
         {
-            Disconnect();
-            throw new Exception(UsbDevice.LastErrorString);
+            var ec = writer.Write(header, 2000, out int n);
+            if (ec != ErrorCode.None || n != header.Length) throw new IOException("USB request header short write.");
+            ec = writer.Write(buffer, 2000, out n);
+            if (ec != ErrorCode.None || n != buffer.Length) throw new IOException("USB request payload short write.");
+            return n;
         }
-        ec = writer.Write(buffer, 2000, out var l);
-        if (ec != ErrorCode.None)
-        {
-            Disconnect();
-            throw new Exception(UsbDevice.LastErrorString);
-        }
-        return l;
+        catch { Disconnect(); throw; }
     }
 
     private UsbDevice? TryFindUSB()
@@ -265,17 +270,4 @@ public abstract class SwitchUSB : IConsoleConnection
         return null;
     }
 
-    private void WriteLarge(ICommandBuilder b, ReadOnlySpan<byte> data, ulong offset)
-    {
-        while (data.Length != 0)
-        {
-            var length = Math.Min(data.Length, MaximumTransferSize);
-            var slice = data[..length];
-            WriteSmall(b, slice, offset);
-
-            data = data[length..];
-            offset += (uint)length;
-            Thread.Sleep((MaximumTransferSize / DelayFactor) + BaseDelay);
-        }
-    }
 }

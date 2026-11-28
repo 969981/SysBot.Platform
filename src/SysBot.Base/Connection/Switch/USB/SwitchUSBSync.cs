@@ -13,15 +13,13 @@ public sealed class SwitchUSBSync(int Port) : SwitchUSB(Port), ISwitchConnection
 {
     public ulong GetHeapBase()
     {
-        Send(SwitchCommand.GetHeapBase(false));
-        byte[] baseBytes = ReadBulkUSB();
+        byte[] baseBytes = Exchange(SwitchCommand.GetHeapBase(false), expectedBytes: 8);
         return BitConverter.ToUInt64(baseBytes, 0);
     }
 
     public ulong GetMainNsoBase()
     {
-        Send(SwitchCommand.GetMainNsoBase(false));
-        byte[] baseBytes = ReadBulkUSB();
+        byte[] baseBytes = Exchange(SwitchCommand.GetMainNsoBase(false), expectedBytes: 8);
         return BitConverter.ToUInt64(baseBytes, 0);
     }
 
