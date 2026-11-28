@@ -37,4 +37,12 @@ public sealed class DeviceLifecycleCoordinatorTests
         Assert.Throws<System.Text.Json.JsonException>(()=>a.Open("switch-1","order-a"));
         Assert.Throws<System.Text.Json.JsonException>(()=>a.Open("switch-1","order-b"));
     }
+    [Test] public void UnresolvedLegacyIntentBlocksNativeReservation(){
+        var a=new DeviceLifecycleCoordinator(root);
+        Directory.CreateDirectory(root);
+        string key=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("switch-1")));
+        File.WriteAllText(Path.Combine(root,key+".legacy-intent"),"order-a");
+        Assert.Throws<InvalidOperationException>(()=>a.Open("switch-1","order-a"));
+        Assert.That(Directory.GetFiles(root,"*.reservation"),Is.Empty);
+    }
 }

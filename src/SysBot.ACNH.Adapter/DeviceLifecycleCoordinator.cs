@@ -27,6 +27,10 @@ public sealed class DeviceLifecycleCoordinator
         string key=Path.Combine(root,Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(deviceSlot))));
         var handle=new FileStream(key+".lock",FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
         try{
+            // The original bot compatibility branch shares this physical slot lock.
+            // A legacy unresolved intent must block native startup as well.
+            try { using var prior=File.OpenRead(key+".legacy-intent"); throw new InvalidOperationException("Unresolved legacy device intent; operator reconciliation required."); }
+            catch(FileNotFoundException) { }
             var lease=new DeviceLifecycleLease(handle,key+".reservation",deviceSlot,orderId);
             lease.Reserve();return lease;
         }catch{handle.Dispose();throw;}
