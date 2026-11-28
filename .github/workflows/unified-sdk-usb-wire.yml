@@ -38,11 +38,12 @@ jobs:
             rc4-modern-diagnostic) root=sdk-variants/acnh-rc4/src/SysBot.Base ;;
           esac
           mkdir -p artifacts/usb-variant
+          dotnet build benchmarks/UsbNativeVariantBench -c Release -p:SdkProject="$PWD/$root/SysBot.Base.csproj" "${flags[@]}"
           for mode in copy direct; do
-            dotnet run --project benchmarks/UsbNativeVariantBench -c Release -p:SdkProject="$PWD/$root/SysBot.Base.csproj" "${flags[@]}" -- "$PROFILE" "artifacts/usb-variant/report-$mode.json" "$mode"
+            dotnet benchmarks/UsbNativeVariantBench/bin/Release/net10.0/UsbNativeVariantBench.dll "$PROFILE" "artifacts/usb-variant/report-$mode.json" "$mode"
           done
           git rev-parse HEAD > artifacts/usb-variant/commit.txt
-          python3 -c 'import json,math; reports=[json.load(open("artifacts/usb-variant/report-"+m+".json")) for m in ("copy","direct")]; assert len({r["assembly_sha256"] for r in reports})==1; assert all(r["endpoint_copy_mode"]==m and not r["hardware_verified"] and not r["firmware_sleep_executed"] and len(r["rows"])==64 and r["mutation_profiles"]==8 and all(x["verified"] and math.isfinite(x["process_allocated_bytes_per_measured_operation"]) and x["process_allocated_bytes_per_measured_operation"]>=0 for x in r["rows"]) for m,r in zip(("copy","direct"),reports))'
+          python3 scripts/validate_usb_variant_reports.py artifacts/usb-variant "$PROFILE" benchmarks/UsbNativeVariantBench/bin/Release/net10.0/SysBot.Base.dll
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

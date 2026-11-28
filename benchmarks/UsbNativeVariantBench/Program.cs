@@ -98,15 +98,15 @@ sealed class NativeEndpoint(bool fast,int fragment,bool direct):IUsbEndpointChan
         if(offset<0 || count<=0 || offset>buffer.Length || count>buffer.Length-offset)
             throw new ArgumentOutOfRangeException(nameof(count));
         if(direct){
-            int n;
+            int directBytes;
             // Synchronous C call; never retains pointer after return.
-            fixed(byte* p=&buffer[offset]) n=Native.ReadDirect(p,count,fragment);
-            if(n<=0 || n>Math.Min(count,fragment))throw new IOException("native read rejected");
-            return n;
+            fixed(byte* p=&buffer[offset]) directBytes=Native.ReadDirect(p,count,fragment);
+            if(directBytes<=0 || directBytes>Math.Min(count,fragment))throw new IOException("native read rejected");
+            return directBytes;
         }
         var tmp=new byte[Math.Min(count,fragment)];
-        int n=Native.Read(tmp,tmp.Length,fragment);
-        if(n<=0)throw new IOException("native read rejected");
-        Buffer.BlockCopy(tmp,0,buffer,offset,n);return n;
+        int copiedBytes=Native.Read(tmp,tmp.Length,fragment);
+        if(copiedBytes<=0 || copiedBytes>tmp.Length)throw new IOException("native read rejected");
+        Buffer.BlockCopy(tmp,0,buffer,offset,copiedBytes);return copiedBytes;
     }
 }
