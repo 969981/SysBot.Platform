@@ -177,6 +177,9 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
         }
     }
 
+    /// <summary>Legacy constructor using the standard RC3 response deadline.</summary>
+    public SwitchSocketAsync(IWirelessConnectionConfig cfg) : this(cfg, DefaultResponseTimeout) { }
+
     protected SwitchSocketAsync(IWirelessConnectionConfig cfg, TimeSpan responseTimeout) : base(cfg)
     {
         ResponseTimeout = responseTimeout;

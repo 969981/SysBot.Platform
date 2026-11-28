@@ -1,0 +1,74 @@
+name: RC4 C# compatibility candidate
+on:
+  push:
+    branches: [feat/acnh-legacy-compat-rc4]
+  pull_request:
+    branches: [feat/legacy-performance-v2.5.2]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sdk:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: 10.0.x
+      - name: Enforce immutable firmware and protocol
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --exit-code ad5481683ad3cdc7ea2c203926916f766688f162 HEAD -- firmware protocol
+      - name: Build and test exact RC3 and candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          git worktree add --detach "$RUNNER_TEMP/rc3" ad5481683ad3cdc7ea2c203926916f766688f162
+          dotnet build "$RUNNER_TEMP/rc3/SysBot.Platform.slnx" -c Release
+          dotnet build SysBot.Platform.slnx -c Release
+          dotnet test SysBot.Platform.slnx -c Release --no-build
+          mkdir -p "$RUNNER_TEMP/rc4-audit"
+          dotnet tool install Microsoft.DotNet.ApiCompat.Tool --version 10.0.100 --tool-path "$RUNNER_TEMP/api-tools"
+          left="$RUNNER_TEMP/rc3/src/SysBot.Base/bin/Release/net10.0/SysBot.Base.dll"
+          right="$PWD/src/SysBot.Base/bin/Release/net10.0/SysBot.Base.dll"
+          "$RUNNER_TEMP/api-tools/apicompat" -l "$left" -r "$right" --enable-rule-cannot-change-parameter-name 2>&1 | tee "$RUNNER_TEMP/rc4-audit/modern-api.log"
+          sha256sum "$left" "$right" > "$RUNNER_TEMP/rc4-audit/sdk-sha256.txt"
+          testdir="$RUNNER_TEMP/rc3/tests/SysBot.Platform.Tests/bin/Release/net10.0"
+          cp "$right" "$testdir/SysBot.Base.dll"
+          dotnet test "$testdir/SysBot.Platform.Tests.dll" --logger "trx;LogFileName=rc3-binary.trx" --results-directory "$RUNNER_TEMP/rc4-audit"
+      - name: Pin actual ACNH binary and record outstanding incompatibilities
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/acnh"
+          git -C "$RUNNER_TEMP/acnh" remote add origin https://github.com/969981/SysBot.ACNHOrders.git
+          git -C "$RUNNER_TEMP/acnh" fetch --depth 1 origin 11b61e8868752ba8fbd990837f90dd72104d1045
+          test "$(git -C "$RUNNER_TEMP/acnh" rev-parse FETCH_HEAD:deps/SysBot.Base.dll)" = f8847c1a0d7f343fb03b427f6b0520401a1dbb7c
+          old="$RUNNER_TEMP/acnh/SysBot.Base.dll"
+          git -C "$RUNNER_TEMP/acnh" show FETCH_HEAD:deps/SysBot.Base.dll > "$old"
+          test "$(wc -c < "$old" | tr -d ' ')" = 87552
+          echo "a76f030516f002e6544079bc6ddcd6d4ac4fa836bf6a27619dec6adb0f1631e5  $old" | sha256sum -c -
+          right="$PWD/src/SysBot.Base/bin/Release/net10.0/SysBot.Base.dll"
+          # Diagnostic only: legacy ABI is explicitly NOT qualified at this stage.
+          set +e
+          "$RUNNER_TEMP/api-tools/apicompat" -l "$old" -r "$right" --enable-rule-cannot-change-parameter-name > "$RUNNER_TEMP/rc4-audit/acnh-api.log" 2>&1
+          code=$?
+          set -e
+          echo "$code" > "$RUNNER_TEMP/rc4-audit/acnh-api-exit-code.txt"
+          cat "$RUNNER_TEMP/rc4-audit/acnh-api.log"
+          echo "ACNH full binary compatibility is not qualified by this workflow."
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: rc4-sdk-audit-${{ matrix.os }}-${{ github.sha }}
+          path: ${{ runner.temp }}/rc4-audit/
+          if-no-files-found: warn
+          retention-days: 14

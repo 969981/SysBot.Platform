@@ -63,6 +63,10 @@ namespace SysBot.Base
             SwitchConnection = connect;
         }
 
+        /// <summary>Legacy version query; forwards to the validated SDK query path.</summary>
+        public static Task<string> GetVersionAsync(ISwitchConnectionAsync connection, CancellationToken token)
+            => connection.GetBotbaseVersion(token);
+
         public async Task Click(SwitchButton b, int delay, CancellationToken token)
         {
             await Connection.SendAsync(SwitchCommand.Click(b, UseCRLF), token).ConfigureAwait(false);

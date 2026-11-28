@@ -18,4 +18,17 @@ public interface ISwitchConnectionSync : IConsoleConnectionSync
     void WriteBytesAbsolute(ReadOnlySpan<byte> data, ulong offset);
 
     void WriteBytesMain(ReadOnlySpan<byte> data, ulong offset);
+
+    // Legacy CLR signatures; uses the existing bounded transport.
+    void WriteBytesAbsolute(byte[] data, ulong offset)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        WriteBytesAbsolute((ReadOnlySpan<byte>)data, offset);
+    }
+
+    void WriteBytesMain(byte[] data, ulong offset)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        WriteBytesMain((ReadOnlySpan<byte>)data, offset);
+    }
 }
