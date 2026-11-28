@@ -74,7 +74,11 @@ public sealed class Sbp2TransportTests
         public int WriteOperations;
         public bool EnableHid,EnableRuntime,DropHidAck,EnableScreenshot;
         public int HidOperations;
-        public bool EnableFreeze,DropFreezeAck;
+        public bool EnableFreeze,DropFreezeAck,EnableFreezeV2,DropV2CommitAck;
+        public int V2Commits,V2Stages,V2Statuses;
+        private byte[]? v2Manifest;
+        private readonly List<byte> v2Data=new();
+        private uint v2State;
         public int FreezeOperations;
         private ulong freezeGeneration=1;
         private bool freezeOwned;
@@ -106,7 +110,7 @@ public sealed class Sbp2TransportTests
             if(req.Command==(ushort)Sbp2Command.Hello && (EnableWrites||EnableHid||EnableRuntime||EnableScreenshot||EnableFreeze||EnableAcnhIdentity))
             {
                 var negotiated=Respond(req,data);
-                uint offered=(EnableWrites?0x16fu:15u)|(EnableHid?3072u:0u)|(EnableRuntime?512u:0u)|(EnableScreenshot?4096u:0u)|(EnableFreeze?8192u:0u)|(EnableAcnhIdentity?256u:0u);
+                uint offered=(EnableWrites?0x16fu:15u)|(EnableHid?3072u:0u)|(EnableRuntime?512u:0u)|(EnableScreenshot?4096u:0u)|(EnableFreeze?8192u:0u)|(EnableAcnhIdentity?256u:0u)|(EnableFreezeV2?16384u:0u);
                 BinaryPrimitives.WriteUInt32LittleEndian(negotiated.Body,offered & BinaryPrimitives.ReadUInt32LittleEndian(data));
                 if(EnableScreenshot||EnableFreeze)BinaryPrimitives.WriteUInt32LittleEndian(negotiated.Body.AsSpan(4),2097152);
                 foreach(byte b in Encode(negotiated.Header).Concat(negotiated.Body))response.Enqueue(b);
@@ -124,6 +128,31 @@ public sealed class Sbp2TransportTests
                 return;
             }
             if(EnableAcnhIdentity&&req.Command==(ushort)Sbp2Command.ReadHeap)AcnhReadOperations++;
+            if(req.Command==(ushort)Sbp2Command.FreezeMapV2){
+                Assert.That(EnableFreezeV2,Is.True);
+                uint op=BinaryPrimitives.ReadUInt32LittleEndian(data),total=BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(64)),index=BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(72));
+                var manifest=data.AsSpan(8,64).ToArray();
+                if(op==0){Assert.That(v2State,Is.Zero);v2Manifest=manifest;v2Data.Clear();v2State=1;}
+                else{
+                    Assert.That(manifest,Is.EqualTo(v2Manifest));
+                    if(op==1){
+                        Assert.That(v2State,Is.EqualTo(1));Assert.That(index,Is.EqualTo(V2Stages));V2Stages++;
+                        v2Data.AddRange(data.AsSpan(80).ToArray());
+                    }else if(op==3){
+                        Assert.That(v2Data.Count,Is.EqualTo(total));
+                        Assert.That(Sbp2FreezeMapV2Codec.ComputeCrc32(v2Data.ToArray()),Is.EqualTo(BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(68))));v2State=2;
+                    }else if(op==4){Assert.That(v2State,Is.EqualTo(2));v2State=3;freezeGeneration++;V2Commits++;if(DropV2CommitAck)return;}
+                    else if(op==2){V2Statuses++;}
+                    else throw new InvalidDataException("Unexpected V2 operation.");
+                }
+                byte[] a=new byte[96];manifest.CopyTo(a,8);
+                BinaryPrimitives.WriteUInt32LittleEndian(a.AsSpan(4),v2State);
+                BinaryPrimitives.WriteUInt32LittleEndian(a.AsSpan(72),(uint)v2Data.Count);
+                BinaryPrimitives.WriteUInt32LittleEndian(a.AsSpan(76),(uint)V2Stages);
+                BinaryPrimitives.WriteUInt64LittleEndian(a.AsSpan(80),freezeGeneration);
+                foreach(byte b in Encode(req with{Flags=1,PayloadLength=96}).Concat(a))response.Enqueue(b);
+                return;
+            }
             if(req.Command==(ushort)Sbp2Command.FreezeIdentity){
                 Assert.That(EnableFreeze,Is.True);Assert.That(data[0],Is.EqualTo(1)); // recovery may only observe
                 byte[] ack=new byte[48];
@@ -419,7 +448,7 @@ public sealed class Sbp2TransportTests
         var transport=new Sbp2SwitchTransport(usb,true,true);
         try{
         await transport.ConnectAsync();
-        Assert.That((transport.Negotiated!.Value.Capabilities&Sbp2Capability.FreezeOwnership)!=0,Is.True);
+        Assert.That((transport.Negotiated!.Capabilities&Sbp2Capability.FreezeOwnership)!=0,Is.True);
         usb.DropFreezeAck=true;
         Assert.ThrowsAsync<Sbp2FreezeOutcomeUnknownException>(async()=>await transport.FreezeOwnershipAsync(acquire));
         Assert.That(transport.Connected,Is.False);
@@ -494,5 +523,50 @@ public sealed class Sbp2TransportTests
             Assert.ThrowsAsync<ObjectDisposedException>(async()=>await session.ReadHeapAsync(100,4));
             Assert.That(usb.Requests,Is.EqualTo(requests));
         }finally{if(Directory.Exists(root))Directory.Delete(root,true);}
+    }
+
+    [Test]
+    public async Task FreezeV2FullMapCommitAckLostReconcilesWithoutReplay()
+    {
+        string root=Path.Combine(Path.GetTempPath(),"acnh-v2-"+Guid.NewGuid().ToString("N"));
+        try{
+            var usb=new BinaryUsb{EnableWrites=true,EnableFreeze=true,EnableFreezeV2=true,DropV2CommitAck=true};
+            var transport=new Sbp2SwitchTransport(usb,true,true,true);
+            await transport.ConnectAsync();
+            Assert.That(transport.Negotiated!.Value.Capabilities.HasFlag(Sbp2Capability.FreezeMapV2),Is.True);
+            var store=new SysBot.ACNH.Adapter.OrderCheckpointStore(Path.Combine(root,"orders"));
+            var devices=new SysBot.ACNH.Adapter.DeviceLifecycleCoordinator(Path.Combine(root,"device"));
+            var journal=new SysBot.ACNH.Adapter.FreezeMapV2CommitJournal(Path.Combine(root,"journal"),store);
+            var key=new SysBot.ACNH.Adapter.Sbp2FreezeDeviceKey(new(1,2),3,5,6).ToString();
+            var order=store.Create("full-map",key);
+            var installer=new SysBot.ACNH.Adapter.NativeFreezeMapV2Installer(transport,store,journal);
+            using(var lease=devices.Open("switch","full-map")){
+                byte[] map=Enumerable.Range(0,344064).Select(i=>(byte)(i*13)).ToArray();
+                Assert.ThrowsAsync<Sbp2FreezeOutcomeUnknownException>(async()=>await installer.InstallAsync(lease,order,4096,map));
+                Assert.That(store.Load(order.OrderId)!.Checkpoint,Is.EqualTo(SysBot.ACNH.Adapter.DeliveryCheckpoint.MutationInFlight));
+                Assert.That(usb.V2Stages,Is.EqualTo(84));Assert.That(usb.V2Commits,Is.EqualTo(1));
+                Assert.That(transport.Connected,Is.False);
+            }
+            usb.DropV2CommitAck=false;await transport.ConnectAsync();
+            using(var lease=devices.Open("switch","full-map")){
+                var record=await installer.ReconcileAsync(lease);
+                Assert.That(record.Checkpoint,Is.EqualTo(SysBot.ACNH.Adapter.DeliveryCheckpoint.MutationConfirmed));
+                Assert.That(usb.V2Commits,Is.EqualTo(1));Assert.That(usb.V2Stages,Is.EqualTo(84));Assert.That(usb.V2Statuses,Is.EqualTo(1));
+            }
+            transport.Disconnect();
+        }finally{if(Directory.Exists(root))Directory.Delete(root,true);}
+    }
+    [Test] public async Task FreezeV2RequiresSeparateOptInAndCapability()
+    {
+        var usb=new BinaryUsb{EnableWrites=true,EnableFreeze=true,EnableFreezeV2=true};
+        var t=new Sbp2SwitchTransport(usb,true,true);await t.ConnectAsync();
+        var q=new Sbp2FreezeMapV2Request(Sbp2FreezeMapV2Operation.Status,new(new(1,2),3,1,new(4,5),4096,5,6),0,default);
+        int requests=usb.Requests;
+        Assert.ThrowsAsync<InvalidOperationException>(async()=>await t.FreezeMapV2Async(q));
+        Assert.That(usb.Requests,Is.EqualTo(requests));t.Disconnect();
+        usb.EnableFreezeV2=false;
+        var t2=new Sbp2SwitchTransport(usb,true,true,true);await t2.ConnectAsync();requests=usb.Requests;
+        Assert.ThrowsAsync<NotSupportedException>(async()=>await t2.FreezeMapV2Async(q));
+        Assert.That(usb.Requests,Is.EqualTo(requests));t2.Disconnect();
     }
 }
