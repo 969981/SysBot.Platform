@@ -15,3 +15,6 @@ Added initial device benchmark CLI with explicit profile and expected fixture ha
 
 ## V2.6 Phase 3A (prepared increment)
 Added independent SBP/2 32-byte framing, generated shared command/status/capability registry, request/response correlation rules, 26 C/C# shared golden vectors and framing specification. Legacy behavior unchanged; no transport advertised or mutation semantics implemented. CI required before advancing.
+
+## V2.6 Phase 3B
+b01d51e passed all 18 push/PR jobs. Added portable SBP/2 session state, Hello/capability selection, bounded typed read payload codec, callback-based binary dispatcher, C# client state/correlation and 14 shared payload vectors. Reserved writes remain unsupported; actual TCP/USB integration and physical backend pending. New CI required.

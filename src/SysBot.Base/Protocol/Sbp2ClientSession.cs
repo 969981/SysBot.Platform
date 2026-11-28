@@ -1,0 +1,78 @@
+using System;
+using System.IO;
+
+namespace SysBot.Base.Protocol;
+
+/// <summary>Single-owner, single-flight protocol state. A transport must close on Faulted.</summary>
+public sealed class Sbp2ClientSession
+{
+    private Sbp2Header? pending;
+    private uint last, expectedBytes, requestedLimit;
+    private Sbp2Capability requested;
+    public uint Epoch { get; private set; }
+    public Sbp2Negotiation Negotiated { get; private set; }
+    public bool Faulted { get; private set; }
+    public bool Active=>Epoch!=0 && !Faulted;
+    public bool InFlight=>pending.HasValue;
+    public void Close(){Faulted=true;Epoch=0;Negotiated=default;pending=null;}
+    private Sbp2Header Begin(Sbp2Command command,uint size,uint expected)
+    {
+        if(Faulted || pending.HasValue)throw new InvalidOperationException("Session closed or request in flight.");
+        if(last==uint.MaxValue){Close();throw new InvalidOperationException("Request ID exhausted; reconnect.");}
+        var h=new Sbp2Header(0,++last,(ushort)command,0,size,Epoch);pending=h;expectedBytes=expected;return h;
+    }
+    public Sbp2Header BeginHello(Sbp2Capability capabilities,uint limit,out byte[] payload)
+    {
+        if(Active || Faulted || InFlight)throw new InvalidOperationException("Hello requires a fresh connection.");
+        payload=Sbp2PayloadCodec.EncodeHello(capabilities,limit);requested=capabilities;requestedLimit=limit;
+        return Begin(Sbp2Command.Hello,8,16);
+    }
+    public Sbp2Header BeginRead(Sbp2Command command,ReadOnlySpan<byte> payload)
+    {
+        if(!Active)throw new InvalidOperationException("Handshake required.");
+        Sbp2Capability cap=command switch
+        {
+            Sbp2Command.ReadMain or Sbp2Command.ReadHeap or Sbp2Command.ReadAbsolute=>Sbp2Capability.ReadMemory,
+            Sbp2Command.ReadBatch=>Sbp2Capability.ReadBatch,
+            Sbp2Command.ReadPointer or Sbp2Command.ReadPointerBatch=>Sbp2Capability.ReadPointer,
+            _=>throw new NotSupportedException("Not a read command.")
+        };
+        if((Negotiated.Capabilities&cap)==0)throw new NotSupportedException("Capability not negotiated.");
+        if(!Sbp2PayloadCodec.TryReadSize(command,payload,Negotiated.MaxPayload,out uint bytes,out bool reuse))
+            throw new ArgumentException("Invalid payload.");
+        if(reuse && (Negotiated.Capabilities&Sbp2Capability.PointerPrefixReuse)==0)throw new NotSupportedException("Prefix reuse not negotiated.");
+        return Begin(command,(uint)payload.Length,bytes);
+    }
+    public Sbp2Header BeginCapabilities()
+    {
+        if(!Active)throw new InvalidOperationException("Handshake required.");
+        return Begin(Sbp2Command.GetCapabilities,0,16);
+    }
+    public Sbp2Status Accept(Sbp2Header response,ReadOnlySpan<byte> payload)
+    {
+        try
+        {
+            if(Faulted || pending is not Sbp2Header req || !Sbp2FrameCodec.Matches(req,response) || response.PayloadLength!=payload.Length)
+                throw new InvalidDataException("Unmatched SBP/2 response.");
+            pending=null;
+            var status=(Sbp2Status)response.Status;
+            if(status!=Sbp2Status.Ok)
+            {
+                if(req.Command==(ushort)Sbp2Command.Hello || status==Sbp2Status.InvalidSession)Close();
+                return status;
+            }
+            if(payload.Length!=expectedBytes)throw new InvalidDataException("Unexpected response payload length.");
+            if(req.Command==(ushort)Sbp2Command.Hello)
+            {
+                var value=Sbp2PayloadCodec.DecodeNegotiation(payload);
+                if(value.MaxPayload>requestedLimit || (value.Capabilities&~requested)!=0)
+                    throw new InvalidDataException("Server selected unrequested capabilities or limit.");
+                Negotiated=value;Epoch=response.SessionEpoch;
+            }
+            else if(req.Command==(ushort)Sbp2Command.GetCapabilities && Sbp2PayloadCodec.DecodeNegotiation(payload)!=Negotiated)
+                throw new InvalidDataException("Capabilities changed inside a session.");
+            return status;
+        }
+        catch { Close();throw; }
+    }
+}
