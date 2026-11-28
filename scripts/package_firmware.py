@@ -19,6 +19,7 @@ TARGETS = {
     "platform": ("firmware/botbase", ("wifi", "usb", "wifi2", "usb2", "dual2")),
     "platform-fast": ("firmware/botbase", ("wifi-event-fast",)),
     "platform-usb-fast": ("firmware/botbase", ("usb-fast",)),
+    "platform-native-freeze": ("firmware/botbase", ("wifi2-write-freeze", "usb2-write-freeze", "dual2-write-freeze")),
     "latest-tcp": ("firmware/upstream-latest/sys-botbase", ("wifi",)),
     "latest-koi": ("firmware/upstream-latest/usb-botbase", ("wifi", "usb")),
 }
@@ -131,10 +132,15 @@ def package(kind, out, commit, run_id):
         "Rollback: power off, remove the candidate module and restore the backup.\n"
         "Use only a trusted private network; no public exposure. Begin with read-only queries.\n"
         "Debug/source ZIPs are not SD installation packages.\n",encoding="utf-8")
+    if kind == "platform-native-freeze":
+        with (out/"INSTALL.txt").open("a",encoding="utf-8") as f:
+            f.write("EXPERIMENTAL native Freeze; disposable offline test state only. No production island.\n"
+                    "Requires explicit write + Freeze SDK opt-ins. Owner token is not network authentication.\n"
+                    "USB frame fault may require sysmodule restart; old nonce/generation cannot be reused.\n")
     metadata = {"schema":1,"target":kind,"commit":commit,"actions_run":run_id,"program_id":TITLE,
                 "toolchain_image":IMAGE,"hardware_verified":False,"release":False,
                 "nsp_entries":contents,"nsp_sha256":sha(payloads["nsp"]),"installations":installs}
-    if kind in ("platform", "platform-fast", "platform-usb-fast"):
+    if kind in ("platform", "platform-fast", "platform-usb-fast", "platform-native-freeze"):
         versions = json.loads((ROOT/"versions.json").read_text())
         metadata["firmware_version"] = versions["firmware"]
         metadata["protocol_version"] = versions["protocol"]
@@ -146,6 +152,11 @@ def package(kind, out, commit, run_id):
     if kind == "platform-usb-fast":
         metadata["experimental"] = True
         metadata["profile"] = "legacy_usb_zero_command_pacing"
+    if kind == "platform-native-freeze":
+        metadata["experimental"] = True
+        metadata["profile"] = "sbp2_native_freeze_opt_in"
+        metadata["production_transport_loop_verified"] = False
+        metadata["warning"] = "Host-only candidate. No physical recovery or authentication guarantee."
     if kind in ("latest-tcp", "latest-koi"):
         upstream = json.loads((ROOT/"firmware/upstream-latest/manifest.json").read_text())
         name = "sys-botbase" if kind == "latest-tcp" else "usb-botbase"

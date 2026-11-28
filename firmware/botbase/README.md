@@ -54,3 +54,6 @@ Native loopback adds 20 untimed mutation commands after each read benchmark: act
 
 ### Optional FreezeProfileV1
 See [Freeze runtime profile](../../docs/development/FREEZE_RUNTIME_PROFILE.md). Enable with `configure freezeProfile 1`, stop with `configure freezeProfile 0`, log with `configure freezeProfileStats 1`. Local log only, default off; actual write syscall boundary separated from guard rejection and stop checks. Hardware unverified.
+
+### Experimental Native Freeze SBP/2 candidate
+Explicit `wifi2-write-freeze`, `usb2-write-freeze`, `dual2-write-freeze` configurations advertise the candidate ownership/map capabilities, requiring independent Modern SDK allowWrites and allowFreeze. Optional `-write-hid-freeze` suffix adds existing HID capability for later controlled integration; not packaged. Ordinary modes unchanged. Separate platform-native-freeze candidate artifact uses the same NSP. See [Freeze runtime profile](../../docs/development/FREEZE_RUNTIME_PROFILE.md) for limitations. Trusted isolated offline test only, not authentication; physical USB fault may require sysmodule restart, losing old identity and map. No physical or airport validation, no production release.

@@ -46,6 +46,12 @@ jobs:
             cc -std=c11 -Wall -Wextra -Werror "firmware/botbase/tests/$test.c" "$s/freeze_map_v2.c" "$s/freeze_map_v2_dispatch.c" -o "/tmp/$test"
             "/tmp/$test"
           done
+      - name: Binary mode Freeze opt-in and capability mask
+        if: runner.os == 'Linux'
+        run: |
+          s=firmware/botbase/sys-botbase/source
+          cc -std=c11 -Wall -Wextra -Werror -I "$s" firmware/botbase/tests/binary_mode_tests.c -o /tmp/binary-mode-tests
+          /tmp/binary-mode-tests
       - name: Native Freeze SBP2 admission and scheduler faults
         if: runner.os == 'Linux'
         run: |
