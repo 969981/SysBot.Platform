@@ -12,6 +12,12 @@ public abstract class SwitchUSB : IConsoleConnection
 {
     private readonly object _sync = new();
     private readonly IUsbEndpointChannel endpoint;
+    private long generation;
+    protected long CaptureGeneration()=>Interlocked.Read(ref generation);
+    protected T ExecuteForGeneration<T>(long expected,Func<T> action,CancellationToken token)
+    {
+        lock(_sync){token.ThrowIfCancellationRequested();if(expected!=generation||!Connected||!endpoint.IsOpen)throw new IOException("USB session changed before queued operation.");return action();}
+    }
 
     protected SwitchUSB(int port) : this(port, new LibUsbEndpointChannel(port)) { }
 
@@ -61,6 +67,7 @@ public abstract class SwitchUSB : IConsoleConnection
     {
         lock (_sync)
         {
+            Interlocked.Increment(ref generation);
             Connected = false;
             try { endpoint.Close(); }
             catch (Exception ex) { LogError(ex.Message); }
