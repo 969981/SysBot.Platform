@@ -29,7 +29,7 @@ for(int i=0;i<3;i++){
         if(reference.Name=="NLog"&&resolved.GetName().Version?.Major!=reference.Version?.Major)
             throw new FileLoadException("NLog major version mismatch.");
     }
-    foreach(var scenario in new[]{"valid","empty_lf","short_lf","invalid_hex","zero_pointer_unguarded","zero_pointer_guarded","nonzero_pointer_unreadable"}){
+    foreach(var scenario in new[]{"valid","empty_lf","short_lf","invalid_hex","zero_pointer_unguarded","zero_pointer_guarded","nonzero_pointer_unreadable","partial_eof","eof_without_payload"}){
         try{
             var row=await Run(asm,label,scenario);
             rows.Add(row);Console.WriteLine(JsonSerializer.Serialize(row));
@@ -38,15 +38,17 @@ for(int i=0;i<3;i++){
                     errors.Add(label+"/"+scenario+": healthy control failed");
                 if(scenario=="zero_pointer_guarded"&&(!row.First.Ok||row.First.Hex!="666606C0"||row.Commands.Any(c=>c.StartsWith("peekAbsolute 0x0000000000000020 ",StringComparison.OrdinalIgnoreCase))))
                     errors.Add(label+"/"+scenario+": guard or recovery failed");
-                if(i==2&&scenario!="valid"&&scenario!="zero_pointer_guarded"&&(row.First.Ok||!row.Recovery.Ok||row.Recovery.Hex!="666606C0"))
+                if(i==2&&scenario is not ("valid" or "zero_pointer_guarded" or "partial_eof" or "eof_without_payload")&&(row.First.Ok||!row.Recovery.Ok||row.Recovery.Hex!="666606C0"))
                     errors.Add(label+"/"+scenario+": RC2 must reject bad frame and accept subsequent healthy frame");
+                if(i==2&&scenario is ("partial_eof" or "eof_without_payload")&&(row.First.Ok||row.Recovery.Ok||row.Commands.Length!=1||!(row.Recovery.Message?.Contains("desynchron",StringComparison.OrdinalIgnoreCase)??false)))
+                    errors.Add(label+"/"+scenario+": RC2 must reject further I/O on an incomplete frame");
             }else if(i!=0)errors.Add(label+"/"+scenario+": required API absent");
         }catch(Exception ex){errors.Add(label+"/"+scenario+": "+ex);Console.Error.WriteLine(ex);}
         Save(false);
     }
 }
-Save(errors.Count==0&&rows.Count==21);
-if(errors.Count!=0||rows.Count!=21)throw new InvalidDataException(string.Join("\n",errors));
+Save(errors.Count==0&&rows.Count==27);
+if(errors.Count!=0||rows.Count!=27)throw new InvalidDataException(string.Join("\n",errors));
 Console.WriteLine(File.ReadAllText(output));
 
 static async Task<CaseResult> Run(Assembly asm,string label,string scenario)
@@ -61,12 +63,30 @@ static async Task<CaseResult> Run(Assembly asm,string label,string scenario)
     protocol.SetValue(cfg,Enum.Parse(protocol.PropertyType,"WiFi"));
     object client=cfgType.GetMethod("CreateAsynchronous")!.Invoke(cfg,null)!;
     var type=client.GetType();
-    var socketProperty=type.GetProperty("Connection",BindingFlags.NonPublic|BindingFlags.Public|BindingFlags.Instance)!;
+    // 2021 stores its socket as a field rather than exposing the later property.
+    // Walk declared instance members including private base members; never bind a non-Socket value.
+    Socket? GetSocket()
+    {
+        for(Type? t=type;t!=null;t=t.BaseType){
+            const BindingFlags flags=BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance|BindingFlags.DeclaredOnly;
+            var property=t.GetProperty("Connection",flags);
+            if(property!=null&&typeof(Socket).IsAssignableFrom(property.PropertyType))
+                return (Socket?)property.GetValue(client);
+            var field=t.GetField("Connection",flags);
+            if(field!=null&&typeof(Socket).IsAssignableFrom(field.FieldType))
+                return (Socket?)field.GetValue(client);
+        }
+        var matches=new List<FieldInfo>();
+        for(Type? t=type;t!=null;t=t.BaseType)
+            matches.AddRange(t.GetFields(BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance|BindingFlags.DeclaredOnly).Where(x=>typeof(Socket).IsAssignableFrom(x.FieldType)));
+        if(matches.Count!=1)throw new MissingMemberException(type.FullName,"unique Socket field or Connection property");
+        return (Socket?)matches[0].GetValue(client);
+    }
     var read=type.GetMethod("ReadBytesAbsoluteAsync",new[]{typeof(ulong),typeof(int),typeof(CancellationToken)})!.CreateDelegate<Func<ulong,int,CancellationToken,Task<byte[]>>>(client);
     var pointerMethod=type.GetMethod("PointerAll",new[]{typeof(IEnumerable<long>),typeof(CancellationToken)});
     bool needsPointer=scenario.Contains("pointer");
     if(needsPointer&&pointerMethod==null){
-        ((Socket?)socketProperty.GetValue(client))?.Dispose();
+        GetSocket()?.Dispose();
         return new(label,scenario,false,null,new(false,null,"UnsupportedApi","PointerAll unavailable",null),new(false,null,"NotRun",null,null),[],[]);
     }
     var pointer=pointerMethod?.CreateDelegate<Func<IEnumerable<long>,CancellationToken,Task<ulong>>>(client);
@@ -79,6 +99,8 @@ static async Task<CaseResult> Run(Assembly asm,string label,string scenario)
         "zero_pointer_unguarded"=>["0000000000000000\n","\n","666606C0\n"],
         "zero_pointer_guarded"=>["0000000000000000\n","0000000000001000\n","666606C0\n","666606C0\n"],
         "nonzero_pointer_unreadable"=>["0000000000001000\n","\n","666606C0\n"],
+        "partial_eof"=>["6666"],
+        "eof_without_payload"=>[""],
         _=>throw new ArgumentException(scenario)
     };
     var commands=new List<string>();var frames=new List<string>();var expected=new List<string>();
@@ -101,6 +123,7 @@ static async Task<CaseResult> Run(Assembly asm,string label,string scenario)
                 byte[] data=Encoding.ASCII.GetBytes(reply[n]);frames.Add(Convert.ToHexString(data));
                 await stream.WriteAsync(data,deadline.Token);
             }
+            if(scenario is "partial_eof" or "eof_without_payload"){peer.Client.Shutdown(SocketShutdown.Send);return;}
             await Task.Delay(Timeout.InfiniteTimeSpan,deadline.Token);
         }catch(OperationCanceledException) when(deadline.IsCancellationRequested){}
     });
@@ -116,7 +139,7 @@ static async Task<CaseResult> Run(Assembly asm,string label,string scenario)
     }
     try{
         type.GetMethod("Connect")!.Invoke(client,null);
-        socket=(Socket)socketProperty.GetValue(client)!;socket.NoDelay=true;socket.ReceiveTimeout=3000;socket.SendTimeout=3000;
+        socket=GetSocket()??throw new InvalidOperationException("Connected client has no Socket.");socket.NoDelay=true;socket.ReceiveTimeout=3000;socket.SendTimeout=3000;
         first=await Capture(async()=>{
             ulong target=address;
             if(needsPointer){
@@ -132,7 +155,7 @@ static async Task<CaseResult> Run(Assembly asm,string label,string scenario)
         if(first.ExceptionType!=typeof(TimeoutException).FullName)
             recovery=await Capture(()=>read(address,4,deadline.Token));
     }finally{
-        socket?.Dispose();deadline.Cancel();listener.Stop();
+        try{(socket??GetSocket())?.Dispose();}finally{deadline.Cancel();listener.Stop();}
         await server.WaitAsync(TimeSpan.FromSeconds(5));
     }
     return new(label,scenario,true,observedPointer,first,recovery,commands.ToArray(),frames.ToArray());
