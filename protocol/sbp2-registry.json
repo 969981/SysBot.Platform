@@ -22,7 +22,8 @@
     "FreezeIdentity": 64,
     "FreezeOwnership": 65,
     "FreezeMap": 66,
-    "FreezeSnapshot": 67
+    "FreezeSnapshot": 67,
+    "FreezeMapV2": 68
   },
   "statuses": {
     "Ok": 0,
@@ -54,6 +55,7 @@
     "HidControl": 1024,
     "HidSequence": 2048,
     "Screenshot": 4096,
-    "FreezeOwnership": 8192
+    "FreezeOwnership": 8192,
+    "FreezeMapV2": 16384
   }
 }
