@@ -407,6 +407,71 @@ public sealed class SwitchSocketAsyncProtocolRegressionTests
         }
     }
 
+    [TestCase("\n")]
+    [TestCase("A\n")]
+    [TestCase("AABB\n")]
+    public async Task AcnhIssue110_CompleteFailedReadDoesNotPoisonNextRead(string failedReply)
+    {
+        var (listener, bot, cts) = Setup();
+        using (cts)
+        {
+            try
+            {
+                bot.Connect();
+                using var peer = await listener.AcceptTcpClientAsync(cts.Token);
+                using var stream = peer.GetStream();
+                var server = Task.Run(async () =>
+                {
+                    Assert.That(await ReadLine(stream, cts.Token), Is.EqualTo("peekAbsolute 0x0000000000001020 4"));
+                    await stream.WriteAsync(Encoding.ASCII.GetBytes(failedReply), cts.Token);
+                    Assert.That(await ReadLine(stream, cts.Token), Is.EqualTo("peekAbsolute 0x0000000000002020 4"));
+                    await stream.WriteAsync("666606C0\n"u8.ToArray(), cts.Token);
+                }, cts.Token);
+                var error = Assert.ThrowsAsync<InvalidDataException>(async () =>
+                    await bot.ReadBytesAbsoluteAsync(0x1020, 4, cts.Token));
+                Assert.That(error!.Message, Does.Contain("complete but short"));
+                Assert.That(bot.IsTransportDesynchronized, Is.False);
+                Assert.That(await bot.ReadBytesAbsoluteAsync(0x2020, 4, cts.Token),
+                    Is.EqualTo(new byte[] { 0x66, 0x66, 0x06, 0xC0 }));
+                await server;
+            }
+            finally { bot.Disconnect(); listener.Stop(); }
+        }
+    }
+
+    [Test]
+    public async Task AcnhIssue110_ZeroPointerAndLaterValidPointerRemainDistinct()
+    {
+        var (listener, bot, cts) = Setup();
+        using (cts)
+        {
+            try
+            {
+                bot.Connect();
+                using var peer = await listener.AcceptTcpClientAsync(cts.Token);
+                using var stream = peer.GetStream();
+                var server = Task.Run(async () =>
+                {
+                    Assert.That(await ReadLine(stream, cts.Token), Does.StartWith("pointerAll "));
+                    await stream.WriteAsync("0000000000000000\n"u8.ToArray(), cts.Token);
+                    Assert.That(await ReadLine(stream, cts.Token), Does.StartWith("pointerAll "));
+                    await stream.WriteAsync("0000000000002000\n"u8.ToArray(), cts.Token);
+                    Assert.That(await ReadLine(stream, cts.Token), Is.EqualTo("peekAbsolute 0x0000000000002020 4"));
+                    await stream.WriteAsync("666606C0\n"u8.ToArray(), cts.Token);
+                }, cts.Token);
+                Assert.That(await bot.PointerAll(new long[]{16,32}, cts.Token), Is.Zero);
+                // Do not dereference 0 + 0x20; caller must re-resolve after loading.
+                ulong resolved = await bot.PointerAll(new long[]{16,32}, cts.Token);
+                Assert.That(resolved, Is.EqualTo(0x2000UL));
+                Assert.That(await bot.ReadBytesAbsoluteAsync(resolved+0x20, 4, cts.Token),
+                    Is.EqualTo(new byte[]{0x66,0x66,0x06,0xC0}));
+                Assert.That(bot.IsTransportDesynchronized, Is.False);
+                await server;
+            }
+            finally { bot.Disconnect(); listener.Stop(); }
+        }
+    }
+
     [Test]
     public async Task CancelMidBinaryFrame_PoisonsSocketUntilReconnect()
     {
