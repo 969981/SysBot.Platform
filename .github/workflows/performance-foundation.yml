@@ -28,7 +28,7 @@ jobs:
       - name: C simulator binary CLI smoke
         if: runner.os == 'Linux'
         run: |
-          cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source simulator/sbp2_simulator.c firmware/botbase/sys-botbase/source/{sbp2_frame,sbp2_session,memory_plan,wire,performance_metrics}.c -o /tmp/sbp2-simulator
+          cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source simulator/sbp2_simulator.c firmware/botbase/sys-botbase/source/{sbp2_frame,sbp2_session,request_runtime,memory_plan,wire,performance_metrics}.c -o /tmp/sbp2-simulator
           python3 scripts/test_sbp2_device_benchmark.py /tmp/sbp2-simulator dotnet run --project src/SysBot.Cli -c Release --no-build --
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

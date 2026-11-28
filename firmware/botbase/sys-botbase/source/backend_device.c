@@ -1,3 +1,4 @@
+#include "process_session.h"
 #include "runtime.h"
 #include "sbp2_session.h"
 #include "performance_metrics.h"
@@ -210,15 +211,14 @@ static void identity_u64(uint8_t* out,uint64_t n)
 bool sbp2_device_identity(uint8_t* out,size_t length)
 {
     if(!out || length!=SBP2_IDENTITY_SIZE)return false;
-    mutexLock(&freezeMutex);
-    u64 pid=0,title=0,version=0,heap=0;
-    bool attached=!atomic_load(&runtimeStopping) && attachReadProcess(&pid);
-    bool ok=attached;
+    ProcessSession process={0};
+    bool ok=process_session_begin(&process);
+    u64 pid=process.pid,title=0,version=0,heap=0;
     LoaderModuleInfo modules[2];
     s32 count=0;
     if(ok)ok=R_SUCCEEDED(pminfoGetProgramId(&title,pid)) && title &&
         R_SUCCEEDED(ldrDmntGetProcessModuleInfo(pid,modules,2,&count)) && count>=1 && count<=2;
-    if(ok)ok=R_SUCCEEDED(svcGetInfo(&heap,InfoType_HeapRegionAddress,debughandle,0)) && heap && modules[count-1].base_address;
+    if(ok)ok=R_SUCCEEDED(svcGetInfo(&heap,InfoType_HeapRegionAddress,process.handle,0)) && heap && modules[count-1].base_address;
     if(ok) {
         Result rc=nsInitialize();
         if(R_FAILED(rc))ok=false;
@@ -235,13 +235,12 @@ bool sbp2_device_identity(uint8_t* out,size_t length)
             nsExit();
         }
     }
-    if(ok)ok=readProcessCurrent(pid);
+    if(ok)ok=process_session_current(&process);
     if(ok) {
         identity_u64(out,pid);identity_u64(out+8,title);identity_u64(out+16,version/0x10000);
         identity_u64(out+24,modules[count-1].base_address);identity_u64(out+32,heap);
         memcpy(out+40,modules[count-1].build_id,32);
     }
-    if(attached)detach();
-    mutexUnlock(&freezeMutex);
+    process_session_end(&process);
     return ok;
 }

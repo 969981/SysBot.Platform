@@ -1,6 +1,6 @@
 /* Synthetic, read-only process. Links the exact portable firmware dispatcher.
  * stdin/stdout carry raw binary frames; TCP bridge is deliberately loopback-only. */
-#include "sbp2_session.h"
+#include "request_runtime.h"
 #include "memory_plan.h"
 #include "performance_metrics.h"
 #include "wire.h"
@@ -10,8 +10,6 @@
 #define ROOT UINT64_C(0x10000000)
 #define HEAP UINT64_C(0x20000000)
 #define SPAN (4u*1024u*1024u)
-static uint8_t input[8+SBP2_MAX_BATCH*(8+8*SBP2_MAX_JUMPS)];
-static uint8_t output[SBP2_MAX_PAYLOAD];
 static void put64(uint8_t* p,uint64_t n){for(unsigned i=0;i<8;i++)p[i]=(uint8_t)(n>>(i*8));}
 static bool synthetic(void* ctx,uint64_t address,void* dest,size_t n)
 {
@@ -58,19 +56,25 @@ int main(int argc,char** argv)
     if(argc!=2)return 2;
     char* end=NULL;unsigned long epoch=strtoul(argv[1],&end,10);
     if(!epoch || epoch>UINT32_MAX || !end || *end)return 2;
-    Sbp2Session session;
-    if(!sbp2_session_init(&session,(uint32_t)epoch,SBP2_READ_CAPS|SBP2_META_CAPS,SBP2_MAX_PAYLOAD))return 2;
+    DeviceSession device;
+    if(!device_session_open(&device,DEVICE_SIMULATOR,(uint32_t)epoch,SBP2_READ_CAPS|SBP2_META_CAPS,SBP2_MAX_PAYLOAD))return 2;
     uint8_t header[32];
     while(fread(header,1,sizeof(header),stdin)==sizeof(header)){
-        Sbp2Header req,res;
-        if(!sbp2_decode(header,sizeof(header),&req)||req.payload_length>sizeof(input))return 3;
-        if(fread(input,1,req.payload_length,stdin)!=req.payload_length)return 3;
+        Sbp2Header req;
+        RequestContext request={0};
+        if(!sbp2_decode(header,sizeof(header),&req)||!request_begin(&request,&device,&req))return 3;
+        if((request.length && fread(request.payload,1,request.length,stdin)!=request.length)||!request_received(&request,request.length)){
+            request_release(&request);return 3;
+        }
         uint64_t start=perf_now();
-        if(!sbp2_dispatch(&session,&req,input,req.payload_length,&res,output,sizeof(output),backend,NULL))return 3;
-        if(req.command!=SBP2_CMD_GET_PERFORMANCE_METRICS)perf_record(PERF_DISPATCH,start,res.status!=0);
-        if(!sbp2_encode(&res,header,sizeof(header))||fwrite(header,1,sizeof(header),stdout)!=sizeof(header)
-            ||fwrite(output,1,res.payload_length,stdout)!=res.payload_length||fflush(stdout))return 3;
-        if(session.closed)break;
+        bool ok=request_execute(&request,backend,NULL);
+        ResponseContext* res=&request.response;
+        if(req.command!=SBP2_CMD_GET_PERFORMANCE_METRICS)perf_record(PERF_DISPATCH,start,!ok||res->header.status!=0);
+        if(ok)ok=sbp2_encode(&res->header,header,sizeof(header))&&fwrite(header,1,sizeof(header),stdout)==sizeof(header)
+            &&fwrite(res->bytes,1,res->header.payload_length,stdout)==res->header.payload_length&&!fflush(stdout);
+        request_release(&request);
+        if(!ok)return 3;
+        if(device.protocol.closed)break;
     }
-    return 0;
+    device_session_close(&device);return 0;
 }

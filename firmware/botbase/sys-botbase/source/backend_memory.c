@@ -1,3 +1,4 @@
+#include "process_session.h"
 #include "sbp2_session.h"
 #include "runtime.h"
 #include "memory_plan.h"
@@ -155,10 +156,9 @@ bool sbp2_device_read(void* context,const Sbp2ReadPlan* p,uint8_t* out,size_t le
         return sbp2_device_identity(out,length);
     }
     if(!p->count || p->count>SBP2_MAX_BATCH) return false;
-    mutexLock(&freezeMutex);
-    u64 pid=0;
-    bool attached=!atomic_load(&runtimeStopping) && attachReadProcess(&pid);
-    bool ok=attached;
+    ProcessSession process={0};
+    bool ok=process_session_begin(&process);
+    u64 pid=process.pid;
     u64 offsets[SBP2_MAX_BATCH]={0}, sizes[SBP2_MAX_BATCH]={0};
     if(ok && (p->command==SBP2_CMD_READ_POINTER || p->command==SBP2_CMD_READ_POINTER_BATCH)) {
         u64 root=getMainNsoBase(pid);
@@ -168,7 +168,7 @@ bool sbp2_device_read(void* context,const Sbp2ReadPlan* p,uint8_t* out,size_t le
             Sbp2Pointer pointer;
             uint64_t value=0,start=perf_now();
             ok=sbp2_plan_pointer(p,i,&pointer) &&
-                memory_pointer_resolve(&prefix,p->flags==1,root,pointer.jumps,pointer.count-1,read_adapter,NULL,&value) &&
+                memory_pointer_resolve(&prefix,p->flags==1,root,pointer.jumps,pointer.count-1,process_session_read,&process,&value) &&
                 botbase_add_offset(value,pointer.jumps[pointer.count-1],&offsets[i]) && offsets[i]!=0;
             if(ok) sizes[i]=pointer.length;
             perf_record(PERF_POINTER,start,!ok);
@@ -176,7 +176,7 @@ bool sbp2_device_read(void* context,const Sbp2ReadPlan* p,uint8_t* out,size_t le
     } else if(ok) {
         u64 root=0;
         if(p->base!=2) {
-            root=resolve_base(p->base==0?READ_MAIN:READ_HEAP,pid);
+            root=p->base==0?getMainNsoBase(pid):getHeapBase(process.handle);
             ok=root!=0;
         }
         for(uint32_t i=0;ok && i<p->count;i++) {
@@ -189,11 +189,15 @@ bool sbp2_device_read(void* context,const Sbp2ReadPlan* p,uint8_t* out,size_t le
         size_t total=0;
         ok=memory_plan_size(offsets,sizes,p->count,length,&total) && total==length;
         if(ok && p->command>=SBP2_CMD_READ_MAIN && p->command<=SBP2_CMD_READ_ABSOLUTE)
-            ok=read_chunks(out,offsets[0],sizes[0],true);
-        else if(ok) ok=memory_plan_read(offsets,sizes,p->count,out,length,read_adapter,NULL);
-        ok=ok && readProcessCurrent(pid);
+        {
+            for(u64 pos=0;ok && pos<sizes[0];){
+                u64 n=sizes[0]-pos>MAX_LINE_LENGTH?MAX_LINE_LENGTH:sizes[0]-pos;
+                ok=process_session_read(&process,offsets[0]+pos,out+pos,n);pos+=n;
+            }
+        }
+        else if(ok) ok=memory_plan_read(offsets,sizes,p->count,out,length,process_session_read,&process);
+        ok=ok && process_session_current(&process);
     }
-    if(attached) detach();
-    mutexUnlock(&freezeMutex);
+    process_session_end(&process);
     return ok;
 }

@@ -92,6 +92,8 @@ jobs:
           /tmp/sbp2-frame-tests protocol/sbp2-header-vectors.tsv
           cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/sbp2_session_tests.c firmware/botbase/sys-botbase/source/sbp2_session.c firmware/botbase/sys-botbase/source/sbp2_frame.c -o /tmp/sbp2-session-tests
           /tmp/sbp2-session-tests protocol/sbp2-payload-vectors.tsv
+          cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/request_runtime_tests.c firmware/botbase/sys-botbase/source/request_runtime.c firmware/botbase/sys-botbase/source/sbp2_session.c firmware/botbase/sys-botbase/source/sbp2_frame.c firmware/botbase/sys-botbase/source/memory_plan.c firmware/botbase/sys-botbase/source/wire.c -o /tmp/request-runtime-tests
+          /tmp/request-runtime-tests
       - name: Build platform firmware
         run: |
           docker pull devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282
