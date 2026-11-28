@@ -1,11 +1,6 @@
 name: RC2 USB worker benchmark
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - 'benchmarks/UsbWorkerBench/**'
-      - 'src/SysBot.Base/**'
-      - '.github/workflows/usb-worker-benchmark.yml'
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,7 +20,11 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - name: Compare real SDK worker paths on the same synthetic endpoint
-        run: dotnet run --project benchmarks/UsbWorkerBench -c Release -- artifacts/usb-worker/comparison.json
+        shell: bash
+        run: |
+          mkdir -p artifacts/usb-worker
+          git rev-parse HEAD > artifacts/usb-worker/commit.txt
+          dotnet run --project benchmarks/UsbWorkerBench -c Release -- artifacts/usb-worker/comparison.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

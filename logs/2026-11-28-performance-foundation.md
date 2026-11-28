@@ -71,3 +71,6 @@ Actual binary metadata: 87552 bytes, 117 TypeDef, 570 MethodDef, 621 fields, 49 
 
 ## RC2 dedicated worker and ordered range follow-up
 a59e8ef 36/38 CI passed; original/V25/RC2 4KiB PokeMain Windows 708.4645/395.1985/23.711 us, Linux 464.2765/204.2865/19.3445 us, allocation 287048/205152/8360 B. Submitted opt-in bounded USB worker with generation isolation, ordered ranges and actual TCP loopback benchmark. No physical device, no default transport change, no merge. New CI pending.
+
+## RC2 host performance evidence
+06e81b3 TCP loopback Windows/Linux cleanup timeout, primary error not visible. Fixed harness cleanup and diagnostic stages, restored old isolated dependencies, added 24-row worker A/B per OS and combined exact-commit evidence validation. New CI pending. No physical USB measurement; no default change, version bump, merge or release.

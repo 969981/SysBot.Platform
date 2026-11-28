@@ -1,0 +1,37 @@
+name: V2.6 RC2 performance evidence
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/SysBot.Base/**'
+      - 'benchmarks/LegacyAssemblyBench/**'
+      - 'benchmarks/UsbWorkerBench/**'
+      - 'scripts/validate_rc2_evidence.py'
+      - '.github/workflows/legacy-rc2-benchmark.yml'
+      - '.github/workflows/usb-worker-benchmark.yml'
+      - '.github/workflows/rc2-performance-evidence.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  legacy:
+    uses: ./.github/workflows/legacy-rc2-benchmark.yml
+  usb:
+    uses: ./.github/workflows/usb-worker-benchmark.yml
+  evidence:
+    needs: [legacy, usb]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          path: incoming
+      - name: Validate complete reports for exact candidate
+        run: python3 scripts/validate_rc2_evidence.py incoming "$(git rev-parse HEAD)" rc2-evidence.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rc2-performance-evidence
+          path: rc2-evidence.json
+          if-no-files-found: error
