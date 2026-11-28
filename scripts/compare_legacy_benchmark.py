@@ -23,5 +23,5 @@ for key in sorted(left):
     rows.append(dict(scenario=key[0],bytes=key[1],baseline_p95_us=b["p95_us"],candidate_p95_us=c["p95_us"],
                      p95_speedup=b["p95_us"]/c["p95_us"] if c["p95_us"] else None,
                      throughput_ratio=c["mib_per_second"]/b["mib_per_second"] if b["mib_per_second"] else None))
-out=dict(schema=1,environment=x["environment"],hardware_verified=False,baseline_sdk=x.get("sdk_build"),candidate_sdk=y.get("sdk_build"),results=rows)
+out=dict(schema=1,environment=x["environment"],hardware_verified=False,baseline_sdk=x.get("sdk_build"),candidate_sdk=y.get("sdk_build"),baseline_commit=x.get("source_commit"),candidate_commit=y.get("source_commit"),results=rows)
 pathlib.Path(a.output).write_text(json.dumps(out,indent=2),encoding="utf-8")

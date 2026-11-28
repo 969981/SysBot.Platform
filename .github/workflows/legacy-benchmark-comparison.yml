@@ -1,0 +1,34 @@
+name: Legacy SDK benchmark comparison
+on:
+  push:
+    branches: [feat/legacy-performance-v2.5.2]
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'scripts/*legacy_benchmark*'
+      - '.github/workflows/legacy-benchmark-comparison.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  common-benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Compare identical common harness against pinned tag and candidate
+        run: |
+          python3 scripts/run_legacy_benchmark_comparison.py --baseline v2.5.1 --candidate HEAD --iterations 3 --output "$RUNNER_TEMP/legacy-ab"
+          cat "$RUNNER_TEMP/legacy-ab/compare.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: legacy-sdk-ab-${{ github.sha }}
+          path: ${{ runner.temp }}/legacy-ab/
+          if-no-files-found: error
+          retention-days: 14

@@ -212,7 +212,13 @@ public sealed class SwitchClient : IDisposable
     }
     public sealed class ScreenApi(SwitchClient c)
     {
-        public async Task<byte[]> CaptureAsync(CancellationToken token = default)
+        public Task<byte[]> CaptureAsync(CancellationToken token = default)
+        {
+            // Keep the public Task-returning signature and async error behavior.
+            return c.Performance.Enabled ? c.Performance.ObserveAsync(() => CaptureCoreAsync(token)) : CaptureCoreAsync(token);
+        }
+
+        private async Task<byte[]> CaptureCoreAsync(CancellationToken token)
         {
             c.Check();
             byte[] jpeg = await c.transport.CaptureScreenAsync(token).ConfigureAwait(false);

@@ -628,8 +628,8 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
 
     private void ApplySocketPerformance()
     {
-        legacyPixelReceiveBuffer = Connection.ReceiveBufferSize;
         var settings = Volatile.Read(ref socketSettings);
+        legacyPixelReceiveBuffer = settings?.ReceiveBytes.HasValue == true ? Connection.ReceiveBufferSize : null;
         if (settings is null) return;
         Connection.NoDelay = settings.NoDelay;
         if (settings.ReceiveBytes is int receive) Connection.ReceiveBufferSize = receive;
