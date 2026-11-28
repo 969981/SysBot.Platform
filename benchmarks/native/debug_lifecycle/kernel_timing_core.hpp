@@ -40,14 +40,15 @@ public:
     }
     Scope(const Scope&)=delete;Scope& operator=(const Scope&)=delete;
     void complete(){succeeded=true;}
-    ~Scope(){
+    void stop(){
         if(!req)return;
         auto&r=*req;uint64_t elapsed=r.now(r.context)-begin;
         auto&c=r.stages[static_cast<unsigned>(stage)];
         if(c.calls==UINT64_MAX||elapsed>UINT64_MAX-c.ticks||bytes>UINT64_MAX-c.attempted_bytes||
            (!succeeded&&c.failed==UINT64_MAX)){r.invalid=true;}
         else{c.calls++;c.ticks+=elapsed;c.attempted_bytes+=bytes;if(!succeeded)c.failed++;}
-        r.active=false;
+        r.active=false;req=nullptr;
     }
+    ~Scope(){stop();}
 };
 }

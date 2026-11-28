@@ -24,6 +24,8 @@ jobs:
           python3 "$d/analyze_device_report.py" /tmp/dhl-synthetic-device.jsonl --synthetic-fixture --output artifacts/debug-lifecycle/synthetic-analysis.json
           c++ -std=c++17 -O2 -Wall -Wextra -Werror -fno-exceptions -fno-rtti "$d/test_kernel_timing_core.cpp" -o /tmp/dhl-kernel-core
           /tmp/dhl-kernel-core
+          c++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -fno-exceptions -fno-rtti "$d/test_kernel_timing_collector.cpp" -o /tmp/dhl-kernel-collector
+          /tmp/dhl-kernel-collector
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: debug-lifecycle-synthetic-matrix
@@ -81,4 +83,49 @@ jobs:
         with:
           name: mesosphere-timing-source-audit
           path: artifacts/mesosphere-audit/
+          if-no-files-found: error
+
+  mesosphere-research-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [disabled, enabled]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Prepare exact pinned source overlay
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          set -euxo pipefail
+          git init research-atmosphere
+          git -C research-atmosphere remote add origin https://github.com/Atmosphere-NX/Atmosphere.git
+          git -C research-atmosphere fetch --depth=1 origin 3e8915011e1de89f595462d929c1cc3294470896
+          git -C research-atmosphere checkout --detach FETCH_HEAD
+          mkdir -p artifacts/mesosphere-research
+          python3 scripts/apply_mesosphere_timing.py research-atmosphere > artifacts/mesosphere-research/overlay.json
+          git -C research-atmosphere add -N libraries/libmesosphere/include/mesosphere/dhl*
+          git -C research-atmosphere diff --check
+          git -C research-atmosphere diff > artifacts/mesosphere-research/source.patch
+          cp research-atmosphere/LICENSE artifacts/mesosphere-research/LICENSE
+      - name: Build research kernel without packaging boot files
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          set -euxo pipefail
+          flags=""
+          if [ "$PROFILE" = enabled ]; then flags="-DDHL_KERNEL_TIMING=1"; fi
+          docker run --rm -v "$PWD:/workspace" -w /workspace/research-atmosphere devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282 make -C mesosphere nx_release -j2 ATMOSPHERE_BUILD_SETTINGS="$flags"
+          sudo chown -R "$(id -u):$(id -g)" research-atmosphere
+          find research-atmosphere/mesosphere -name mesosphere.bin -type f -print
+          mapfile -t images < <(find research-atmosphere/mesosphere -name mesosphere.bin -type f)
+          test "${#images[@]}" -eq 1
+          sha256sum "${images[0]}" > artifacts/mesosphere-research/kernel-sha256.txt
+          printf '%s\n' "$PROFILE" > artifacts/mesosphere-research/profile.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: mesosphere-research-${{ matrix.profile }}
+          path: artifacts/mesosphere-research/
           if-no-files-found: error
