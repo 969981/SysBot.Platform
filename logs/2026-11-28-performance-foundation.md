@@ -203,3 +203,6 @@ Imported pinned ownership/MapV2 C# codecs and two NUnit suites, no transport or 
 
 ## Modern typed Freeze transport candidate
 Added independent client allowFreeze, typed operations, negotiated bounds/dependencies, receipt validation inside existing gate, unknown mutation closes without retry. Mock USB SDK tests lost commit ACK, explicit Status after reconnect and malformed ACK isolation, opt-in checks. No firmware advertisement, historical SDK unchanged. Pending CI.
+
+## Native Freeze C/C# wire integration candidate
+b512ca6 all 17 CI passed. Added host C bridge with actual Worker/ProcessSession/FreezeMapV2/RequestRuntime/Scheduler and Modern SDK real TCP loopback relay plus mock USB endpoint. 336KiB, 84 chunks, exact synthetic bytes and margins; lost commit/acquire/release ACK and explicit status/observe, foreign release, pause, readback mismatch quarantine. Functional tests compress sleep, mock libnx/entropy, not physical USB or production serve loop. New CI pending; no main or firmware capability advertisement change.

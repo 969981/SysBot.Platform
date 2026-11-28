@@ -1,0 +1,45 @@
+name: Freeze native SDK wire integration
+on:
+  push:
+    branches: [main, 'feat/freeze-runtime-profile']
+    paths: ['firmware/botbase/**','src/SysBot.Base/**','benchmarks/FreezeWireIntegration/**','.github/workflows/freeze-wire-integration.yml','protocol/**']
+  pull_request:
+    branches: [main]
+    paths: ['firmware/botbase/**','src/SysBot.Base/**','benchmarks/FreezeWireIntegration/**','.github/workflows/freeze-wire-integration.yml','protocol/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: 10.0.x
+      - name: Build actual C Worker and wire bridge
+        run: |
+          s=firmware/botbase/sys-botbase/source
+          cc -O2 -std=c11 -Wall -Wextra -Werror -pthread -shared -fPIC -I firmware/botbase/tests/native_access_mock -I "$s" firmware/botbase/tests/freeze_host/freeze_wire_bridge.c "$s"/{worker_freeze,process_session,freeze,freeze_map_v2,freeze_map_v2_dispatch,sbp2_frame,sbp2_session,request_runtime,request_scheduler,memory_plan,wire,performance_metrics}.c -o "$RUNNER_TEMP/libfreeze_wire_bridge.so"
+      - name: Modern SDK TCP and USB native backend integration
+        run: |
+          export LD_LIBRARY_PATH="$RUNNER_TEMP:${LD_LIBRARY_PATH:-}"
+          mkdir -p artifacts/freeze-wire
+          dotnet run --project benchmarks/FreezeWireIntegration -c Release -- artifacts/freeze-wire/report.json
+          git rev-parse HEAD > artifacts/freeze-wire/commit.txt
+          python3 - <<'PY'
+          import json,hashlib,pathlib
+          r=json.load(open('artifacts/freeze-wire/report.json'))
+          assert r['hardware_verified'] is False and r['production_transport_loop_verified'] is False
+          assert r['assembly_sha256']==hashlib.sha256(pathlib.Path('benchmarks/FreezeWireIntegration/bin/Release/net10.0/SysBot.Base.dll').read_bytes()).hexdigest().upper()
+          assert len(r['rows'])==2 and {x['channel'] for x in r['rows']}=={'tcp','usb'}
+          for x in r['rows']:
+              assert x['verified'] and x['map_bytes']==344064 and x['chunks']==84
+              assert (x['commit_count'],x['acquire_count'],x['release_count'],x['lost_ack_count'],x['readback_failure_writes'])==(1,2,2,3,1)
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: freeze-native-wire-${{ github.sha }}
+          path: artifacts/freeze-wire/
