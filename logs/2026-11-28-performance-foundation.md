@@ -45,3 +45,6 @@ fcbc87c passed 20/20 CI. Added AArch64 NEON encoder, .NET runtime span decoder, 
 fca2ddf passed 20/20 CI. PR performance artifacts Windows 15250550744, Linux 15249809526: 2 MiB HEX 5.63x / 3.77x mean speedup, 5 samples only; Windows 8B outlier excluded from interpretation. Raised offline sampling to 100, warmup to 20. Added runtime logical memory high-water counters, native synthetic WriteBatch and PointerPrefixReuse A/B, three logical clients via pthread scheduler (10000 requests each in CI), manual soak workflow. No physical Switch operations or full heap measurements. New CI required.
 
 Phase 6B follow-up: seven-profile aggregation now validates comparison metadata and source-kind declaration; seven synthetic schema fixtures exercise completeness and mismatches without claiming measurements.
+
+## V2.6 Phase 7
+61ccf76 passed all 20 jobs; 100-sample HEX Windows/Linux 2 MiB 4.27x/4.07x; native 30000/30000, zero live payload/response allocation failures, peak 2 MiB. Added Windows/Linux unsuppressed ApiCompat with two fixed baselines and public ACNHOrders disposable compile-only integration matrix. ACNH-Platform returned 404; no changes there. No device operations or release/main changes. New CI required.
