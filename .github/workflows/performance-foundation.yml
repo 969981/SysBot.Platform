@@ -31,6 +31,13 @@ jobs:
         run: |
           cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/freeze_pause_policy_tests.c -o /tmp/freeze-pause-policy-tests
           /tmp/freeze-pause-policy-tests
+      - name: Native Freeze ownership portable regression
+        if: runner.os == 'Linux'
+        run: |
+          for test in freeze_ownership_tests freeze_runtime_tests; do
+            cc -std=c11 -Wall -Wextra -Werror "firmware/botbase/tests/$test.c" -o "/tmp/$test"
+            "/tmp/$test"
+          done
       - name: Actual Freeze Worker pause and fault lifecycle
         if: runner.os == 'Linux'
         run: |
