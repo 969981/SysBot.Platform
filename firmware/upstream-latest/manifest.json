@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "sources": {
+    "sys-botbase": {
+      "branch": "master",
+      "commit": "ae13548c587b75abf54f32032ad8d52f51eda05e",
+      "files": 21,
+      "matches_baseline": true,
+      "pinned_baseline": "ae13548c587b75abf54f32032ad8d52f51eda05e",
+      "repository": "olliz0r/sys-botbase",
+      "tree": "adadb733723b1f2823f53a943f844f530205d2e2"
+    },
+    "usb-botbase": {
+      "branch": "master",
+      "commit": "73a0e75f3537b3280e464ce811c8804121a7db5c",
+      "files": 23,
+      "matches_baseline": true,
+      "pinned_baseline": "73a0e75f3537b3280e464ce811c8804121a7db5c",
+      "repository": "Koi-3088/usb-botbase",
+      "tree": "9caeb486cffa24573fc5908640d88044dd297710"
+    }
+  }
+}
