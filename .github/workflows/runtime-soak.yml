@@ -1,5 +1,11 @@
 name: Native runtime soak
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/runtime-soak.yml'
+      - 'benchmarks/native/**'
+      - 'firmware/botbase/sys-botbase/source/**'
   workflow_dispatch:
     inputs:
       iterations:
@@ -16,7 +22,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Build and run host-only runtime
         env:
-          ITERATIONS: ${{ inputs.iterations }}
+          ITERATIONS: ${{ inputs.iterations || '100000' }}
         run: |
           mkdir -p artifacts/soak
           cc -O2 -std=c11 -Wall -Wextra -Werror -pthread -I firmware/botbase/sys-botbase/source benchmarks/native/runtime_benchmark.c firmware/botbase/sys-botbase/source/{sbp2_frame,sbp2_session,request_runtime,request_scheduler,memory_plan,wire,performance_metrics}.c -o /tmp/runtime-benchmark

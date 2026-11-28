@@ -48,3 +48,6 @@ Phase 6B follow-up: seven-profile aggregation now validates comparison metadata 
 
 ## V2.6 Phase 7
 61ccf76 passed all 20 jobs; 100-sample HEX Windows/Linux 2 MiB 4.27x/4.07x; native 30000/30000, zero live payload/response allocation failures, peak 2 MiB. Added Windows/Linux unsuppressed ApiCompat with two fixed baselines and public ACNHOrders disposable compile-only integration matrix. ACNH-Platform returned 404; no changes there. No device operations or release/main changes. New CI required.
+
+## V2.6 Phase 8A gate diagnostics
+2042771: 24/26 jobs successful, ACNH both failed CS0246 RegionScreenshotComparer. HOME PR 69 candidate and existing matrix fail before visible steps, no artifacts/logs; requested retry 46114151589. Added bundled DLL control, full ACNH-fork directional API delta logs, and PR-triggered 300000-request host soak. Upstream screenshot class found in AGPL fork; no unverified shim or dependency replacement. HID and RuntimeMetrics implementation deferred pending integration evidence. No main/develop merge or physical operations.
