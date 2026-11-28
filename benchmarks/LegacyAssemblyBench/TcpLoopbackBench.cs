@@ -34,6 +34,7 @@ internal static class TcpLoopbackBench
                 string dep=Path.Combine(dir,identity.Name+".dll");return File.Exists(dep)?ctx.LoadFromAssemblyPath(dep):null;
             };
             var asm=alc.LoadFromAssemblyPath(path);
+            Console.WriteLine($"Loopback assembly {label}: {asm.FullName}");
             var configType=asm.GetType("SysBot.Base.SwitchConnectionConfig",true)!;
             var config=Activator.CreateInstance(configType)!;
             using var deadline=new CancellationTokenSource(TimeSpan.FromMinutes(3));
@@ -73,21 +74,28 @@ internal static class TcpLoopbackBench
             replies["pointerPeek 256 256 8"]=Hex(specs[^2].Expected);
             replies["pixelPeek"]=Hex(image);
             int commands=0;
+            int expectedCommands=specs.Sum(s=>s.Commands)*(Warmup+Iterations);
             var server=Task.Run(async()=>{
                 using var peer=await listener.AcceptTcpClientAsync(deadline.Token);peer.NoDelay=true;
                 using var stream=peer.GetStream();
                 using var reader=new StreamReader(stream,Encoding.ASCII,leaveOpen:true);
-                while(await reader.ReadLineAsync(deadline.Token) is string line){
+                for(int i=0;i<expectedCommands;i++){
+                    string line=await reader.ReadLineAsync(deadline.Token)??throw new EndOfStreamException("Client closed before all commands.");
                     if(!replies.TryGetValue(line,out var reply))throw new InvalidDataException("Unexpected loopback command: "+line);
                     Interlocked.Increment(ref commands);
                     await stream.WriteAsync(reply,deadline.Token);
                 }
+                // Keep the peer alive until client cleanup, but the server task is complete.
+                await Task.Delay(Timeout.InfiniteTimeSpan,deadline.Token).ContinueWith(_=>{},TaskScheduler.Default);
             });
-            bool connected=false;
+            bool connected=false;Exception? primary=null;Socket? socket=null;
+            string stage="connect";
             try{
+                Console.WriteLine($"Loopback {label}: connect");
                 type.GetMethod("Connect")!.Invoke(client,null);connected=true;
-                var socket=(Socket)sockProperty.GetValue(client)!;socket.NoDelay=true;socket.ReceiveTimeout=10000;socket.SendTimeout=10000;
+                socket=(Socket)sockProperty.GetValue(client)!;socket.NoDelay=true;socket.ReceiveTimeout=10000;socket.SendTimeout=10000;
                 foreach(var spec in specs){
+                    stage=$"{spec.Name}/{spec.Size}";Console.WriteLine($"Loopback {label}: {stage}");
                     int before=Volatile.Read(ref commands);
                     for(int i=0;i<Warmup;i++){
                         if(!(await spec.Run()).AsSpan().SequenceEqual(spec.Expected))throw new InvalidDataException(label+" warmup payload mismatch");
@@ -103,9 +111,21 @@ internal static class TcpLoopbackBench
                     Array.Sort(samples);double P(double q)=>samples[Math.Clamp((int)Math.Ceiling(q*Iterations)-1,0,Iterations-1)];
                     rows.Add(new{version=label,scenario=spec.Name,payload_bytes=spec.Size,commands_per_operation=spec.Commands,warmup=Warmup,iterations=Iterations,mean_us=samples.Average(),p50_us=P(.5),p95_us=P(.95),p99_us=P(.99),payload_sha256=Convert.ToHexString(SHA256.HashData(spec.Expected)),dll_sha256=Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))),verified=true});
                 }
+                if(Volatile.Read(ref commands)!=expectedCommands)throw new InvalidDataException("Total wire command count mismatch.");
+                // Stop only after all response bytes have been consumed and validated.
+            }catch(Exception ex){
+                primary=ex;Console.Error.WriteLine($"Loopback {label} {stage} failed: {ex}");throw;
             }finally{
-                if(connected)type.GetMethod("Disconnect")!.Invoke(client,null);
-                await server.WaitAsync(TimeSpan.FromSeconds(10));
+                // Dispose the exact socket captured after Connect. The historical
+                // Disconnect starts an APM callback and replaces the socket; that is
+                // not part of measured read latency and may outlive the benchmark.
+                try {
+                    if(connected)socket?.Dispose();
+                    else ((Socket?)sockProperty.GetValue(client))?.Dispose();
+                }catch(Exception ex){Console.Error.WriteLine($"Socket teardown {label}: {ex}");}
+                deadline.Cancel();listener.Stop();
+                try{await server.WaitAsync(TimeSpan.FromSeconds(10));}
+                catch(Exception ex) when(primary!=null){Console.Error.WriteLine($"Secondary server error {label}: {ex}");}
             }
         }
         var report=new{schema=1,environment="localhost_tcp_synthetic",hardware_verified=false,client_chunk_bytes=Chunk,base_delay=0,delay_factor=int.MaxValue,tcp_no_delay=true,allocation_bytes_measured=false,notes="Synthetic screenshot envelope, not JPEG decode; latency includes server and host network stack; not physical device performance.",rows};

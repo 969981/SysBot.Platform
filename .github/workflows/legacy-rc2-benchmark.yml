@@ -47,6 +47,7 @@ jobs:
           dotnet run --project benchmarks/LegacyAssemblyBench -c Release -- "$d/old/SysBot.Base.dll" "$d/v25/SysBot.Base.dll" "$d/rc2/SysBot.Base.dll" artifacts/legacy-rc2/encoder-comparison.json
           git rev-parse HEAD > artifacts/legacy-rc2/commit.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
         with:
           name: legacy-rc2-${{ matrix.os }}
           path: artifacts/legacy-rc2/
