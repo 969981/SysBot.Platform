@@ -9,6 +9,9 @@ namespace SysBot.Base;
 /// </summary>
 public interface ISwitchConnectionAsync : IConsoleConnectionAsync
 {
+#if ACNH_LEGACY
+    new Task<byte[]> PixelPeek(CancellationToken token);
+#endif
     Task<string> GetBotbaseVersion(CancellationToken token);
 
     Task<string> GetGameInfo(string info, CancellationToken token);

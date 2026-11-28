@@ -72,3 +72,55 @@ jobs:
           path: ${{ runner.temp }}/rc4-audit/
           if-no-files-found: warn
           retention-days: 14
+
+  acnh-legacy:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: 10.0.x
+      - name: Verify RC3 firmware and run isolated legacy ABI tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --exit-code ad5481683ad3cdc7ea2c203926916f766688f162 HEAD -- firmware protocol
+          mkdir -p "$RUNNER_TEMP/legacy-audit"
+          dotnet test tests/SysBot.AcnhLegacy.Tests/SysBot.AcnhLegacy.Tests.csproj -c Release -p:AcnhLegacy=true --logger "trx;LogFileName=legacy.trx" --results-directory "$RUNNER_TEMP/legacy-audit"
+          dotnet pack src/SysBot.Base/SysBot.Base.csproj -c Release -p:AcnhLegacy=true -o "$RUNNER_TEMP/legacy-audit/package"
+          cp src/SysBot.Base/bin/Release/net10.0/SysBot.Base.dll "$RUNNER_TEMP/legacy-audit/SysBot.Base.dll"
+          cd "$RUNNER_TEMP/legacy-audit"
+          sha256sum SysBot.Base.dll > SHA256SUMS
+      - name: Audit old binary against candidate legacy flavor (diagnostic)
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/acnh"
+          git -C "$RUNNER_TEMP/acnh" remote add origin https://github.com/969981/SysBot.ACNHOrders.git
+          git -C "$RUNNER_TEMP/acnh" fetch --depth 1 origin 11b61e8868752ba8fbd990837f90dd72104d1045
+          test "$(git -C "$RUNNER_TEMP/acnh" rev-parse FETCH_HEAD:deps/SysBot.Base.dll)" = f8847c1a0d7f343fb03b427f6b0520401a1dbb7c
+          old="$RUNNER_TEMP/acnh/SysBot.Base.dll"
+          git -C "$RUNNER_TEMP/acnh" show FETCH_HEAD:deps/SysBot.Base.dll > "$old"
+          echo "a76f030516f002e6544079bc6ddcd6d4ac4fa836bf6a27619dec6adb0f1631e5  $old" | sha256sum -c -
+          dotnet tool install Microsoft.DotNet.ApiCompat.Tool --version 10.0.100 --tool-path "$RUNNER_TEMP/api-tools"
+          set +e
+          "$RUNNER_TEMP/api-tools/apicompat" -l "$old" -r "$RUNNER_TEMP/legacy-audit/SysBot.Base.dll" --enable-rule-cannot-change-parameter-name > "$RUNNER_TEMP/legacy-audit/acnh-api.log" 2>&1
+          code=$?
+          set -e
+          echo "$code" > "$RUNNER_TEMP/legacy-audit/acnh-api-exit-code.txt"
+          cat "$RUNNER_TEMP/legacy-audit/acnh-api.log"
+          echo "Diagnostic only: full direct replacement not yet qualified."
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: rc4-acnh-legacy-${{ matrix.os }}-${{ github.sha }}
+          path: ${{ runner.temp }}/legacy-audit/
+          if-no-files-found: warn
+          retention-days: 14

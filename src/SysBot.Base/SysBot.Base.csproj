@@ -2,6 +2,7 @@
   <ItemGroup>
     <PackageReference Include="NLog" Version="5.4.0" />
     <PackageReference Include="LibUsbDotNet" Version="2.2.75" />
+    <PackageReference Include="SixLabors.ImageSharp" Version="2.1.12" />
   </ItemGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">
     <DebugType>none</DebugType>
@@ -26,6 +27,12 @@
     <RepositoryType>git</RepositoryType>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>switch;botbase;tcp;usb</PackageTags>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(AcnhLegacy)' == 'true'">
+    <DefineConstants>$(DefineConstants);ACNH_LEGACY</DefineConstants>
+    <PackageId>SysBot.Platform.Sdk.AcnhLegacy</PackageId>
+    <Version>2.5.2-rc.4</Version>
+    <Description>ACNH legacy ABI compatibility candidate; mutually exclusive with the Modern SDK.</Description>
   </PropertyGroup>
   <ItemGroup>
     <None Include="../../LICENSE" Pack="true" PackagePath="/" />

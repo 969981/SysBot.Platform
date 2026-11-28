@@ -168,11 +168,19 @@ public sealed class SwitchUSBAsync : SwitchUSB, ISwitchConnectionAsync
     internal Task<byte[]> QueryBoundedAsync(byte[] command, int maxBytes, CancellationToken token)
         => RunSession(() => ExchangeBounded(command, token, maxBytes), token);
 
+#if ACNH_LEGACY
+    public Task<int> SendAsync(byte[] data, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        return SendOwnedAsync((byte[])data.Clone(), token);
+    }
+#else
     public ValueTask<int> SendAsync(byte[] data, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(data);
         return new ValueTask<int>(SendOwnedAsync((byte[])data.Clone(), token));
     }
+#endif
     internal Task<int> SendOwnedAsync(byte[] data, CancellationToken token)
         => RunSession(() => SendWithCancellation(data, token), token);
 

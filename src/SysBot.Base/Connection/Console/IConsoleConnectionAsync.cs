@@ -12,7 +12,11 @@ public interface IConsoleConnectionAsync : IConsoleConnection
 
     Task<byte[]> ReadBytesAsync(uint offset, int length, CancellationToken token);
 
+#if ACNH_LEGACY
+    Task<int> SendAsync(byte[] buffer, CancellationToken token);
+#else
     ValueTask<int> SendAsync(byte[] buffer, CancellationToken token);
+#endif
 
     Task WriteBytesAsync(byte[] data, uint offset, CancellationToken token);
 }
