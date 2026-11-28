@@ -31,7 +31,7 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
         Capabilities=new(profile);
         if(!Capabilities.IsBinary || Capabilities.IsTcp!=config.UseCRLF)throw new ArgumentException("Explicit matching binary profile required.");
         port=config.Port;
-        if(port<1 || port>65535)throw new ArgumentOutOfRangeException(nameof(config));
+        if(port<1 || port>65535 || (!Capabilities.IsTcp && port==65535))throw new ArgumentOutOfRangeException(nameof(config));
         if(Capabilities.IsTcp)
         {
             if(!IPAddress.TryParse(config.IP,out var parsed) || parsed.AddressFamily!=AddressFamily.InterNetwork ||
@@ -145,6 +145,8 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
     public async Task<byte[]> ReadAsync(Sbp2Command command,byte[] payload,CancellationToken token=default)
     {
         ArgumentNullException.ThrowIfNull(payload);
+        if(payload.Length>8+Sbp2PayloadCodec.MaxBatch*(8+8*Sbp2PayloadCodec.MaxJumps))
+            throw new ArgumentOutOfRangeException(nameof(payload));
         byte[] stable=(byte[])payload.Clone();
         await gate.WaitAsync(token).ConfigureAwait(false);
         try

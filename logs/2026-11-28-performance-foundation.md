@@ -21,3 +21,5 @@ b01d51e passed all 18 push/PR jobs. Added portable SBP/2 session state, Hello/ca
 
 ## V2.6 Phase 4A
 56f2766 passed all 18 CI jobs. Added explicit wifi2/usb2 device transport candidate, bounded frames, actual read backend and SDK binary profiles/typed facade. Legacy transport remains separate; binary writes/metadata/dual mode unsupported. New CI, loopback and physical testing required.
+
+Phase 4A follow-up: added TCP fragmented loopback and USB raw endpoint simulation tests, read-error versus fault isolation, mutation rejection, transport guide and Docker SDK source archive vectors. Physical USB/TCP validation still pending.
