@@ -36,7 +36,7 @@ public class RecoverableBotRunner<T> : BotRunner<T> where T : class, IConsoleBot
         _recoveryService.RecoverySucceeded += OnRecoverySucceeded;
         _recoveryService.RecoveryFailed += OnRecoveryFailed;
         
-        LogUtil.LogInfo("Bot recovery service initialized", "Recovery");
+        LogUtil.LogInfoCore("Recovery", "Bot recovery service initialized");
     }
 
     /// <summary>
@@ -115,22 +115,22 @@ public class RecoverableBotRunner<T> : BotRunner<T> where T : class, IConsoleBot
     // Event handlers for recovery events
     private void OnBotCrashed(object? sender, BotCrashEventArgs e)
     {
-        LogUtil.LogError($"Bot {e.BotName} crashed at {e.CrashTime:yyyy-MM-dd HH:mm:ss}", "Recovery");
+        LogUtil.LogErrorCore("Recovery", $"Bot {e.BotName} crashed at {e.CrashTime:yyyy-MM-dd HH:mm:ss}");
     }
 
     private void OnRecoveryAttempted(object? sender, BotRecoveryEventArgs e)
     {
-        LogUtil.LogInfo($"Attempting recovery for {e.BotName} (attempt {e.AttemptNumber})", "Recovery");
+        LogUtil.LogInfoCore("Recovery", $"Attempting recovery for {e.BotName} (attempt {e.AttemptNumber})");
     }
 
     private void OnRecoverySucceeded(object? sender, BotRecoveryEventArgs e)
     {
-        LogUtil.LogInfo($"Successfully recovered {e.BotName} after {e.AttemptNumber} attempt(s)", "Recovery");
+        LogUtil.LogInfoCore("Recovery", $"Successfully recovered {e.BotName} after {e.AttemptNumber} attempt(s)");
     }
 
     private void OnRecoveryFailed(object? sender, BotRecoveryEventArgs e)
     {
-        LogUtil.LogError($"Failed to recover {e.BotName} after {e.AttemptNumber} attempts. Reason: {e.FailureReason}", "Recovery");
+        LogUtil.LogErrorCore("Recovery", $"Failed to recover {e.BotName} after {e.AttemptNumber} attempts. Reason: {e.FailureReason}");
     }
 
     /// <summary>

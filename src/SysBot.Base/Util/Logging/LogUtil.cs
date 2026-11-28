@@ -17,7 +17,37 @@ namespace SysBot.Base;
 public static class LogUtil
 {
     // hook in here if you want to forward the message elsewhere
+#if ACNH_LEGACY
+    public static readonly List<Action<string, string>> Forwarders = [];
+#else
     public static readonly List<ILogForwarder> Forwarders = [];
+#endif
+
+    // The shared implementation always takes identity first; public ABI varies by flavor.
+#if ACNH_LEGACY
+    public static void LogInfo(string message, string identity) => LogInfoCore(identity, message);
+    public static void LogError(string message, string identity) => LogErrorCore(identity, message);
+#else
+    public static void LogInfo(string identity, string message) => LogInfoCore(identity, message);
+    public static void LogError(string identity, string message) => LogErrorCore(identity, message);
+#endif
+
+    private static void ForwardMessage(string message, string identity)
+    {
+        // Snapshot the public legacy/modern collection before invoking user callbacks.
+        foreach (var fwd in Forwarders.ToArray())
+        {
+            try
+            {
+#if ACNH_LEGACY
+                fwd(message, identity);
+#else
+                fwd.Forward(message, identity);
+#endif
+            }
+            catch { }
+        }
+    }
 
     private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
 
@@ -204,7 +234,7 @@ public static class LogUtil
         }
     }
 
-    public static void LogError(string identity, string message)
+    internal static void LogErrorCore(string identity, string message)
     {
         // Log to master log
         if (LogConfig.EnableMasterLog)
@@ -227,17 +257,13 @@ public static class LogUtil
         }
 
         // Forward to external listeners (Discord, etc.)
-        foreach (var fwd in Forwarders)
-        {
-            try
-            {
-                fwd.Forward(message, identity);
-            }
-            catch { }
-        }
+        ForwardMessage(message, identity);
+#if ACNH_LEGACY
+        LastLogged = DateTime.Now;
+#endif
     }
 
-    public static void LogInfo(string identity, string message)
+    internal static void LogInfoCore(string identity, string message)
     {
         // Log to master log
         if (LogConfig.EnableMasterLog)
@@ -260,14 +286,10 @@ public static class LogUtil
         }
 
         // Forward to external listeners (Discord, etc.)
-        foreach (var fwd in Forwarders)
-        {
-            try
-            {
-                fwd.Forward(message, identity);
-            }
-            catch { }
-        }
+        ForwardMessage(message, identity);
+#if ACNH_LEGACY
+        LastLogged = DateTime.Now;
+#endif
     }
 
     public static void LogGeneric(string message, string identity)
@@ -290,14 +312,10 @@ public static class LogUtil
         }
 
         // Forward to external listeners (Discord, etc.)
-        foreach (var fwd in Forwarders)
-        {
-            try
-            {
-                fwd.Forward($"[SECURITY] {message}", identity);
-            }
-            catch { }
-        }
+        ForwardMessage($"[SECURITY] {message}", identity);
+#if ACNH_LEGACY
+        LastLogged = DateTime.Now;
+#endif
     }
 
     public static void LogSafe(Exception exception, string identity)
@@ -358,11 +376,15 @@ public static class LogUtil
 
     private static void Log(string message, string identity)
     {
-        foreach (var fwd in Forwarders)
+        foreach (var fwd in Forwarders.ToArray())
         {
             try
             {
+#if ACNH_LEGACY
+                fwd(message, identity);
+#else
                 fwd.Forward(message, identity);
+#endif
             }
             catch (Exception ex)
             {
