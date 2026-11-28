@@ -46,6 +46,20 @@ public sealed class AcnhDeviceAdapter(SwitchClient client,IJpegDecoder decoder)
 {
     private readonly SwitchClient client=client??throw new ArgumentNullException(nameof(client));
     private readonly IJpegDecoder decoder=decoder??throw new ArgumentNullException(nameof(decoder));
+    private readonly SemaphoreSlim controllerGate=new(1,1);
+    public async Task<RegionMatch> CompareScreenJpegAsync(ReadOnlyMemory<byte> referenceJpeg,PixelRegion region,int tolerance,CancellationToken token=default)
+    {
+        // Decode the caller's actual reference before capturing a device frame.
+        ValidateJpeg(referenceJpeg.Span);
+        token.ThrowIfCancellationRequested();
+        var reference=decoder.Decode(referenceJpeg);
+        return await CompareScreenAsync(reference,region,tolerance,token).ConfigureAwait(false);
+    }
+    private static void ValidateJpeg(ReadOnlySpan<byte> data)
+    {
+        if(data.Length<4||data.Length>Sbp2ScreenshotCodec.MaxJpegBytes||data[0]!=255||data[1]!=216||data[^2]!=255||data[^1]!=217)
+            throw new InvalidDataException("Invalid or oversized reference JPEG envelope.");
+    }
     public Task<byte[]> ReadMainAsync(ulong offset,int size,CancellationToken token=default)=>client.Memory.ReadMainAsync(offset,size,token);
     public async Task<RegionMatch> CompareScreenAsync(RgbFrame reference,PixelRegion region,int tolerance,CancellationToken token=default)
     {
@@ -59,9 +73,13 @@ public sealed class AcnhDeviceAdapter(SwitchClient client,IJpegDecoder decoder)
         ArgumentNullException.ThrowIfNull(steps);
         if(steps.Count is <1 or >16)throw new ArgumentException("Invalid step count.");
         var snapshot=steps.ToArray();Sbp2HidCodec.EncodeSequence(snapshot);
-        var owner=await client.Controller.AcquireBinaryAsync(token).ConfigureAwait(false);
-        if(owner!=Sbp2ControllerResult.Applied)return owner;
-        // On cancellation or lost ACK, caller reconciles; expiry is best-effort cleanup.
-        return await client.Controller.SequenceBinaryAsync(snapshot,token).ConfigureAwait(false);
+        await controllerGate.WaitAsync(token).ConfigureAwait(false);
+        try {
+            var owner=await client.Controller.AcquireBinaryAsync(token).ConfigureAwait(false);
+            if(owner!=Sbp2ControllerResult.Applied)return owner;
+            // On cancellation or lost ACK, caller reconciles; expiry is best-effort cleanup.
+            return await client.Controller.SequenceBinaryAsync(snapshot,token).ConfigureAwait(false);
+        }
+        finally {controllerGate.Release();}
     }
 }

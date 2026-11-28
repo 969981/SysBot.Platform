@@ -7,6 +7,16 @@ namespace SysBot.Platform.Tests;
 public sealed class AcnhAdapterTests
 {
     [Test]
+    public void DecoderBridgeValidatesEnvelopeAndReturnedDimensions()
+    {
+        var jpeg=new byte[]{255,216,255,217};
+        var bridge=new DelegateJpegDecoder(bytes=>new RgbFrame(1,1,new byte[]{1,2,3}));
+        Assert.That(bridge.Decode(jpeg).Pixels.Length,Is.EqualTo(3));
+        Assert.Throws<InvalidDataException>(()=>bridge.Decode(new byte[4]));
+        var broken=new DelegateJpegDecoder(_=>new RgbFrame(1,1,new byte[2]));
+        Assert.Throws<InvalidDataException>(()=>broken.Decode(jpeg));
+    }
+    [Test]
     public void RegionComparisonUsesActualRgbChannels()
     {
         var reference=new RgbFrame(2,2,new byte[12]);

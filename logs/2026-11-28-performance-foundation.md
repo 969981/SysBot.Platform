@@ -59,3 +59,6 @@ Phase 6B follow-up: seven-profile aggregation now validates comparison metadata 
 b427096 24/28 jobs passed; native HID dispatch test failed because prior injected fail_read remained true; reset fixture state, no bypass. Added bounded binary screenshot with variable length, HID sequence (16 steps/1000 ms, neutral + release), typed SDK and explicit read-only CLI diagnostics. ACNH original bundled passes, both historical replacement modes still fail. New CI required; no physical operation.
 
 Phase 8C follow-up: independent ACNH adapter project (explicit JPEG decoder, RGB24 region comparison, typed device and sequence methods) and CLI synthetic binary smoke test. Direct old DLL replacement remains incompatible; no app migration or real device acceptance. All work pending new CI.
+
+## V2.6 RC1
+51a5746: 26/28 jobs passed (25/25 core plus ACNH bundled); historical replacement still failed. Added 2.6.0-rc.1 review-only six-target artifact staging, five platform install modes, SDK/CLI versions, ACNH delegate decoder bridge and sequence serialization, read-only device soak CLI. Actual decoder and old bot migration, HOME candidate, hardware and release review remain pending. No main merge or tag/publication.
