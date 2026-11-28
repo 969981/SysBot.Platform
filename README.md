@@ -38,3 +38,5 @@
 - [SDK、CLI 与预览发布指南](docs/development/RELEASE.md)
 
 - [Docker 本地构建、发布与文档生成](docs/development/DOCKER.md)
+
+- [V2.5.2-RC3 USB 与原生进程访问安全](docs/development/V2.5.2-RC3.md)

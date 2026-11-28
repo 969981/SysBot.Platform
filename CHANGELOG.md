@@ -1,5 +1,11 @@
 # Changelog
 
+## V2.5.2-RC3 — 2.5.2-rc.3 (2026-11-28)
+
+RC3-001/002: USB queued operations capture session generation and validate under endpoint lock. RC3-003: public raw command snapshots before validation; private typed encoders avoid a redundant copy; legacy async mutation data snapshotted. RC3-004/005: memory/pointer handlers use one PID/debug handle with checked address arithmetic; freeze worker uses explicit observed PID. RC3-008: production memory/pointer handlers execute against fake libnx process/handle/IO in three firmware variants. No ACK or automatic replay; public CLR signatures, default pacing and wire protocol unchanged. Final exact CI, downstream and hardware acceptance pending. USB blocking driver cancellation and strict parameter parser are not included.
+
+[RC3 guide](docs/development/V2.5.2-RC3.md).
+
 ## V2.5.2-RC2 — 2.5.2-rc.2 (2026-11-28)
 
 - CS-001/002: correct final legacy TCP chunk and validate destination before sending. Boundary matrix uses independent expected addresses/lengths and verifies every byte.

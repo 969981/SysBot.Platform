@@ -35,3 +35,7 @@ See [V2.5.2-RC1](V2.5.2-RC1.md) for separate candidate build/qualification. Main
 ## V2.5.2 RC2
 
 [RC2 guide](V2.5.2-RC2.md) supersedes RC1 for this feature branch; RC1 artifacts remain historical. Exact RC2 candidate qualification requires build-rc2.yml and the seven existing acceptance runs. Main preview gate remains unchanged.
+
+## V2.5.2 RC3
+
+[RC3 guide](V2.5.2-RC3.md). Exact eight-run gate now requires build-rc3.yml; historical RC1/RC2 artifacts do not qualify the new version.

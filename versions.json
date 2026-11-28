@@ -1,7 +1,7 @@
 {
-  "sdk": "2.5.2-rc.2",
-  "cli": "2.5.2-rc.2",
-  "firmware": "2.5.2-rc.2",
+  "sdk": "2.5.2-rc.3",
+  "cli": "2.5.2-rc.3",
+  "firmware": "2.5.2-rc.3",
   "protocol": "1",
   "channel": "rc",
   "hardware_verified": false

@@ -38,7 +38,7 @@ s64 parseStringToSignedLong(char* a) { return strtoll(a,NULL,0); }
 u8* parseStringToByteBuffer(char* a,u64* size) { (void)a; *size=1; u8* p=malloc(1); if(p)*p=0x5A; return p; }
 int command_peekMain(int,char**); int command_pokeMain(int,char**);
 int command_peekAbsoluteMulti(int,char**); int command_pointerPoke(int,char**); int command_pointerPeek(int,char**);
-static bool capture(void* ctx,const void* data,size_t size) { (void)ctx; assert(size<=sizeof(output)-emitted); memcpy(output+emitted,data,size); emitted+=size; return true; }
+static bool capture(void* ctx,const void* data,size_t size) { (void)ctx; assert(size<=sizeof(output)-emitted); if(size) memcpy(output+emitted,data,size); emitted+=size; return true; }
 static void reset(bool binary)
 {
     pid=1;main_address=0x1000;heap_address=0x2000;
@@ -48,7 +48,7 @@ static void reset(bool binary)
     response_bind((ResponseSink){binary,capture,NULL});
 }
 static void end(void) { assert(response_unbind()); assert(!debughandle); }
-static void empty(bool binary) { if(binary) assert(emitted==0); else assert(emitted==1 && output[0]=='\n'); }
+static void empty(bool binary) { assert(response_emitted()); if(binary) assert(emitted==0); else assert(emitted==1 && output[0]=='\n'); }
 int main(void)
 {
     for(int mode=0;mode<2;++mode) {
@@ -62,7 +62,7 @@ int main(void)
         assert(attaches==1 && detaches==1 && reads==1 && last_address==0x1020);
         assert(emitted==(binary?2:5)); end();
         reset(binary); command_pokeMain(3,poke);
-        assert(attaches==1 && detaches==1 && writes==1 && last_address==0x1020 && emitted==0); end();
+        assert(attaches==1 && detaches==1 && writes==1 && last_address==0x1020 && emitted==0 && !response_emitted()); end();
         reset(binary); switch_on_module=true; command_pokeMain(3,poke);
         assert(attaches==1 && detaches==1 && writes==0 && emitted==0); end();
         reset(binary); switch_on_module=true; command_peekMain(3,peek);

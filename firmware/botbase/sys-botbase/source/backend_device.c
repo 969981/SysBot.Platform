@@ -140,24 +140,17 @@ void getBuildID(MetaData* meta, u64 pid) {
 }
 
 MetaData getMetaData() {
-    MetaData meta;
-    if (!attach()) { memset(&meta, 0, sizeof(meta)); return meta; }
-    u64 pid = 0;
-    Result rc = pmdmntGetApplicationProcessId(&pid);
-    if (R_FAILED(rc)) {
-        if (debugResultCodes)
-            printf("pmdmntGetApplicationProcessId: %d\n", rc);
-        detach();
-        memset(&meta, 0, sizeof(meta));
-        return meta;
-    }
+    MetaData meta={0};
+    u64 pid=0;
+    if(R_FAILED(pmdmntGetApplicationProcessId(&pid)) || !attachProcess(pid)) return meta;
 
     meta.main_nso_base = getMainNsoBase(pid);
     meta.heap_base = getHeapBase(debughandle);
     meta.titleID = getTitleId(pid);
     meta.titleVersion = GetTitleVersion(pid);
     getBuildID(&meta, pid);
-
+    u64 current=0;
+    if(R_FAILED(pmdmntGetApplicationProcessId(&current)) || current!=pid) memset(&meta,0,sizeof(meta));
     detach();
     return meta;
 }
