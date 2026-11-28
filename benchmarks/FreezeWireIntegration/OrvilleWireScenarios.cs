@@ -8,7 +8,7 @@ static class OrvilleWireScenarios
     const uint Online=0x949A748,Code=0xAC1B164;
     static void Check(bool ok,string label){if(!ok)throw new InvalidDataException(label);}
     public static async Task<List<object>> RunAsync(){
-        var rows=new List<object>();for(uint mode=1;mode<=4;mode++)rows.Add(await Run(mode));return rows;
+        var rows=new List<object>();for(uint mode=1;mode<=6;mode++)rows.Add(await Run(mode));return rows;
     }
     static byte[] Frame(byte color){
         using var image=new SKBitmap(1280,720);image.Erase(new SKColor(color,color,color));
@@ -39,11 +39,12 @@ static class OrvilleWireScenarios
                     return null;
                 },Online,Code);
             string journal=Path.Combine(root,"journal");bool ackLost=false,verified=false,blocked=false;
+            int publications=0,receiptQueries=0;bool publicationAckLost=false;
             await using(var s=await AcnhNativeAirportSession.OpenUsbAsync(new NativeUsb(),device,store,expected,ct)){
                 if(mode==3)Native.Drop((uint)Sbp2Command.HidSequence,1);
                 try{
                     var j=await s.ExecuteOrvilleStepAsync(journal,profile,ct);
-                    Check(mode is 1 or 4&&j.Steps.Single().Outcome==OrvilleStepOutcome.Observed,"dialogue result");
+                    Check((mode is 1 or 4 or 5 or 6)&&j.Steps.Single().Outcome==OrvilleStepOutcome.Observed,"dialogue result");
                 }catch(Sbp2HidOutcomeUnknownException) when(mode==3){ackLost=true;}
                 catch(IOException) when(mode==2){Check(Native.Stat(15)==0,"wrong anchor no action");}
             }
@@ -59,8 +60,35 @@ static class OrvilleWireScenarios
                     var j=await s.ReconcileOrvilleStepAsync(journal,profile,ct);
                     Check(j.Steps.Single().Outcome==OrvilleStepOutcome.Reconciled,"read-only reconciliation");
                 }
-                var evidence=await s.VerifyOrvilleCompletionAsync(journal,profile,mode==4?"Z2345":"A2345",ct);
-                verified=evidence.Verified;
+                if(mode<=4){
+                    var evidence=await s.VerifyOrvilleCompletionAsync(journal,profile,mode==4?"Z2345":"A2345",ct);
+                    verified=evidence.Verified;
+                }else{
+                    Guid recipient=Guid.NewGuid();DodoPublicationIntent? recorded=null;
+                    Task<DodoPublicationReceipt?> Send(DodoPublicationIntent intent,string code,CancellationToken token){
+                        Check(code=="A2345"&&intent.RecipientId==recipient&&intent.OrderId=="order","publication bound");
+                        string data=File.ReadAllText(Directory.GetFiles(Path.Combine(root,"orders"),"*.dialogue").Single());
+                        Check(data.Contains(intent.OperationId.ToString(),StringComparison.OrdinalIgnoreCase)&&!data.Contains(code),"intent before send, no code");
+                        publications++;recorded=intent;
+                        if(mode==6)throw new IOException("Synthetic downstream ACK loss");
+                        return Task.FromResult<DodoPublicationReceipt?>(new(intent,true));
+                    }
+                    try{
+                        var result=await s.PublishOrvilleCodeAsync(journal,profile,recipient,Send,ct);
+                        verified=result.Confirmed;
+                    }catch(IOException) when(mode==6&&publications==1){publicationAckLost=true;}
+                    if(mode==6){
+                        Check(publicationAckLost&&recorded is not null,"lost publication ACK");
+                        try{store.Advance(r.OrderId,r.DeviceIdentity,r.Revision,DeliveryCheckpoint.DeliveryInProgress,"bypass");throw new Exception("guard bypass");}
+                        catch(InvalidOperationException){}
+                        await using var recovery=await AcnhNativeAirportSession.OpenUsbAsync(new NativeUsb(),device,store,expected,ct);
+                        var result=await recovery.ReconcileOrvillePublicationAsync(journal,profile,recipient,(intent,code,token)=>{
+                            receiptQueries++;Check(intent==recorded&&code=="A2345","original receipt and live code");
+                            return Task.FromResult<DodoPublicationReceipt?>(new(intent,true));
+                        },ct);
+                        verified=result.Confirmed;
+                    }
+                }
                 Check(verified==(mode!=4),"Dodo completion");
                 if(!verified){
                     try{store.Advance(r.OrderId,r.DeviceIdentity,r.Revision,DeliveryCheckpoint.DeliveryInProgress,"bypass");throw new Exception("guard bypass");}
@@ -72,9 +100,11 @@ static class OrvilleWireScenarios
             }
             Check(blocked&&ackLost==(mode==3)&&Native.Stat(15)==(mode==2?0UL:1UL),"one input, guard");
             Check(Native.Stat(17)==1&&Native.Stat(0)==0&&Native.Stat(4)==0&&Native.Stat(5)==0&&Native.Stat(6)==0,"neutral, no writes");
-            Check(Native.Stat(18)==(mode==2?0UL:3UL)&&Native.Stat(19)==(mode==2?0UL:2UL),"Dodo samples");
+            Check(Native.Stat(18)==(mode==2?0UL:mode==5?6UL:mode==6?9UL:3UL)&&Native.Stat(19)==(mode==2?0UL:mode==5?4UL:mode==6?6UL:2UL),"Dodo samples");
+            Check(publications==(mode>=5?1:0)&&receiptQueries==(mode==6?1:0)&&publicationAckLost==(mode==6),"publication counts");
             return new{scenario=mode,motion_count=Native.Stat(15),screenshots=Native.Stat(13),anchor_reads=Native.Stat(14),
-                session_verified=verified,ack_lost=ackLost,online_reads=Native.Stat(18),code_reads=Native.Stat(19),neutral=true,guard_blocked=blocked,memory_writes=Native.Stat(0),verified=true};
+                session_verified=verified,ack_lost=ackLost,online_reads=Native.Stat(18),code_reads=Native.Stat(19),neutral=true,guard_blocked=blocked,memory_writes=Native.Stat(0),
+                publications,receipt_queries=receiptQueries,publication_ack_lost=publicationAckLost,verified=true};
         }finally{transport.Disconnect();Native.Finish();if(Directory.Exists(root))Directory.Delete(root,true);}
     }
 }

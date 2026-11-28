@@ -160,7 +160,7 @@ void bridge_airport(unsigned scenario){
     mutexLock(&freezeMutex);assert(started&&!opened&&scenario>=1&&scenario<=3);
     airport_case=scenario;title=UINT64_C(0x01006F8002326000);mutexUnlock(&freezeMutex);
 }
-void bridge_orville(unsigned scenario){mutexLock(&freezeMutex);assert(started&&!opened&&airport_case&&scenario>=1&&scenario<=4);orville_case=scenario;mutexUnlock(&freezeMutex);}
+void bridge_orville(unsigned scenario){mutexLock(&freezeMutex);assert(started&&!opened&&airport_case&&scenario>=1&&scenario<=6);orville_case=scenario;mutexUnlock(&freezeMutex);}
 void bridge_dodo(unsigned scenario){mutexLock(&freezeMutex);assert(started&&!opened&&airport_case&&scenario>=1&&scenario<=5);dodo_case=scenario;mutexUnlock(&freezeMutex);}
 void bridge_jpegs(const uint8_t* normal,size_t normal_n,const uint8_t* loading_bytes,size_t loading_n){
     mutexLock(&freezeMutex);

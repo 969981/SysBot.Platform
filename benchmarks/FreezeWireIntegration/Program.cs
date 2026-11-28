@@ -118,7 +118,7 @@ var airportRows=await AirportWireScenarios.RunAsync();
 var sessionRows=await NativeAirportSessionScenarios.RunAsync();
 var dodoRows=await DodoWireScenarios.RunAsync();
 var orvilleRows=await OrvilleWireScenarios.RunAsync();
-var report=new{schema=5,orville_rows=orvilleRows,dodo_rows=dodoRows,airport_rows=airportRows,airport_session_rows=sessionRows,environment="real_modern_sdk_native_worker_host_tcp_proxy_usb_endpoint",hardware_verified=false,
+var report=new{schema=6,orville_rows=orvilleRows,dodo_rows=dodoRows,airport_rows=airportRows,airport_session_rows=sessionRows,environment="real_modern_sdk_native_worker_host_tcp_proxy_usb_endpoint",hardware_verified=false,
     production_transport_loop_verified=false,assembly_sha256=Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(typeof(Sbp2SwitchTransport).Assembly.Location))),rows};
 string json=JsonSerializer.Serialize(report,new JsonSerializerOptions{WriteIndented=true});
 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(args[0]))!);File.WriteAllText(args[0],json);Console.WriteLine(json);
