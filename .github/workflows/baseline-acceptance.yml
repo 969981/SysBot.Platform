@@ -85,6 +85,8 @@ jobs:
           /tmp/botbase-wire-tests
           cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/dispatch_response_tests.c firmware/botbase/sys-botbase/source/dispatcher.c firmware/botbase/sys-botbase/source/response.c firmware/botbase/sys-botbase/source/performance_metrics.c firmware/botbase/sys-botbase/source/wire.c -o /tmp/botbase-dispatch-tests
           /tmp/botbase-dispatch-tests
+          cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/memory_plan_tests.c firmware/botbase/sys-botbase/source/memory_plan.c firmware/botbase/sys-botbase/source/wire.c -o /tmp/botbase-memory-tests
+          /tmp/botbase-memory-tests
       - name: Build platform firmware
         run: |
           docker pull devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282

@@ -32,6 +32,29 @@ bool attach(void)
     return ok;
 }
 
+/* Read-only context: attach to exactly the PID we observed, then verify that
+ * it is still the current application. Caller owns detach. */
+bool readProcessCurrent(u64 pid)
+{
+    u64 current=0;
+    return pid && R_SUCCEEDED(pmdmntGetApplicationProcessId(&current)) && current==pid;
+}
+bool attachReadProcess(u64* pid)
+{
+    uint64_t start=perf_now();
+    detach();
+    bool ok=false;
+    if(pid && R_SUCCEEDED(pmdmntGetApplicationProcessId(pid)) && *pid) {
+        Result rc=svcDebugActiveProcess(&debughandle,*pid);
+        if(R_SUCCEEDED(rc) && debughandle && readProcessCurrent(*pid)) ok=true;
+        else {
+            if(R_FAILED(rc)) debughandle=0;
+            detach();
+        }
+    }
+    perf_record(PERF_ATTACH,start,!ok);
+    return ok;
+}
 void detach(void)
 {
     uint64_t start=perf_now();
@@ -52,6 +75,7 @@ u64 getMainNsoBase(u64 pid) {
     }
 
     LoaderModuleInfo* proc_module = 0;
+    if (numModules < 1 || numModules > 2) return 0;
     if (numModules == 2) {
         proc_module = &proc_modules[1];
     }

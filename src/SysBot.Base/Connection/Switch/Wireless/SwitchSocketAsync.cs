@@ -678,17 +678,8 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
                                 $"prefixHex={ResponsePrefixHex(buffer.AsSpan(0, received))}. " +
                                 "The LF boundary was consumed; the TCP stream remains synchronized.");
 
-                        for (int i = 0; i < size - 1; i++)
-                        {
-                            byte ch = buffer[i];
-                            if (!((ch >= (byte)'0' && ch <= (byte)'9') ||
-                                  (ch >= (byte)'a' && ch <= (byte)'f') ||
-                                  (ch >= (byte)'A' && ch <= (byte)'F')))
-                                throw new InvalidDataException(
-                                    $"Malformed sys-botbase hex response at character {i}; " +
-                                    $"command={commandName}; frameConsumed=true; reconnect not required.");
-                        }
-
+                        // The complete LF frame was consumed. DecodeHex validates every nibble;
+                        // avoid a second full payload traversal.
                         return DecodeResult(buffer.AsMemory(0, size), length);
                     }
 

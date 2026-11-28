@@ -9,3 +9,6 @@ Initial Linux PR benchmark executed all 17 cases but report verification failed 
 8549511 passed push and PR 9/9 each. Added firmware stage metrics, capability-gated query, opt-in SDK facade metrics, tests and protocol registry validation. No hardware data or performance claim. New CI required.
 
 Added initial device benchmark CLI with explicit profile and expected fixture hashes, main/multi/pointer reads, title/version/build checks, metrics and reports. Added loopback pass/mismatch CI smoke. Actual device comparison not executed.
+
+## V2.6 Phase 2A
+1f2b816 passed all 18 push/PR jobs. Consolidated release scope per maintainer. Implemented larger HEX output buffer, bounded reusable read lease, read-only process context, contiguous multi-read planner, single-context pointer read/batch, opt-in portable prefix resolver and one-pass SDK HEX validation. Host test coverage added; legacy prefix reuse disabled. CI and hardware measurements pending.

@@ -1,5 +1,5 @@
 # SysBot.Platform Next — V3 architecture (proposal)
-Baseline commit: fec33f047e22ebf09426e05001ee964a393f0939. V2.6–V3.0 are engineering milestones, not the package versions in versions.json.
+Baseline commit: fec33f047e22ebf09426e05001ee964a393f0939. V2.6 is the consolidated engineering milestone for phases 1–5; package versions remain separate until release.
 Keep SysBot.Base public API and assembly compatibility; preserve both upstream snapshots and all existing command semantics. No package version bump or hardware certification in this stage.
 
 ## Layers
@@ -8,9 +8,9 @@ Application owns game semantics, dirty state, persistence and recovery. Platform
 
 ## Milestones
 1. V2.6: baseline, offline benchmark/report, instrumentation, simulator, physical read-only acceptance.
-2. V2.7: measured buffer/HEX, peekMulti and pointer improvements; preserve correctness on failures.
-3. V2.8: SBP/2 specification, C/C# shared golden vectors, binary TCP/USB behind explicit profile.
-4. V2.9: request-local response state, bounded fair scheduler, dual transport serialized execution, explicit mutation outcomes.
+2. V2.6 Phase 2: measured buffer/HEX, peekMulti and pointer improvements; preserve correctness on failures.
+3. V2.6 Phases 3–4: SBP/2 specification, C/C# shared golden vectors, binary TCP/USB behind explicit profile.
+4. V2.6 Phase 5: request-local response state, bounded fair scheduler, dual transport serialized execution, explicit mutation outcomes.
 5. V3 alpha/beta: compatible SDK, optional multi-device manager, application integration.
 6. Stable: real device compatibility and 72h endurance; release manifest distinguishes simulated vs real evidence.
 

@@ -8,7 +8,7 @@
 #include <string.h>
 #include <unistd.h>
 
-static uint8_t output[128];
+static uint8_t output[20000];
 static size_t output_size;
 static int writes;
 static bool fail_write;
@@ -89,6 +89,17 @@ int main(void)
     response_bind((ResponseSink){true,capture,NULL}); output_size=0; writes=0;
     response_begin(); response_bool(true);
     assert(writes==1 && output_size==1 && output[0]==1 && response_unbind());
+    uint8_t data[9000];
+    for(size_t i=0;i<sizeof(data);i++) data[i]=(uint8_t)i;
+    response_bind((ResponseSink){false,capture,NULL}); output_size=0; writes=0;
+    response_begin(); response_bytes(data,sizeof(data),false);
+    assert(response_unbind() && output_size==sizeof(data)*2+1 && writes==4);
+    const char* alphabet="0123456789ABCDEF";
+    for(size_t i=0;i<sizeof(data);i++) {
+        assert(output[i*2]==(uint8_t)alphabet[data[i]>>4]);
+        assert(output[i*2+1]==(uint8_t)alphabet[data[i]&15]);
+    }
+    assert(output[output_size-1]=='\n');
     char metrics[243];
     perf_record(PERF_READ,perf_now(),true);
     assert(!perf_format(metrics,242));
