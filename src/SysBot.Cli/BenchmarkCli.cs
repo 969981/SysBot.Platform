@@ -91,6 +91,29 @@ internal static class BenchmarkCli
                 rows.Add(await LegacyChunkLoopback("tcp_legacy_chunk_optin", size, 4096, iterations, true, stop.Token));
 #endif
             }
+            foreach (int size in new[] { 344, 448, 65536 })
+            {
+                byte[] expected = Pattern(size);
+                string command = FormattableString.Invariant($"peekMain 0x{0x100UL:X16} {size}");
+                rows.Add(await UsbSdkLoopback("usb_sdk_read", expected, command, iterations,
+                    (c,t) => c.Memory.ReadMainAsync(0x100,size,t), false, stop.Token));
+#if !COMMON_LEGACY_BENCHMARK
+                rows.Add(await UsbSdkLoopback("usb_sdk_read_optin", expected, command, iterations,
+                    (c,t) => c.Memory.ReadMainAsync(0x100,size,t), true, stop.Token));
+#endif
+            }
+            const string usbMulti = "peekMainMulti 0x0000000000000100 16 0x0000000000000200 16 0x0000000000000300 16 0x0000000000000400 16";
+            const string usbPointer = "pointerPeek 32 16 32 48";
+            rows.Add(await UsbSdkLoopback("usb_sdk_multi", Pattern(64), usbMulti, iterations,
+                (c,t) => c.Memory.ReadMultiAsync(SwitchOffsetType.Main,offsets,t), false, stop.Token));
+            rows.Add(await UsbSdkLoopback("usb_sdk_pointer", Pattern(32), usbPointer, iterations,
+                (c,t) => c.Pointer.ReadAsync(jumps,32,t), false, stop.Token));
+#if !COMMON_LEGACY_BENCHMARK
+            rows.Add(await UsbSdkLoopback("usb_sdk_multi_optin", Pattern(64), usbMulti, iterations,
+                (c,t) => c.Memory.ReadMultiAsync(SwitchOffsetType.Main,offsets,t), true, stop.Token));
+            rows.Add(await UsbSdkLoopback("usb_sdk_pointer_optin", Pattern(32), usbPointer, iterations,
+                (c,t) => c.Pointer.ReadAsync(jumps,32,t), true, stop.Token));
+#endif
             string report = JsonSerializer.Serialize(new
             {
                 schema = 1, utc = DateTimeOffset.UtcNow, environment = "offline_simulation",
@@ -214,6 +237,78 @@ internal static class BenchmarkCli
             }
         }
         finally { bot.Disconnect(); listener.Stop(); }
+    }
+
+    // Complete SDK -> transport -> USB transaction -> fake endpoint -> response codec.
+    // No real driver, device or writes. All commands and frame headers are independently checked.
+    private sealed class BenchmarkUsbEndpoint(string expectedCommand, byte[] payload) : IUsbEndpointChannel
+    {
+        private readonly byte[] command = Encoding.ASCII.GetBytes(expectedCommand);
+        private readonly byte[] frame = BuildFrame(payload);
+        private int state, cursor;
+        public bool IsOpen { get; private set; }
+        public int Completed { get; private set; }
+        private static byte[] BuildFrame(byte[] data)
+        {
+            byte[] result = new byte[data.Length+4];
+            BinaryPrimitives.WriteInt32LittleEndian(result,data.Length);
+            data.CopyTo(result,4);
+            return result;
+        }
+        public void Open() { IsOpen=true; state=cursor=Completed=0; }
+        public void Close() { IsOpen=false; state=cursor=0; }
+        public int Write(byte[] buffer,int timeoutMs)
+        {
+            if(!IsOpen || timeoutMs<=0) throw new IOException("Mock USB closed or deadline exceeded.");
+            if(state==0)
+            {
+                if(buffer.Length!=4 || BinaryPrimitives.ReadInt32LittleEndian(buffer)!=command.Length+2)
+                    throw new InvalidDataException("Unexpected USB request header.");
+                state=1;
+            }
+            else if(state==1)
+            {
+                if(!buffer.AsSpan().SequenceEqual(command)) throw new InvalidDataException("Unexpected USB command.");
+                state=2; cursor=0;
+            }
+            else throw new InvalidDataException("Unconsumed USB response.");
+            return buffer.Length;
+        }
+        public int Read(byte[] buffer,int offset,int count,int timeoutMs)
+        {
+            if(!IsOpen || state!=2 || timeoutMs<=0) throw new IOException("Unexpected USB read.");
+            int n=Math.Min(Math.Min(count,512),frame.Length-cursor);
+            if(n<=0) throw new IOException("Unexpected extra USB read.");
+            frame.AsSpan(cursor,n).CopyTo(buffer.AsSpan(offset,n)); cursor+=n;
+            if(cursor==frame.Length) { state=0; Completed++; }
+            return n;
+        }
+    }
+    private static async Task<Sample> UsbSdkLoopback(string scenario,byte[] expected,string command,int iterations,
+        Func<SwitchClient,CancellationToken,Task<byte[]>> read,bool optIn,CancellationToken token)
+    {
+        using var deadline=CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(90));
+        var ct=deadline.Token;
+        var endpoint=new BenchmarkUsbEndpoint(command,expected);
+        var usb=new SwitchUSBAsync(1,endpoint);
+#if !COMMON_LEGACY_BENCHMARK
+        if(optIn) usb.ConfigureReadPerformance(BotbaseProfile.PlatformUsb1,skipReadDelay:true);
+#endif
+        using var client=new SwitchClient(new SwitchTransport(usb,BotbaseProfile.PlatformUsb1));
+        client.Connect();
+        for(int i=0;i<32;i++) Verify(await read(client,ct),expected);
+        var times=new double[iterations];
+        for(int i=0;i<iterations;i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            long start=Stopwatch.GetTimestamp();
+            byte[] data=await read(client,ct);
+            times[i]=Stopwatch.GetElapsedTime(start).TotalMicroseconds;
+            Verify(data,expected);
+        }
+        if(endpoint.Completed!=iterations+32) throw new InvalidDataException("USB transaction count mismatch.");
+        return Summarize(scenario,expected.Length,times,null);
     }
 
     private static async Task<Sample> Loopback(string scenario, byte[] expected, int iterations, byte[] command,
