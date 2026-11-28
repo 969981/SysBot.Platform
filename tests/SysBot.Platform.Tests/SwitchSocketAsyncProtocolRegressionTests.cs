@@ -168,6 +168,41 @@ public sealed class SwitchSocketAsyncProtocolRegressionTests
     }
 
     [Test]
+    public async Task ChunkedRead_DecodesIntoCorrectOffsetsAndMalformedFrameDoesNotPoison()
+    {
+        var (listener, bot, cts) = Setup();
+        using (cts)
+        {
+            try
+            {
+                bot.MaximumTransferSize = 2;
+                bot.BaseDelay = 0;
+                bot.Connect();
+                using var peer = await listener.AcceptTcpClientAsync(cts.Token);
+                await using var stream = peer.GetStream();
+                var server = Task.Run(async () =>
+                {
+                    foreach (string reply in new[] { "01aB\n", "CD23\n", "45\n", "0G\n" })
+                    {
+                        Assert.That(await ReadLine(stream, cts.Token), Does.StartWith("peekAbsolute "));
+                        await stream.WriteAsync(Encoding.ASCII.GetBytes(reply), cts.Token);
+                    }
+                    Assert.That(await ReadLine(stream, cts.Token), Is.EqualTo("getVersion"));
+                    await stream.WriteAsync(Encoding.ASCII.GetBytes("2.5\n"), cts.Token);
+                }, cts.Token);
+                Assert.That(await bot.ReadBytesAbsoluteAsync(0x1000, 5, cts.Token),
+                    Is.EqualTo(new byte[] { 1, 0xAB, 0xCD, 0x23, 0x45 }));
+                var error = Assert.ThrowsAsync<InvalidDataException>(async () =>
+                    await bot.ReadBytesAbsoluteAsync(0x1000, 1, cts.Token));
+                Assert.That(error!.Message, Does.Contain("character 1"));
+                Assert.That(await bot.GetBotbaseVersion(cts.Token), Is.EqualTo("2.5"));
+                await server;
+            }
+            finally { listener.Stop(); }
+        }
+    }
+
+    [Test]
     public async Task EarlyLfShortFrame_IsConsumedAndNextCommandRemainsSynchronized()
     {
         var (listener, bot, cts) = Setup();

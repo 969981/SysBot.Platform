@@ -2,10 +2,10 @@ name: Docker local build acceptance
 on:
   push:
     branches: [main]
-    paths: ['Dockerfile', '.dockerignore', 'scripts/docker-*', 'scripts/package_firmware.py', 'scripts/test_package_firmware.py', '.github/workflows/docker-build-acceptance.yml']
+    paths: ['Dockerfile', '.dockerignore', 'scripts/docker-*', 'scripts/package_firmware.py', 'scripts/test_package_firmware.py', 'firmware/botbase/**', 'src/**', 'tests/**', 'versions.json', '.github/workflows/docker-build-acceptance.yml']
   pull_request:
     branches: [main]
-    paths: ['Dockerfile', '.dockerignore', 'scripts/docker-*', 'scripts/package_firmware.py', 'scripts/test_package_firmware.py', '.github/workflows/docker-build-acceptance.yml']
+    paths: ['Dockerfile', '.dockerignore', 'scripts/docker-*', 'scripts/package_firmware.py', 'scripts/test_package_firmware.py', 'firmware/botbase/**', 'src/**', 'tests/**', 'versions.json', '.github/workflows/docker-build-acceptance.yml']
   workflow_dispatch:
 permissions:
   contents: read
