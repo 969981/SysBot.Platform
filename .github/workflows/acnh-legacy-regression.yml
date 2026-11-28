@@ -64,7 +64,7 @@ jobs:
       - name: Candidate scene reader and structured SBP2 failure tests
         if: always()
         shell: bash
-        run: dotnet test tests/SysBot.Platform.Tests/SysBot.Platform.Tests.csproj -c Release --filter "FullyQualifiedName~UsbFragmentsReadErrorsAndFaultIsolation|FullyQualifiedName~SceneStateReader" --logger "trx;LogFileName=sbp2-read-failure.trx" --results-directory artifacts/acnh-regression
+        run: dotnet test tests/SysBot.Platform.Tests/SysBot.Platform.Tests.csproj -c Release --filter "FullyQualifiedName~UsbFragmentsReadErrorsAndFaultIsolation|FullyQualifiedName~SceneStateReader|FullyQualifiedName~AirportTransitionTests|FullyQualifiedName~DodoRestoreRecoveryPolicyTests" --logger "trx;LogFileName=sbp2-read-failure.trx" --results-directory artifacts/acnh-regression
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
