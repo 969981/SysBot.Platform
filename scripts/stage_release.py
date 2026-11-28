@@ -31,7 +31,8 @@ for artifact,kind in targets.items():
         assert m["commit"]==sha and m["target"]==kind and not m["hardware_verified"]
         if kind=="platform":
             assert m["firmware_version"]==versions["firmware"] and m["protocol_version"]==versions["protocol"] and m["channel"]==versions["channel"]
-        modes={"wifi"} if kind=="legacy-tcp" else {"wifi","usb"}
+            assert m["supported_protocols"]==versions["supported_protocols"]
+        modes={"wifi"} if kind=="legacy-tcp" else {"wifi","usb","wifi2","usb2","dual2"} if kind=="platform" else {"wifi","usb"}
         assert {i["mode"] for i in m["installations"]}==modes
         assert len(m["installations"])==len(modes)
         for i in m["installations"]:
@@ -42,5 +43,5 @@ for artifact,kind in targets.items():
         for p in sorted(root.iterdir()):
             assert p.is_file()
             z.write(p,p.name)
-(out/"compatibility.json").write_text(json.dumps({"schema":1,"commit":sha,"versions":versions,"hardware_verified":False,"profiles":["OriginalTcp25","KoiTcp25","KoiUsb25","PlatformTcp1","PlatformUsb1"],"validation":"CI and simulated tests only"},indent=2)+"\n")
+(out/"compatibility.json").write_text(json.dumps({"schema":1,"commit":sha,"versions":versions,"hardware_verified":False,"profiles":["OriginalTcp25","KoiTcp25","KoiUsb25","PlatformTcp1","PlatformUsb1","PlatformTcp2","PlatformUsb2"],"validation":"CI and simulated tests only"},indent=2)+"\n")
 (out/"SHA256SUMS").write_text("".join(hashlib.sha256(p.read_bytes()).hexdigest()+"  "+p.name+"\n" for p in sorted(out.iterdir())))

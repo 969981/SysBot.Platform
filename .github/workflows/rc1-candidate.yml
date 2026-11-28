@@ -1,0 +1,62 @@
+name: V2.6 RC1 candidate artifacts
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    name: RC1 / ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {target: sdk, toolchain: sdk}
+          - {target: cli-win-x64, toolchain: sdk}
+          - {target: docs, toolchain: sdk}
+          - {target: platform, toolchain: firmware}
+          - {target: legacy-tcp, toolchain: firmware}
+          - {target: legacy-koi, toolchain: firmware}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Build exact checked out commit
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          TOOLCHAIN: ${{ matrix.toolchain }}
+        run: |
+          set -euxo pipefail
+          test "$(python3 -c 'import json; print(json.load(open("versions.json"))["firmware"])')" = 2.6.0-rc.1
+          docker build --target "$TOOLCHAIN" -t rc1-local .
+          mkdir -p "$RUNNER_TEMP/rc1"
+          docker run --rm -v "$PWD:/source:ro" -v "$RUNNER_TEMP/rc1:/out" rc1-local "$TARGET"
+          cd "$RUNNER_TEMP/rc1/$TARGET"
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rc1-${{ matrix.target }}
+          path: ${{ runner.temp }}/rc1/${{ matrix.target }}/
+          if-no-files-found: error
+          retention-days: 30
+  stage:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: rc1-*
+          path: incoming
+      - name: Stage exact candidate and verify inventory
+        run: python3 scripts/stage_rc1.py incoming staged "$(git rev-parse HEAD)"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: V2.6-RC1-review-only
+          path: staged/
+          if-no-files-found: error
+          retention-days: 30

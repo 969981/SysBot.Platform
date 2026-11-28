@@ -9,8 +9,8 @@ assert run["head_sha"]==sha and run["head_branch"]=="main" and run["event"]=="pu
 assert run["status"]=="completed" and run["conclusion"]=="success"
 assert run["path"]==".github/workflows/baseline-acceptance.yml"
 versions=json.loads(Path("versions.json").read_text())
-assert versions["channel"]=="preview" and versions["hardware_verified"] is False
+assert versions["channel"] in ("preview","rc") and versions["hardware_verified"] is False
 for key in ("sdk","cli","firmware"):
-    assert re.fullmatch(r"\d+\.\d+\.\d+-preview\.\d+",versions[key])
+    assert re.fullmatch(r"\d+\.\d+\.\d+-"+versions["channel"]+r"\.\d+",versions[key])
 print("tag=platform-v"+versions["firmware"])
 print("sha="+sha)

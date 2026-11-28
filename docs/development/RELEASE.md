@@ -27,3 +27,6 @@ prepare-preview-release.yml 仅允许 main workflow_dispatch；run_id 必须是�
 真实 Windows USB 驱动和 HOS/Atmosphere 矩阵、HID 竞态、完整诊断超时、可选诊断报告落盘、稳定发布门禁和下游跨仓库 SDK 验收。当前未操作设备、未发布正式包。
 
 Release staging also emits standalone SDK/CLI `.nupkg` assets and `compatibility.json`. The gate has synthetic positive and negative tests for wrong SHA/branch/event, invalid artifact checksums and missing bundles. The CLI disables inherited file logging to keep default diagnostics local to stdout/stderr; JSON may still contain device identifiers and errors.
+
+## V2.6 RC1 candidate (branch only)
+SDK, CLI and platform firmware packaging use 2.6.0-rc.1. CLR AssemblyVersion stays 1.0.0.0. Legacy getVersion/getProtocolVersion remain 2.5/1; supported_protocols separately records 1,2. Platform install archives now include wifi, usb, wifi2, usb2, dual2. Binary defaults read-only; -write/-hid suffixes are not preconfigured installers. Candidate workflow rc1-candidate.yml builds six targets (SDK DLL/NuGet/source, Windows CLI, docs, platform and two fixed legacy firmwares), validates SHA and checksums and emits review-only bundles. It does not create tags, releases or NuGet publications. Main-only draft gate remains explicit. Cross-repo, hardware and license review still required.

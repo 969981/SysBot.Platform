@@ -43,12 +43,12 @@ class ReleaseGateTests(unittest.TestCase):
                     write_json(p/"versions.json",VERSIONS)
                 else:
                     items=[]
-                    for mode in (["wifi"] if kind=="legacy-tcp" else ["wifi","usb"]):
+                    for mode in (["wifi"] if kind=="legacy-tcp" else ["wifi","usb","wifi2","usb2","dual2"] if kind=="platform" else ["wifi","usb"]):
                         name=mode+"-install.zip";(p/name).write_bytes(b"fixture")
                         items.append({"mode":mode,"file":name,"sha256":hashlib.sha256(b"fixture").hexdigest()})
                     manifest={"commit":SHA,"target":kind,"hardware_verified":False,"installations":items}
                     if kind=="platform":
-                        manifest.update(firmware_version=VERSIONS["firmware"],protocol_version=VERSIONS["protocol"],channel=VERSIONS["channel"])
+                        manifest.update(firmware_version=VERSIONS["firmware"],protocol_version=VERSIONS["protocol"],channel=VERSIONS["channel"],supported_protocols=VERSIONS["supported_protocols"])
                     write_json(p/"manifest.json",manifest)
                     for name in ["LICENSE","INSTALL.txt",kind+"-source.zip",kind+"-debug.zip"]:
                         (p/name).write_bytes(b"fixture")
