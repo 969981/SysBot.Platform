@@ -2,10 +2,10 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-typedef struct {uint64_t tick; unsigned attaches,closes,reads,pids,fail_read,change_pid; bool live,fail_close;} Mock;
+typedef struct {uint64_t tick; unsigned attaches,closes,reads,pids,fail_read,change_pid; bool live,fail_close,fail_attach;} Mock;
 static uint64_t now(void* v){return ((Mock*)v)->tick;}
 static bool pid(void* v,uint64_t* p){Mock*m=v;m->tick+=3;*p=(++m->pids==m->change_pid)?2:1;return true;}
-static bool attach(void*v,uint64_t p,uint32_t*h){Mock*m=v;assert(p==1&&!m->live);m->tick+=11;m->attaches++;m->live=true;*h=7;return true;}
+static bool attach(void*v,uint64_t p,uint32_t*h){Mock*m=v;assert(p==1&&!m->live);m->tick+=11;m->attaches++;if(m->fail_attach){*h=0;return false;}m->live=true;*h=7;return true;}
 static bool read_mem(void*v,uint32_t h,uint64_t a,void*b,size_t n){Mock*m=v;assert(h==7&&a==0x1000&&m->live);m->tick+=5;memset(b,0x42,n);return ++m->reads!=m->fail_read;}
 static bool close_handle(void*v,uint32_t h){Mock*m=v;assert(h==7&&m->live);m->tick+=7;m->closes++;m->live=false;return !m->fail_close;}
 static DlOps ops(Mock*m){return(DlOps){m,now,pid,attach,read_mem,close_handle};}
@@ -19,6 +19,7 @@ int main(void){
     m=(Mock){0};assert(dl_run(&o,1,0x1000,expected,scratch,32,64,16,&b));
     assert(b.completed==64&&b.stage[DL_ATTACH].calls==4&&b.stage[DL_CLOSE].calls==4&&b.stage[DL_READ].ticks==320);
     assert(b.stage[DL_TOTAL].ticks==4*(3+11+3+7)+64*(3+5+3));show("per_read",&a);show("batch16",&b);
+    m=(Mock){.fail_attach=true};assert(!dl_run(&o,1,0x1000,expected,scratch,32,8,4,&b));assert(m.attaches==1&&m.closes==0&&m.reads==0&&b.stage[DL_ATTACH].failures==1);
     m=(Mock){.fail_read=2};assert(!dl_run(&o,1,0x1000,expected,scratch,32,8,4,&b));assert(m.closes==1&&m.reads==2&&b.completed==1&&!m.live);
     m=(Mock){.change_pid=3};assert(!dl_run(&o,1,0x1000,expected,scratch,32,8,4,&b));assert(m.reads==0&&m.closes==1&&!m.live);
     m=(Mock){.fail_close=true};assert(!dl_run(&o,1,0x1000,expected,scratch,32,8,4,&b));assert(m.attaches==1&&m.closes==1&&b.stage[DL_CLOSE].failures==1);
