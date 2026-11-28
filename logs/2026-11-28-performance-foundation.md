@@ -40,3 +40,6 @@ SDK fake USB endpoint tests exercise opt-in acknowledged writes, lost ACK, no re
 
 ## V2.6 Phase 6A
 fcbc87c passed 20/20 CI. Added AArch64 NEON encoder, .NET runtime span decoder, inline small requests, reusable SBP/2 headers and pooled TCP packet, TCP chunk/NODELAY, bounded USB reads and condition-variable scheduler wakeups. Added exhaustive invalid HEX tests and expanded offline report (51 cases, same-run scalar A/B, TCP/USB binary synthetic paths, up to 2 MiB). Physical performance, native USB tuning, write/pointer batch and concurrent endurance remain pending. New CI required.
+
+## V2.6 Phase 6B
+fca2ddf passed 20/20 CI. PR performance artifacts Windows 15250550744, Linux 15249809526: 2 MiB HEX 5.63x / 3.77x mean speedup, 5 samples only; Windows 8B outlier excluded from interpretation. Raised offline sampling to 100, warmup to 20. Added runtime logical memory high-water counters, native synthetic WriteBatch and PointerPrefixReuse A/B, three logical clients via pthread scheduler (10000 requests each in CI), manual soak workflow. No physical Switch operations or full heap measurements. New CI required.

@@ -30,6 +30,13 @@ jobs:
         run: |
           cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source simulator/sbp2_simulator.c firmware/botbase/sys-botbase/source/{sbp2_frame,sbp2_session,request_runtime,memory_plan,wire,performance_metrics}.c -o /tmp/sbp2-simulator
           python3 scripts/test_sbp2_device_benchmark.py /tmp/sbp2-simulator dotnet run --project src/SysBot.Cli -c Release --no-build --
+      - name: Native runtime benchmark and three-client stress
+        if: runner.os == 'Linux'
+        run: |
+          cc -O2 -std=c11 -Wall -Wextra -Werror -pthread -I firmware/botbase/sys-botbase/source benchmarks/native/runtime_benchmark.c firmware/botbase/sys-botbase/source/{sbp2_frame,sbp2_session,request_runtime,request_scheduler,memory_plan,wire,performance_metrics}.c -o /tmp/runtime-benchmark
+          timeout 120 /tmp/runtime-benchmark 10000 > artifacts/performance/native-runtime.json
+          python3 scripts/test_native_benchmark.py artifacts/performance/native-runtime.json
+          cat artifacts/performance/native-runtime.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: performance-${{ matrix.os }}-${{ github.sha }}
