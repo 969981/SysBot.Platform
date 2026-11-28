@@ -62,10 +62,45 @@ with zipfile.ZipFile(sys.argv[1]) as z:
 PY
   # Copy runtime dependencies without replacing the package-derived assembly.
   dotnet publish src/SysBot.Base/SysBot.Base.csproj -c Release --no-build --no-restore -o "$work/sdk-runtime" "-p:PackageVersion=$sdk_version" "-p:RepositoryCommit=$commit" -p:ContinuousIntegrationBuild=true
-  cmp "$work/sdk-runtime/SysBot.Base.dll" "$2/SysBot.Base.dll"
-  test -s "$work/sdk-runtime/NLog.dll"
-  test -s "$work/sdk-runtime/LibUsbDotNet.dll"
+  if ! cmp "$work/sdk-runtime/SysBot.Base.dll" "$2/SysBot.Base.dll"; then
+    echo "SDK package and library publish assemblies differ" >&2
+    return 1
+  fi
+  # A class-library publish may omit NuGet runtime dependencies. Publish an
+  # executable consumer of the exact local package to resolve its runtime
+  # assets (including transitive dependencies) using the normal SDK rules.
+  # pack_sdk has already restored these dependencies into this container.
+  local consumer="$work/SdkRuntimeConsumer"
+  local runtime="$work/sdk-consumer-runtime"
+  dotnet new console --name SdkRuntimeConsumer -o "$consumer" --framework net10.0 --no-restore
+  dotnet add "$consumer/SdkRuntimeConsumer.csproj" package SysBot.Platform.Sdk --version "$sdk_version" --no-restore
+  dotnet restore "$consumer/SdkRuntimeConsumer.csproj" --source "$work/packages"
+  dotnet publish "$consumer/SdkRuntimeConsumer.csproj" -c Release --no-restore --self-contained false -p:UseAppHost=false -o "$runtime"
+  if ! cmp "$runtime/SysBot.Base.dll" "$2/SysBot.Base.dll"; then
+    echo "SDK package and local package consumer assemblies differ" >&2
+    return 1
+  fi
+  for dependency in NLog.dll LibUsbDotNet.dll; do
+    if [[ ! -s "$runtime/$dependency" ]]; then
+      echo "Missing SDK runtime dependency: $dependency" >&2
+      find "$runtime" -maxdepth 3 -type f -print >&2
+      return 1
+    fi
+  done
+  # Preserve library publish metadata, but never replace the package-derived
+  # assembly or leak the temporary executable consumer into the DLL bundle.
   cp -a "$work/sdk-runtime/." "$2/"
+  local asset
+  for asset in "$runtime"/*; do
+    case "${asset##*/}" in
+      SdkRuntimeConsumer|SdkRuntimeConsumer.*|SysBot.Base.dll) continue ;;
+    esac
+    cp -a "$asset" "$2/"
+  done
+  cmp "$runtime/SysBot.Base.dll" "$2/SysBot.Base.dll"
+  for dependency in NLog.dll LibUsbDotNet.dll; do
+    cmp "$runtime/$dependency" "$2/$dependency"
+  done
 }
 case "$target" in
   legacy-tcp|legacy-koi|platform|latest-tcp|latest-koi)
