@@ -69,6 +69,70 @@ public sealed class UsbEndpointIntegrationTests
         Assert.That(endpoint.Commands.Count, Is.EqualTo(sent));
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void RawRead_ReusesHeaderAndPreservesTail(bool direct)
+    {
+        var endpoint = Device();
+        var usb = new SwitchUSBAsync(1, endpoint);
+        Assert.Throws<NotSupportedException>(() => usb.ConfigureReadPerformance(BotbaseProfile.KoiUsb25, true, direct));
+        usb.ConfigureReadPerformance(BotbaseProfile.PlatformUsb1, true, direct);
+        usb.Connect();
+        try
+        {
+            byte[] command = Encoding.ASCII.GetBytes("peekMain 0x10 2");
+            for (int i = 0; i < 3; ++i)
+            {
+                Assert.That(usb.Send(command), Is.EqualTo(command.Length));
+                byte[] destination = { 9, 9, 9, 9 };
+                Assert.That(usb.Read(destination), Is.EqualTo(2));
+                Assert.That(destination, Is.EqualTo(new byte[]{1,2,9,9}));
+            }
+            usb.ResetReadPerformance();
+        }
+        finally { usb.Disconnect(); }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void RawRead_PartialFrameQuarantinesAndOnlyOptInModifiesDestination(bool direct)
+    {
+        var endpoint = Device();
+        endpoint.TransformFrame = frame => frame[..5];
+        var usb = new SwitchUSBAsync(1, endpoint);
+        usb.ConfigureReadPerformance(BotbaseProfile.PlatformUsb1, true, direct);
+        usb.Connect();
+        usb.Send(Encoding.ASCII.GetBytes("peekMain 0x10 2"));
+        byte[] destination = { 9, 9, 9 };
+        Assert.Catch<Exception>(() => usb.Read(destination));
+        Assert.That(destination, Is.EqualTo(direct ? new byte[]{1,9,9} : new byte[]{9,9,9}));
+        Assert.That(usb.Connected, Is.False);
+        Assert.That(endpoint.IsOpen, Is.False);
+    }
+
+    [TestCase(1)]
+    [TestCase(4096)]
+    [TestCase(65536)]
+    public async Task LargeUsbFrameMatchesFixtureAcrossEndpointFragments(int fragment)
+    {
+        byte[] expected = new byte[256 * 1024 + 17];
+        for (int i = 0; i < expected.Length; ++i) expected[i] = (byte)i;
+        var endpoint = new FakeUsbEndpoint { ReadFragment = fragment, Respond = _ => expected };
+        var usb = new SwitchUSBAsync(1, endpoint);
+        usb.Connect();
+        try
+        {
+            Assert.That(await usb.ReadBytesMainAsync(0x10, expected.Length, default), Is.EqualTo(expected));
+            byte[] destination = new byte[expected.Length + 3];
+            usb.ConfigureReadPerformance(BotbaseProfile.PlatformUsb1, true, true);
+            usb.Send(Encoding.ASCII.GetBytes("peekMain 0x10 " + expected.Length));
+            Assert.That(usb.Read(destination), Is.EqualTo(expected.Length));
+            Assert.That(destination.AsSpan(0, expected.Length).SequenceEqual(expected), Is.True);
+            Assert.That(endpoint.Commands.Count, Is.EqualTo(2));
+        }
+        finally { usb.Disconnect(); }
+    }
+
     [Test]
     public async Task ConcurrentUsbQueriesNeverInterleaveRequestAndReply()
     {
