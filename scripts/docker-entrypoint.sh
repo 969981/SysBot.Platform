@@ -61,6 +61,8 @@ PY
   # Copy runtime dependencies without replacing the package-derived assembly.
   dotnet publish src/SysBot.Base/SysBot.Base.csproj -c Release --no-build --no-restore -o "$work/sdk-runtime" "-p:PackageVersion=$sdk_version" "-p:RepositoryCommit=$commit" -p:ContinuousIntegrationBuild=true
   cmp "$work/sdk-runtime/SysBot.Base.dll" "$2/SysBot.Base.dll"
+  test -s "$work/sdk-runtime/NLog.dll"
+  test -s "$work/sdk-runtime/LibUsbDotNet.dll"
   cp -a "$work/sdk-runtime/." "$2/"
 }
 case "$target" in
@@ -80,14 +82,21 @@ case "$target" in
   sdk|dll|nuget)
     mkdir -p "$work/packages"
     pack_sdk "$work/packages"
+    if [[ "$target" != nuget ]]; then
+      extract_dll "$work/packages/SysBot.Platform.Sdk.$sdk_version.nupkg" "$out/dll"
+    fi
     if [[ "$target" != dll ]]; then
       pack_cli "$work/packages"
       mkdir "$out/nuget"
       cp "$work/packages/"*.nupkg "$out/nuget/"
+      dotnet new console -o "$work/sdk-consumer" --framework net10.0
+      dotnet add "$work/sdk-consumer" package SysBot.Platform.Sdk --version "$sdk_version" --source "$work/packages"
+      printf '%s\n' 'using SysBot.Base; Console.WriteLine(new BotbaseCapabilities(BotbaseProfile.PlatformTcp1).IsPlatform);' > "$work/sdk-consumer/Program.cs"
+      dotnet run --project "$work/sdk-consumer" --no-restore
+      dotnet tool install SysBot.Platform.Cli --tool-path "$work/tools" --version "$cli_version" --add-source "$work/packages"
+      python3 scripts/test_cli_smoke.py "$work/tools/sysbot"
     fi
-    if [[ "$target" != nuget ]]; then
-      extract_dll "$work/packages/SysBot.Platform.Sdk.$sdk_version.nupkg" "$out/dll"
-    fi
+
     git archive --format=zip --output="$out/sdk-source.zip" HEAD src tests LICENSE README.md versions.json SysBot.Platform.slnx
     cp LICENSE versions.json "$out/"
     ;;
@@ -115,7 +124,8 @@ case "$target" in
     dotnet test SysBot.Platform.slnx -c Release --no-build --logger trx --results-directory "$out"
     python3 scripts/validate_protocol.py
     python3 scripts/generate_protocol_docs.py --check
-    python3 -m unittest discover -s scripts -p 'test_*.py' -v
+    python3 -m unittest discover -s scripts -p test_package_firmware.py -v
+    python3 -m unittest discover -s scripts -p test_release_gate.py -v
     ;;
 esac
 # Preserve the existing firmware package checksum contract unchanged.

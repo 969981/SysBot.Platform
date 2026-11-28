@@ -5,12 +5,12 @@
 安装 Docker Desktop（Linux containers）和 PowerShell 7，克隆仓库并进入根目录。无需在 Windows 安装 devkitPro 或 .NET SDK。
 
 ```powershell
-pwsh -NoProfile -File scripts/docker-build.ps1 -Target all
-pwsh -NoProfile -File scripts/docker-build.ps1 -Target platform,sdk,docs -OutputDirectory dist/my-release
-pwsh -NoProfile -File scripts/docker-build.ps1 -Target dll -OutputDirectory dist/my-dll
-pwsh -NoProfile -File scripts/docker-build.ps1 -Target latest-tcp,latest-koi -OutputDirectory dist/latest
-pwsh -NoProfile -File scripts/docker-build.ps1 -Target cli-win-x64 -OutputDirectory dist/windows
-pwsh -NoProfile -File scripts/docker-build.ps1 -Target cli-run -CliArguments profiles
+& ./scripts/docker-build.ps1 -Target all
+& ./scripts/docker-build.ps1 -Target platform,sdk,docs -OutputDirectory dist/my-release
+& ./scripts/docker-build.ps1 -Target dll -OutputDirectory dist/my-dll
+& ./scripts/docker-build.ps1 -Target latest-tcp,latest-koi -OutputDirectory dist/latest
+& ./scripts/docker-build.ps1 -Target cli-win-x64 -OutputDirectory dist/windows
+& ./scripts/docker-build.ps1 -Target cli-run -CliArguments profiles
 ```
 
 每个目标创建独立输出目录；已有同名目录时拒绝覆盖，换一个 OutputDirectory。all 默认运行测试、三套固定/自研固件、SDK、CLI 和文档；最新上游需显式选择。可用 -SkipImageBuild 复用已有镜像。脚本使用 HEAD 已提交内容的独立临时 Git clone，不包含本地未提交改动；先提交需要构建的修改。源码只读挂载，构建不会污染宿主源码。Linux 使用 root 容器时输出文件可能属于 root。Windows 使用普通 Git checkout（非链接 worktree）；容器需要能够读取仓库及 Git 对象。
@@ -46,3 +46,5 @@ docker run --rm --mount "type=bind,source=$PWD,target=/source,readonly" --mount 
 ```
 
 容器采用现有 CI 固定的 devkitA64 镜像 digest；.NET 镜像使用 10.0 通道，实际 SDK 版本记录在 manifest，未声称完全可复现。首次镜像构建及 NuGet restore 需要网络。Windows Docker Desktop 应切换 Linux containers。GitHub Actions 的 Docker local build acceptance 独立验证两类镜像及所有构建目标；不替代实机认证。发布正式版本仍按 [RELEASE.md](RELEASE.md)。
+
+SDK 与 NuGet 目标额外验证本地包消费者、已安装 CLI 的模拟 loopback；test 目标独立运行 SDK、协议、固件打包和发布门禁回归。多个 Target 在 PowerShell 7 会话内用数组传递，如上所示。
