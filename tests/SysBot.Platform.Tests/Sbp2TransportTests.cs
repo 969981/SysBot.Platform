@@ -78,6 +78,8 @@ public sealed class Sbp2TransportTests
         public int FreezeOperations;
         private ulong freezeGeneration=1;
         private bool freezeOwned;
+        private byte[]? freezeOwner;
+        public bool ChangeFreezeIdentity;
         public int Requests;
         public Action? BeforeRead;
         public void Open(){IsOpen=true;pending=null;response.Clear();}
@@ -108,16 +110,27 @@ public sealed class Sbp2TransportTests
                 foreach(byte b in Encode(negotiated.Header).Concat(negotiated.Body))response.Enqueue(b);
                 return;
             }
+            if(req.Command==(ushort)Sbp2Command.FreezeIdentity){
+                Assert.That(EnableFreeze,Is.True);Assert.That(data[0],Is.EqualTo(1)); // recovery may only observe
+                byte[] ack=new byte[48];
+                BinaryPrimitives.WriteUInt64LittleEndian(ack,ChangeFreezeIdentity?99ul:1ul);
+                BinaryPrimitives.WriteUInt64LittleEndian(ack.AsSpan(8),2);
+                BinaryPrimitives.WriteUInt64LittleEndian(ack.AsSpan(16),3);
+                BinaryPrimitives.WriteUInt64LittleEndian(ack.AsSpan(24),freezeGeneration);
+                data.AsSpan(8,16).CopyTo(ack.AsSpan(32));
+                foreach(byte b in Encode(req with{Flags=1,PayloadLength=48}).Concat(ack))response.Enqueue(b);
+                return;
+            }
             if(req.Command==(ushort)Sbp2Command.FreezeOwnership){
                 Assert.That(EnableFreeze,Is.True);
                 var op=BinaryPrimitives.ReadUInt32LittleEndian(data);
                 var ack=data.ToArray();
-                if(op==1){Assert.That(freezeOwned,Is.False);freezeOwned=true;freezeGeneration++;FreezeOperations++;}
-                if(op==2){Assert.That(freezeOwned,Is.True);freezeOwned=false;freezeGeneration++;FreezeOperations++;}
+                if(op==1){Assert.That(freezeOwned,Is.False);freezeOwned=true;freezeOwner=data.AsSpan(40,16).ToArray();freezeGeneration++;FreezeOperations++;}
+                if(op==2){Assert.That(freezeOwned,Is.True);Assert.That(data.AsSpan(40,16).ToArray(),Is.EqualTo(freezeOwner));freezeOwned=false;freezeOwner=null;freezeGeneration++;FreezeOperations++;}
                 BinaryPrimitives.WriteUInt32LittleEndian(ack,op==0?0u:1u);
-                BinaryPrimitives.WriteUInt32LittleEndian(ack.AsSpan(4),freezeOwned?3u:1u);
+                BinaryPrimitives.WriteUInt32LittleEndian(ack.AsSpan(4),freezeOwned?(data.AsSpan(40,16).SequenceEqual(freezeOwner)?3u:4u):1u);
                 BinaryPrimitives.WriteUInt64LittleEndian(ack.AsSpan(32),freezeGeneration);
-                if(DropFreezeAck)return;
+                if(DropFreezeAck&&op!=0)return;
                 foreach(byte b in Encode(req with{Flags=1,PayloadLength=56}).Concat(ack))response.Enqueue(b);
                 return;
             }
@@ -408,5 +421,44 @@ public sealed class Sbp2TransportTests
         Assert.That(release.Evidence,Is.EqualTo(Sbp2FreezeEvidence.Active));
         Assert.That(usb.FreezeOperations,Is.EqualTo(2));
         }finally{transport.Disconnect();}
+    }
+
+    [Test]
+    public async Task FreezeBackendPersistentOrderLostAcksAndRestartIdentity()
+    {
+        string directory=Path.Combine(Path.GetTempPath(),"sbp2-order-"+Guid.NewGuid().ToString("N"));
+        var usb=new BinaryUsb{EnableWrites=true,EnableFreeze=true};
+        var transport=new Sbp2SwitchTransport(usb,true,true);
+        try{
+            await transport.ConnectAsync();
+            var identity=new SysBot.ACNH.Adapter.Sbp2FreezeDeviceKey(new(1,2),3,5,6).ToString();
+            var store=new SysBot.ACNH.Adapter.OrderCheckpointStore(directory);
+            var backend=new SysBot.ACNH.Adapter.Sbp2VerifiedFreezeBackend(transport);
+            var lease=new SysBot.ACNH.Adapter.FreezePauseLease(store,backend);
+            var r=store.Create("order",identity);
+            usb.DropFreezeAck=true;
+            Assert.ThrowsAsync<Sbp2FreezeOutcomeUnknownException>(async()=>await lease.AcquireAsync(r));
+            Assert.That(store.Load("order")!.Freeze.State,Is.EqualTo(SysBot.ACNH.Adapter.FreezeLeaseState.Uncertain));
+            Assert.That(usb.FreezeOperations,Is.EqualTo(1));
+            usb.DropFreezeAck=false;await transport.ConnectAsync();
+            var reopened=new SysBot.ACNH.Adapter.OrderCheckpointStore(directory);
+            var reopenedLease=new SysBot.ACNH.Adapter.FreezePauseLease(reopened,backend);
+            var reconciler=new SysBot.ACNH.Adapter.FreezeLeaseReconciler(reopened,reopenedLease);
+            usb.ChangeFreezeIdentity=true;
+            var blocked=await reconciler.ReconcileAsync("order",identity);
+            Assert.That(blocked.Result,Is.EqualTo(SysBot.ACNH.Adapter.FreezeReconciliationResult.OperatorRequired));
+            Assert.That(usb.FreezeOperations,Is.EqualTo(1));
+            usb.ChangeFreezeIdentity=false;
+            var owned=await reconciler.ReconcileAsync("order",identity);
+            Assert.That(owned.Record.Freeze.State,Is.EqualTo(SysBot.ACNH.Adapter.FreezeLeaseState.OwnedPaused));
+            Assert.That(usb.FreezeOperations,Is.EqualTo(1));
+            usb.DropFreezeAck=true;
+            Assert.ThrowsAsync<Sbp2FreezeOutcomeUnknownException>(async()=>await reopenedLease.ReleaseAsync(owned.Record));
+            Assert.That(usb.FreezeOperations,Is.EqualTo(2));
+            usb.DropFreezeAck=false;await transport.ConnectAsync();
+            var active=await reconciler.ReconcileAsync("order",identity);
+            Assert.That(active.Record.Freeze.State,Is.EqualTo(SysBot.ACNH.Adapter.FreezeLeaseState.Released));
+            Assert.That(usb.FreezeOperations,Is.EqualTo(2));
+        }finally{transport.Disconnect();if(Directory.Exists(directory))Directory.Delete(directory,true);}
     }
 }

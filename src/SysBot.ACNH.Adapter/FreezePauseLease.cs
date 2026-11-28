@@ -5,7 +5,7 @@ public enum VerifiedFreezeState { Active, PausedByThisToken, PausedByOther, Unkn
 /// Acquire must change Active to PausedByThisToken only if identity matches; Release must
 /// change PausedByThisToken to Active only for the same token and identity. Both return
 /// verified post-state, not transport send completion. Legacy freezePause/unpause cannot implement
-/// this contract; no production backend is provided in this research stage.</summary>
+/// this contract; native SBP/2 candidate backend is implemented separately.</summary>
 public interface IVerifiedFreezeBackend
 {
     Task<VerifiedFreezeState> AcquireAsync(string deviceIdentity,string token,CancellationToken cancellation);
@@ -65,6 +65,19 @@ public sealed class FreezePauseLease(OrderCheckpointStore store,IVerifiedFreezeB
         token.ThrowIfCancellationRequested();
         if(store.Load(actual.OrderId)!=actual)throw new InvalidOperationException("Lease changed during observation.");
         return state;
+    }
+    /// <summary>Read-only reconciliation of the same persisted owner token.
+    /// Never performs a device mutation; caller must hold exclusive lifecycle and
+    /// know that the previous request is no longer executing.</summary>
+    public async Task<OrderCheckpointRecord> ReconcileOwnedAsync(OrderCheckpointRecord expected,CancellationToken token=default)
+    {
+        if(expected.Freeze.State is not (FreezeLeaseState.AcquirePending or FreezeLeaseState.ReleasePending or FreezeLeaseState.Uncertain or FreezeLeaseState.OwnedPaused))
+            throw new InvalidOperationException("No outstanding freeze lease.");
+        if(await ObserveAsync(expected,token).ConfigureAwait(false)!=VerifiedFreezeState.PausedByThisToken)
+            throw new InvalidOperationException("Persisted owner not verified.");
+        token.ThrowIfCancellationRequested();
+        if(expected.Freeze.State==FreezeLeaseState.OwnedPaused)return expected;
+        return store.ChangeFreeze(expected,new(FreezeLeaseState.OwnedPaused,expected.Freeze.Token),"Explicit reconciliation: persisted owner verified");
     }
     /// <summary>Explicitly reconcile a pending/uncertain intent only when backend confirms Active.
     /// No mutation. Caller must ensure no still-running acquire/release and exclusive lifecycle.</summary>

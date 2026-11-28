@@ -109,8 +109,8 @@ public sealed class OrderCheckpointStore
                 old.Freeze.Token==next.Token&&((state,next.State) is
                 (FreezeLeaseState.AcquirePending,FreezeLeaseState.OwnedPaused or FreezeLeaseState.Uncertain) or
                 (FreezeLeaseState.OwnedPaused,FreezeLeaseState.ReleasePending or FreezeLeaseState.Uncertain) or
-                (FreezeLeaseState.ReleasePending,FreezeLeaseState.Released or FreezeLeaseState.Uncertain) or
-                (FreezeLeaseState.Uncertain,FreezeLeaseState.Released));
+                (FreezeLeaseState.ReleasePending,FreezeLeaseState.Released or FreezeLeaseState.Uncertain or FreezeLeaseState.OwnedPaused) or
+                (FreezeLeaseState.Uncertain,FreezeLeaseState.Released or FreezeLeaseState.OwnedPaused));
             if(!valid)throw new InvalidOperationException("Invalid freeze state transition.");
             return old with{Freeze=next};
         });
