@@ -20,6 +20,8 @@ esac
 if [[ "$target" != cli-run && $# -ne 0 ]]; then echo "Unexpected arguments" >&2; exit 2; fi
 export GIT_OPTIONAL_LOCKS=0
 git config --global --add safe.directory /source
+# Local upload-pack validates the underlying repository path separately.
+git config --global --add safe.directory /source/.git
 commit=$(git -C /source rev-parse --verify HEAD)
 # Use committed files and exact Git history; never package dirty worktree content.
 work=$(mktemp -d)
