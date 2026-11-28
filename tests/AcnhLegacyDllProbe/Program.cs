@@ -19,7 +19,15 @@ byte[] reply=scenario switch {
 using var stop=new CancellationTokenSource(TimeSpan.FromSeconds(6));
 var token=stop.Token;
 var listener=new TcpListener(IPAddress.Loopback,0); listener.Start();
-var bot=SwitchSocketAsync.CreateInstance(new SwitchConnectionConfig{IP="127.0.0.1",Port=((IPEndPoint)listener.LocalEndpoint).Port,Protocol=SwitchProtocol.WiFi});
+var config=new SwitchConnectionConfig{IP="127.0.0.1",Port=((IPEndPoint)listener.LocalEndpoint).Port,Protocol=SwitchProtocol.WiFi};
+var type=typeof(SwitchSocketAsync);
+var factory=type.GetMethods(BindingFlags.Public|BindingFlags.Static).FirstOrDefault(m=>m.Name=="CreateInstance" && m.GetParameters().Length==1 && m.GetParameters()[0].ParameterType.IsInstanceOfType(config));
+var ctor=type.GetConstructors(BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance).FirstOrDefault(c=>c.GetParameters().Length==1 && c.GetParameters()[0].ParameterType.IsInstanceOfType(config));
+var addressCtor=type.GetConstructor(new[]{typeof(string),typeof(int)});
+var bot=(SwitchSocketAsync)(factory is not null ? factory.Invoke(null,new object[]{config})! :
+    ctor is not null ? ctor.Invoke(new object[]{config}) :
+    addressCtor is not null ? addressCtor.Invoke(new object[]{config.IP,config.Port}) :
+    throw new InvalidOperationException("No supported constructor: "+string.Join("; ",type.GetConstructors(BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance).Select(c=>c.ToString()))));
 var assembly=typeof(SwitchSocketAsync).Assembly;
 string loadedHash=Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(assembly.Location)));
 string command="", outcome="", errorType="", errorMessage="", stack="";
