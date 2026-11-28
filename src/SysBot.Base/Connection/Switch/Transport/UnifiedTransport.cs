@@ -38,7 +38,7 @@ public sealed class BotbaseCapabilities
     public bool IsPlatform => Profile is BotbaseProfile.PlatformTcp1 or BotbaseProfile.PlatformUsb1 or BotbaseProfile.PlatformTcp2 or BotbaseProfile.PlatformUsb2;
     public CommandAvailability GetAvailability(string command)
     {
-        if(IsBinary) return command is "peek" or "peekMain" or "peekAbsolute" or "peekMulti" or "peekMainMulti" or "peekAbsoluteMulti" or "pointerPeek" or "pointerPeekMulti"
+        if(IsBinary) return command is "getTitleID" or "getTitleVersion" or "getBuildID" or "getHeapBase" or "getMainNsoBase" or "getPerformanceMetrics" or "peek" or "peekMain" or "peekAbsolute" or "peekMulti" or "peekMainMulti" or "peekAbsoluteMulti" or "pointerPeek" or "pointerPeekMulti"
             ? CommandAvailability.StaticCandidate : CommandAvailability.Unsupported;
         if (command is "getCapabilities" or "getProtocolVersion" or "getPerformanceMetrics")
             return IsPlatform ? CommandAvailability.StaticCandidate : CommandAvailability.Unsupported;

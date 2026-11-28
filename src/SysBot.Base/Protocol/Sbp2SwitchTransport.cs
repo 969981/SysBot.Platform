@@ -61,7 +61,7 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
                 await tcp.ConnectAsync(ip!,port,deadline.Token).ConfigureAwait(false);stream=tcp.GetStream();
             }
             session=new();
-            var header=session.BeginHello(Sbp2PayloadCodec.ReadCapabilities,Sbp2FrameCodec.MaxPayload,out var payload);
+            var header=session.BeginHello(Sbp2PayloadCodec.ReadCapabilities|Sbp2Capability.DeviceIdentity|Sbp2Capability.Metrics,Sbp2FrameCodec.MaxPayload,out var payload);
             await Exchange(header,payload,deadline.Token).ConfigureAwait(false);
             connected=session.Active;
             if(!connected)throw new IOException("SBP/2 handshake failed.");
@@ -157,6 +157,22 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
             using var deadline=CancellationTokenSource.CreateLinkedTokenSource(token);
             deadline.CancelAfter(timeout);
             try {return await Exchange(header,stable,deadline.Token).ConfigureAwait(false);}
+            catch(Sbp2CommandException) when(session.Active){throw;}
+            catch {CloseCore();throw;}
+        }
+        finally {gate.Release();}
+    }
+    public async Task<byte[]> MetadataAsync(Sbp2Command command,CancellationToken token=default)
+    {
+        await gate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            if(!connected || session is null)throw new IOException("SBP/2 not connected.");
+            token.ThrowIfCancellationRequested();
+            var header=session.BeginMetadata(command);
+            using var deadline=CancellationTokenSource.CreateLinkedTokenSource(token);
+            deadline.CancelAfter(timeout);
+            try {return await Exchange(header,Array.Empty<byte>(),deadline.Token).ConfigureAwait(false);}
             catch(Sbp2CommandException) when(session.Active){throw;}
             catch {CloseCore();throw;}
         }

@@ -10,7 +10,7 @@ internal static class DeviceBenchmarkCli
 {
     private const string Help = """
         sysbot benchmark-device --fixture FILE --firmware-id LABEL --output DIR [--iterations 100]
-          --profile OriginalTcp25|KoiTcp25|KoiUsb25|PlatformTcp1|PlatformUsb1
+          --profile OriginalTcp25|KoiTcp25|KoiUsb25|PlatformTcp1|PlatformUsb1|PlatformTcp2|PlatformUsb2
           --ip IPv4 [--port 6000] | --usb-address N [--timeout 5]
         Explicit authorized read-only stable fixture, expected title/version, expected SHA256 per case.
         No discovery, writes or retries. One firmware/profile per run.
@@ -158,8 +158,21 @@ internal static class DeviceBenchmarkCli
                 deadline.CancelAfter(TimeSpan.FromSeconds(options.Timeout));
                 return await action(deadline.Token);
             }
+            SysBot.Base.Protocol.Sbp2DeviceIdentity? binaryBaseline=null;
             async Task Identity()
             {
+                if(c.Capabilities.IsBinary)
+                {
+                    var id=await Query(c.Device.GetBinaryIdentityAsync);
+                    if(id.TitleId!=Hex(fixture.TitleId) || id.TitleVersion!=fixture.TitleVersion ||
+                        !id.BuildId[..16].Equals(fixture.BuildId,StringComparison.OrdinalIgnoreCase) ||
+                        (binaryBaseline is not null && binaryBaseline!=id))
+                        throw new InvalidDataException("Binary process identity changed or mismatch.");
+                    binaryBaseline=id;
+                    report["binary_identity"]=id;
+                    report["observed_build_id"]=id.BuildId[..16];
+                    return;
+                }
                 if(await Query(c.Device.GetTitleIdAsync)!=Hex(fixture.TitleId) ||
                    await Query(c.Device.GetTitleVersionAsync)!=fixture.TitleVersion)
                     throw new InvalidDataException("Title/version changed or mismatch.");
@@ -172,9 +185,16 @@ internal static class DeviceBenchmarkCli
                 }
                 else report["build_id_status"]="known_legacy_usb_defect_not_queried";
             }
-            report["botbase_version"]=await Query(c.Device.GetVersionAsync);
             bool metrics=false;
-            if(c.Capabilities.IsPlatform)
+            if(c.Capabilities.IsBinary)
+            {
+                var negotiated=c.BinaryNegotiation??throw new InvalidDataException("Missing binary negotiation.");
+                report["protocol_version"]=2;
+                report["capabilities"]=negotiated;
+                metrics=(negotiated.Capabilities&SysBot.Base.Protocol.Sbp2Capability.Metrics)!=0;
+            }
+            else report["botbase_version"]=await Query(c.Device.GetVersionAsync);
+            if(c.Capabilities.IsPlatform && !c.Capabilities.IsBinary)
             {
                 string protocol=await Query(c.Device.GetProtocolVersionAsync);
                 string caps=await Query(c.Device.GetCapabilitiesAsync);

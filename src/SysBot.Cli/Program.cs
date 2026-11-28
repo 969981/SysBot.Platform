@@ -15,7 +15,7 @@ internal static class DiagnosticCli
         sysbot profiles
         sysbot benchmark [--iterations N] [--output DIR]
         sysbot benchmark-device --help
-        sysbot diagnose --profile OriginalTcp25|KoiTcp25|KoiUsb25|PlatformTcp1|PlatformUsb1
+        sysbot diagnose --profile OriginalTcp25|KoiTcp25|KoiUsb25|PlatformTcp1|PlatformUsb1|PlatformTcp2|PlatformUsb2
                         --ip IPv4 [--port 6000] | --usb-address N
                         [--timeout 5] [--expected-title HEX16] [--game-info] [--json]
         Explicit firmware profile required. Read-only; no scanning, clock queries, writes or retries.
@@ -47,8 +47,7 @@ internal static class DiagnosticCli
             !Enum.TryParse<BotbaseProfile>(p,true,out var profile))
             throw new ArgumentException("Explicit named profile required.");
         var profileCaps=new BotbaseCapabilities(profile);
-        if(profileCaps.IsBinary) throw new ArgumentException("Binary profiles currently require the typed SDK; diagnose/benchmark-device need identity support.");
-        bool tcp = profileCaps.UseCRLF;
+        bool tcp = profileCaps.IsTcp;
         int IntOption(string name,int fallback,int min,int max)
         {
             if (!values.TryGetValue(name,out var s)) return fallback;
@@ -139,6 +138,21 @@ internal static class DiagnosticCli
                 { throw new TimeoutException("Diagnostic query deadline exceeded."); }
             }
             var c=client;
+            if(c.Capabilities.IsBinary)
+            {
+                if(o.GameInfo)throw new NotSupportedException("Binary game-info metadata not implemented.");
+                var identity=await Check("binary_identity",c.Device.GetBinaryIdentityAsync);
+                if(o.ExpectedTitle.HasValue && identity.TitleId!=o.ExpectedTitle.Value)
+                    throw new InvalidDataException("Title identity mismatch.");
+                report["protocol_version"]=2;
+                report["negotiated"]=c.BinaryNegotiation;
+                if((c.BinaryNegotiation!.Value.Capabilities&SysBot.Base.Protocol.Sbp2Capability.Metrics)!=0)
+                    await Check("firmware_metrics",c.Device.GetPerformanceMetricsAsync);
+                if(await Check("binary_identity_recheck",c.Device.GetBinaryIdentityAsync)!=identity)
+                    throw new InvalidDataException("Identity changed during diagnosis.");
+            }
+            else
+            {
             await Check("botbase_version",c.Device.GetVersionAsync);
             if(c.Capabilities.IsPlatform)
             {
@@ -167,6 +181,7 @@ internal static class DiagnosticCli
             }
             await Check("battery",c.Device.GetBatteryPercentAsync);
             await Check("system_language",c.Device.GetLanguageAsync);
+            }
         }
         catch(Exception ex)
         {

@@ -43,6 +43,18 @@ public sealed class Sbp2ClientSession
         if(reuse && (Negotiated.Capabilities&Sbp2Capability.PointerPrefixReuse)==0)throw new NotSupportedException("Prefix reuse not negotiated.");
         return Begin(command,(uint)payload.Length,bytes);
     }
+    public Sbp2Header BeginMetadata(Sbp2Command command)
+    {
+        if(!Active)throw new InvalidOperationException("Handshake required.");
+        var (cap,size)=command switch
+        {
+            Sbp2Command.GetDeviceIdentity=>(Sbp2Capability.DeviceIdentity,72u),
+            Sbp2Command.GetPerformanceMetrics=>(Sbp2Capability.Metrics,120u),
+            _=>throw new NotSupportedException("Not a metadata command.")
+        };
+        if((Negotiated.Capabilities&cap)==0 || Negotiated.MaxPayload<size)throw new NotSupportedException("Metadata capability not negotiated.");
+        return Begin(command,0,size);
+    }
     public Sbp2Header BeginCapabilities()
     {
         if(!Active)throw new InvalidOperationException("Handshake required.");

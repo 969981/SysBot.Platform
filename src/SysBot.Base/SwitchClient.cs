@@ -152,8 +152,17 @@ public sealed class SwitchClient : IDisposable
     public sealed class DeviceApi(SwitchClient c)
     {
         private byte[] Extension(string command) => System.Text.Encoding.ASCII.GetBytes(command + (c.Tcp ? "\r\n" : ""));
+        public async Task<Sbp2DeviceIdentity> GetBinaryIdentityAsync(CancellationToken token=default)
+        {
+            c.Check();
+            var binary=c.Binary??throw new NotSupportedException("Binary profile required.");
+            var data=await (c.Performance.Enabled?c.Performance.ObserveAsync(()=>binary.MetadataAsync(Sbp2Command.GetDeviceIdentity,token)):binary.MetadataAsync(Sbp2Command.GetDeviceIdentity,token)).ConfigureAwait(false);
+            return Sbp2MetadataCodec.DecodeIdentity(data);
+        }
         public async Task<FirmwarePerformanceSnapshot> GetPerformanceMetricsAsync(CancellationToken token = default)
         {
+            c.Check();
+            if(c.Binary is not null)return Sbp2MetadataCodec.DecodeMetrics(await c.Binary.MetadataAsync(Sbp2Command.GetPerformanceMetrics,token).ConfigureAwait(false));
             if (!c.Capabilities.IsPlatform) throw new NotSupportedException("Platform firmware required.");
             string caps = await GetCapabilitiesAsync(token).ConfigureAwait(false);
             if (!caps.Split(';').Contains("metrics=1", StringComparer.Ordinal))
@@ -168,15 +177,15 @@ public sealed class SwitchClient : IDisposable
         public async Task<string> GetVersionAsync(CancellationToken token = default)
             => BotbaseResponse.Text(await c.Query(SwitchCommand.GetBotbaseVersion(c.Tcp), token).ConfigureAwait(false), c.Tcp, 32);
         public async Task<ulong> GetTitleIdAsync(CancellationToken token = default)
-            => BotbaseResponse.HexUInt64(await c.Query(SwitchCommand.GetTitleID(c.Tcp), token).ConfigureAwait(false), c.Tcp);
+            => c.Binary is not null ? (await GetBinaryIdentityAsync(token).ConfigureAwait(false)).TitleId : BotbaseResponse.HexUInt64(await c.Query(SwitchCommand.GetTitleID(c.Tcp), token).ConfigureAwait(false), c.Tcp);
         public async Task<ulong> GetTitleVersionAsync(CancellationToken token = default)
-            => BotbaseResponse.HexUInt64(await c.Query(SwitchCommand.GetTitleVersion(c.Tcp), token).ConfigureAwait(false), c.Tcp);
+            => c.Binary is not null ? (await GetBinaryIdentityAsync(token).ConfigureAwait(false)).TitleVersion : BotbaseResponse.HexUInt64(await c.Query(SwitchCommand.GetTitleVersion(c.Tcp), token).ConfigureAwait(false), c.Tcp);
         public async Task<byte[]> GetBuildIdAsync(CancellationToken token = default)
-            => BotbaseResponse.BuildId(await c.Query(SwitchCommand.GetBuildID(c.Tcp), token).ConfigureAwait(false), c.Tcp, c.Capabilities.IsPlatform);
+            => c.Binary is not null ? Convert.FromHexString((await GetBinaryIdentityAsync(token).ConfigureAwait(false)).BuildId[..16]) : BotbaseResponse.BuildId(await c.Query(SwitchCommand.GetBuildID(c.Tcp), token).ConfigureAwait(false), c.Tcp, c.Capabilities.IsPlatform);
         public async Task<ulong> GetHeapBaseAsync(CancellationToken token = default)
-            => BotbaseResponse.HexUInt64(await c.Query(SwitchCommand.GetHeapBase(c.Tcp), token).ConfigureAwait(false), c.Tcp);
+            => c.Binary is not null ? (await GetBinaryIdentityAsync(token).ConfigureAwait(false)).HeapBase : BotbaseResponse.HexUInt64(await c.Query(SwitchCommand.GetHeapBase(c.Tcp), token).ConfigureAwait(false), c.Tcp);
         public async Task<ulong> GetMainBaseAsync(CancellationToken token = default)
-            => BotbaseResponse.HexUInt64(await c.Query(SwitchCommand.GetMainNsoBase(c.Tcp), token).ConfigureAwait(false), c.Tcp);
+            => c.Binary is not null ? (await GetBinaryIdentityAsync(token).ConfigureAwait(false)).MainBase : BotbaseResponse.HexUInt64(await c.Query(SwitchCommand.GetMainNsoBase(c.Tcp), token).ConfigureAwait(false), c.Tcp);
         public async Task<int> GetLanguageAsync(CancellationToken token = default)
             => BotbaseResponse.Int32(await c.Query(SwitchCommand.GetSystemLanguage(c.Tcp), token).ConfigureAwait(false), c.Tcp);
         public async Task<int> GetBatteryPercentAsync(CancellationToken token = default)
