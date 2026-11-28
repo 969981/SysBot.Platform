@@ -41,7 +41,7 @@ internal static class TcpLoopbackBench
     }
     private static ulong Address(string s)
         =>ulong.Parse(s[2..],NumberStyles.HexNumber,CultureInfo.InvariantCulture);
-    public static async Task RunAsync(string[] paths,string output)
+    public static async Task RunAsync(string[] paths,string output,string? nativeMode=null)
     {
         string[] labels={"acnh2026","platform-v25","platform-rc2"};var rows=new List<object>();
         for(int index=0;index<paths.Length;index++){
@@ -64,8 +64,9 @@ internal static class TcpLoopbackBench
             using var deadline=new CancellationTokenSource(TimeSpan.FromMinutes(3));
             using var listener=new TcpListener(IPAddress.Loopback,0);
             listener.Start();
+            using var native=nativeMode==null?null:new NativeLegacyPeer(nativeMode,Warmup+Iterations);
             configType.GetProperty("IP")!.SetValue(config,"127.0.0.1");
-            configType.GetProperty("Port")!.SetValue(config,((IPEndPoint)listener.LocalEndpoint).Port);
+            configType.GetProperty("Port")!.SetValue(config,native?.Port??((IPEndPoint)listener.LocalEndpoint).Port);
             var protocol=configType.GetProperty("Protocol")!;
             protocol.SetValue(config,Enum.Parse(protocol.PropertyType,"WiFi"));
             object client=configType.GetMethod("CreateAsynchronous")!.Invoke(config,null)!;
@@ -99,7 +100,7 @@ internal static class TcpLoopbackBench
             replies["pixelPeek"]=Hex(image);
             int commands=0;
             int expectedCommands=specs.Sum(s=>s.Commands)*(Warmup+Iterations);
-            var server=Task.Run(async()=>{
+            var server=native!=null?native.VerifyAsync(expectedCommands,deadline.Token):Task.Run(async()=>{
                 using var peer=await listener.AcceptTcpClientAsync(deadline.Token);peer.NoDelay=true;
                 using var stream=peer.GetStream();
                 using var reader=new StreamReader(stream,Encoding.ASCII,leaveOpen:true);
@@ -131,11 +132,12 @@ internal static class TcpLoopbackBench
                         samples[i]=Stopwatch.GetElapsedTime(start).TotalMicroseconds;
                         if(!result.AsSpan().SequenceEqual(spec.Expected))throw new InvalidDataException(label+" payload mismatch");
                     }
-                    if(Volatile.Read(ref commands)-before!=(Warmup+Iterations)*spec.Commands)throw new InvalidDataException("Wire request count mismatch.");
+                    if(native==null && Volatile.Read(ref commands)-before!=(Warmup+Iterations)*spec.Commands)throw new InvalidDataException("Wire request count mismatch.");
                     Array.Sort(samples);double P(double q)=>samples[Math.Clamp((int)Math.Ceiling(q*Iterations)-1,0,Iterations-1)];
                     rows.Add(new{version=label,scenario=spec.Name,payload_bytes=spec.Size,commands_per_operation=spec.Commands,warmup=Warmup,iterations=Iterations,mean_us=samples.Average(),p50_us=P(.5),p95_us=P(.95),p99_us=P(.99),payload_sha256=Convert.ToHexString(SHA256.HashData(spec.Expected)),dll_sha256=Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))),verified=true});
                 }
-                if(Volatile.Read(ref commands)!=expectedCommands)throw new InvalidDataException("Total wire command count mismatch.");
+                if(native==null && Volatile.Read(ref commands)!=expectedCommands)throw new InvalidDataException("Total wire command count mismatch.");
+                if(native!=null)await server.WaitAsync(TimeSpan.FromSeconds(10));
                 // Stop only after all response bytes have been consumed and validated.
             }catch(Exception ex){
                 primary=ex;Console.Error.WriteLine($"Loopback {label} {stage} failed: {ex}");throw;
@@ -153,11 +155,42 @@ internal static class TcpLoopbackBench
             }
             // Preserve completed versions even if a later assembly cannot be loaded.
             // The full-report filename is created only after every version passes.
-            var checkpoint=new{schema=1,environment="localhost_tcp_synthetic",hardware_verified=false,complete=false,completed_versions=labels.Take(index+1).ToArray(),rows};
-            File.WriteAllText(Path.Combine(Path.GetDirectoryName(output)!,"tcp-loopback-partial.json"),JsonSerializer.Serialize(checkpoint,new JsonSerializerOptions{WriteIndented=true}));
+            var checkpoint=new{schema=1,environment=native==null?"localhost_tcp_synthetic":"host_production_legacy_tcp_loop_synthetic_memory",native_mode=nativeMode,hardware_verified=false,complete=false,completed_versions=labels.Take(index+1).ToArray(),rows};
+            File.WriteAllText(Path.ChangeExtension(output,"partial.json"),JsonSerializer.Serialize(checkpoint,new JsonSerializerOptions{WriteIndented=true}));
         }
-        var report=new{schema=1,environment="localhost_tcp_synthetic",native_response_encoder=!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("BOTBASE_NATIVE_RESPONSE_FIXTURE")),hardware_verified=false,client_chunk_bytes=Chunk,base_delay=0,delay_factor=int.MaxValue,tcp_no_delay=true,allocation_bytes_measured=false,notes="Synthetic screenshot envelope, not JPEG decode; latency includes server and host network stack; not physical device performance.",rows};
+        var report=new{schema=1,environment=nativeMode==null?"localhost_tcp_synthetic":"host_production_legacy_tcp_loop_synthetic_memory",native_mode=nativeMode,native_response_encoder=nativeMode!=null||!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("BOTBASE_NATIVE_RESPONSE_FIXTURE")),hardware_verified=false,client_chunk_bytes=Chunk,base_delay=0,delay_factor=int.MaxValue,client_tcp_no_delay=true,server_tcp_no_delay=nativeMode==null,allocation_bytes_measured=false,notes="Synthetic memory and screenshot envelope, not physical device or real JPEG decode. Native modes compile the production TCP loop and validate the exact request sequence.",rows};
         string json=JsonSerializer.Serialize(report,new JsonSerializerOptions{WriteIndented=true});File.WriteAllText(output,json);Console.WriteLine(json);
-        File.Delete(Path.Combine(Path.GetDirectoryName(output)!,"tcp-loopback-partial.json"));
+        File.Delete(Path.ChangeExtension(output,"partial.json"));
+    }
+}
+
+internal sealed class NativeLegacyPeer:IDisposable
+{
+    private readonly Process process;
+    public int Port {get;}
+    public NativeLegacyPeer(string mode,int repetitions)
+    {
+        var executable=Environment.GetEnvironmentVariable("BOTBASE_NATIVE_TCP_SERVICE")??throw new InvalidOperationException("Native TCP service missing.");
+        var info=new ProcessStartInfo(executable){UseShellExecute=false,RedirectStandardOutput=true};
+        info.ArgumentList.Add(mode);
+        info.ArgumentList.Add(repetitions.ToString(CultureInfo.InvariantCulture));
+        process=Process.Start(info)??throw new IOException("Native TCP service start failed.");
+        try{
+            string? line=process.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+            if(line==null||!line.StartsWith("PORT ",StringComparison.Ordinal)||!int.TryParse(line[5..],out int port)||port<1||port>65535)
+                throw new InvalidDataException("Invalid native service port: "+line);
+            Port=port;
+        }catch{Dispose();throw;}
+    }
+    public async Task VerifyAsync(int expected,CancellationToken token)
+    {
+        string? line=await process.StandardOutput.ReadLineAsync(token);
+        if(line!="DONE "+expected.ToString(CultureInfo.InvariantCulture))
+            throw new InvalidDataException("Native service sequence incomplete: "+line);
+    }
+    public void Dispose()
+    {
+        try{if(!process.HasExited){process.Kill(entireProcessTree:true);process.WaitForExit(5000);}}
+        finally{process.Dispose();}
     }
 }

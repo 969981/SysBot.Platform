@@ -40,6 +40,8 @@ jobs:
           s=firmware/botbase/sys-botbase/source
           cc -std=c11 -Wall -Wextra -Werror -I "$s" firmware/botbase/tests/legacy_response_fixture.c "$s/response.c" "$s/performance_metrics.c" -o "$RUNNER_TEMP/legacy-response-fixture"
           echo "BOTBASE_NATIVE_RESPONSE_FIXTURE=$RUNNER_TEMP/legacy-response-fixture" >> "$GITHUB_ENV"
+          cc -O2 -std=c11 -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200809L -I firmware/botbase/tests/tcp_host -I "$s" firmware/botbase/tests/tcp_host/legacy_tcp_service.c "$s/transport_tcp.c" "$s/legacy_tcp_reader.c" "$s/wire.c" "$s/response.c" "$s/performance_metrics.c" -o "$RUNNER_TEMP/legacy-tcp-service"
+          echo "BOTBASE_NATIVE_TCP_SERVICE=$RUNNER_TEMP/legacy-tcp-service" >> "$GITHUB_ENV"
       - name: Build and compare three actual assemblies
         env:
           PACKAGED: ${{ inputs.packaged || false }}
