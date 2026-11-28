@@ -68,3 +68,6 @@ Actual binary metadata: 87552 bytes, 117 TypeDef, 570 MethodDef, 621 fields, 49 
 
 ## V2.6 RC2 legacy optimization
 9db76dd assembly audit passed (262 files), actual historical RGB mean integer and inclusive boundaries confirmed. Submitted direct ASCII command encoding, legacy TCP direct destination decode, streaming screenshot HEX decoder, experimental USB 0/1ms delay (default unchanged), binary batch descriptor allocation reduction, integer mean RGB mode and adapter entry, actual three DLL encoder benchmark. USB worker, ordered range API, transport and hardware A/B pending. No release/version bump yet; no main merge or consumer dependency change.
+
+## RC2 dedicated worker and ordered range follow-up
+a59e8ef 36/38 CI passed; original/V25/RC2 4KiB PokeMain Windows 708.4645/395.1985/23.711 us, Linux 464.2765/204.2865/19.3445 us, allocation 287048/205152/8360 B. Submitted opt-in bounded USB worker with generation isolation, ordered ranges and actual TCP loopback benchmark. No physical device, no default transport change, no merge. New CI pending.

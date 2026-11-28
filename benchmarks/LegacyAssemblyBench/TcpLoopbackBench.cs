@@ -1,0 +1,114 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
+using System.Reflection;
+using System.Runtime.Loader;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
+internal static class TcpLoopbackBench
+{
+    private const int Warmup=20,Iterations=50,Chunk=4096;
+    private static byte[] Pattern(ulong offset,int count)
+    {
+        var result=new byte[count];
+        for(int i=0;i<count;i++)result[i]=unchecked((byte)((offset+(ulong)i)*31+7));
+        return result;
+    }
+    private static byte[] Screenshot()
+    {
+        var b=Pattern(0x9000,16384);b[0]=255;b[1]=216;b[^2]=255;b[^1]=217;return b;
+    }
+    private static byte[] Hex(byte[] data)=>Encoding.ASCII.GetBytes(Convert.ToHexString(data)+"\n");
+    private static ulong Address(string s)
+        =>ulong.Parse(s[2..],NumberStyles.HexNumber,CultureInfo.InvariantCulture);
+    public static async Task RunAsync(string[] paths,string output)
+    {
+        string[] labels={"acnh2026","platform-v25","platform-rc2"};var rows=new List<object>();
+        for(int index=0;index<paths.Length;index++){
+            string path=Path.GetFullPath(paths[index]),label=labels[index],dir=Path.GetDirectoryName(path)!;
+            var alc=new AssemblyLoadContext("tcp-"+label,false);
+            alc.Resolving+=(ctx,identity)=>{
+                string dep=Path.Combine(dir,identity.Name+".dll");return File.Exists(dep)?ctx.LoadFromAssemblyPath(dep):null;
+            };
+            var asm=alc.LoadFromAssemblyPath(path);
+            var configType=asm.GetType("SysBot.Base.SwitchConnectionConfig",true)!;
+            var config=Activator.CreateInstance(configType)!;
+            using var deadline=new CancellationTokenSource(TimeSpan.FromMinutes(3));
+            using var listener=new TcpListener(IPAddress.Loopback,0);
+            listener.Start();
+            configType.GetProperty("IP")!.SetValue(config,"127.0.0.1");
+            configType.GetProperty("Port")!.SetValue(config,((IPEndPoint)listener.LocalEndpoint).Port);
+            var protocol=configType.GetProperty("Protocol")!;
+            protocol.SetValue(config,Enum.Parse(protocol.PropertyType,"WiFi"));
+            object client=configType.GetMethod("CreateAsynchronous")!.Invoke(config,null)!;
+            var type=client.GetType();
+            type.GetProperty("MaximumTransferSize")!.SetValue(client,Chunk);
+            type.GetProperty("BaseDelay")!.SetValue(client,0);
+            type.GetProperty("DelayFactor")!.SetValue(client,int.MaxValue);
+            var sockProperty=type.GetProperty("Connection",BindingFlags.NonPublic|BindingFlags.Instance)!;
+            var read=type.GetMethod("ReadBytesMainAsync",new[]{typeof(ulong),typeof(int),typeof(CancellationToken)})!.CreateDelegate<Func<ulong,int,CancellationToken,Task<byte[]>>>(client);
+            var multi=type.GetMethod("ReadBytesMainMultiAsync",new[]{typeof(IReadOnlyDictionary<ulong,int>),typeof(CancellationToken)})!.CreateDelegate<Func<IReadOnlyDictionary<ulong,int>,CancellationToken,Task<byte[]>>>(client);
+            var pointer=type.GetMethod("PointerPeek",new[]{typeof(int),typeof(IEnumerable<long>),typeof(CancellationToken)})!.CreateDelegate<Func<int,IEnumerable<long>,CancellationToken,Task<byte[]>>>(client);
+            var pixel=type.GetMethod("PixelPeek",new[]{typeof(CancellationToken)})!.CreateDelegate<Func<CancellationToken,Task<byte[]>>>(client);
+            var ranges=new Dictionary<ulong,int>{{0x4000,128},{0x3000,128},{0x7000,128},{0x5000,128}};
+            long[] jumps={256,8};var image=Screenshot();
+            var specs=new List<(string Name,int Size,Func<Task<byte[]>> Run,byte[] Expected,int Commands)>();
+            foreach(int n in new[]{8,256,4096,16384}){
+                int size=n;
+                specs.Add(("main_read",size,()=>read(0x1000,size,deadline.Token),Pattern(0x1000,size),(size+Chunk-1)/Chunk));
+            }
+            specs.Add(("multi_read",512,()=>multi(ranges,deadline.Token),ranges.SelectMany(r=>Pattern(r.Key,r.Value)).ToArray(),1));
+            specs.Add(("pointer_read",256,()=>pointer(256,jumps,deadline.Token),Pattern(0x8000,256),1));
+            specs.Add(("pixel_peek_synthetic",image.Length,()=>pixel(deadline.Token),image,1));
+            var replies=new Dictionary<string,byte[]>(StringComparer.Ordinal);
+            foreach(int size in new[]{8,256,4096,16384})
+                for(int i=0;i<size;i+=Chunk){
+                    int n=Math.Min(Chunk,size-i);ulong addr=0x1000+(ulong)i;
+                    replies[$"peekMain 0x{addr:X16} {n}"]=Hex(Pattern(addr,n));
+                }
+            replies["peekMainMulti"+string.Concat(ranges.Select(r=>$" 0x{r.Key:X16} {r.Value}"))]=Hex(specs[^3].Expected);
+            replies["pointerPeek 256 256 8"]=Hex(specs[^2].Expected);
+            replies["pixelPeek"]=Hex(image);
+            int commands=0;
+            var server=Task.Run(async()=>{
+                using var peer=await listener.AcceptTcpClientAsync(deadline.Token);peer.NoDelay=true;
+                using var stream=peer.GetStream();
+                using var reader=new StreamReader(stream,Encoding.ASCII,leaveOpen:true);
+                while(await reader.ReadLineAsync(deadline.Token) is string line){
+                    if(!replies.TryGetValue(line,out var reply))throw new InvalidDataException("Unexpected loopback command: "+line);
+                    Interlocked.Increment(ref commands);
+                    await stream.WriteAsync(reply,deadline.Token);
+                }
+            });
+            bool connected=false;
+            try{
+                type.GetMethod("Connect")!.Invoke(client,null);connected=true;
+                var socket=(Socket)sockProperty.GetValue(client)!;socket.NoDelay=true;socket.ReceiveTimeout=10000;socket.SendTimeout=10000;
+                foreach(var spec in specs){
+                    int before=Volatile.Read(ref commands);
+                    for(int i=0;i<Warmup;i++){
+                        if(!(await spec.Run()).AsSpan().SequenceEqual(spec.Expected))throw new InvalidDataException(label+" warmup payload mismatch");
+                    }
+                    var samples=new double[Iterations];
+                    for(int i=0;i<Iterations;i++){
+                        long start=Stopwatch.GetTimestamp();
+                        byte[] result=await spec.Run();
+                        samples[i]=Stopwatch.GetElapsedTime(start).TotalMicroseconds;
+                        if(!result.AsSpan().SequenceEqual(spec.Expected))throw new InvalidDataException(label+" payload mismatch");
+                    }
+                    if(Volatile.Read(ref commands)-before!=(Warmup+Iterations)*spec.Commands)throw new InvalidDataException("Wire request count mismatch.");
+                    Array.Sort(samples);double P(double q)=>samples[Math.Clamp((int)Math.Ceiling(q*Iterations)-1,0,Iterations-1)];
+                    rows.Add(new{version=label,scenario=spec.Name,payload_bytes=spec.Size,commands_per_operation=spec.Commands,warmup=Warmup,iterations=Iterations,mean_us=samples.Average(),p50_us=P(.5),p95_us=P(.95),p99_us=P(.99),payload_sha256=Convert.ToHexString(SHA256.HashData(spec.Expected)),dll_sha256=Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))),verified=true});
+                }
+            }finally{
+                if(connected)type.GetMethod("Disconnect")!.Invoke(client,null);
+                await server.WaitAsync(TimeSpan.FromSeconds(10));
+            }
+        }
+        var report=new{schema=1,environment="localhost_tcp_synthetic",hardware_verified=false,client_chunk_bytes=Chunk,base_delay=0,delay_factor=int.MaxValue,tcp_no_delay=true,allocation_bytes_measured=false,notes="Synthetic screenshot envelope, not JPEG decode; latency includes server and host network stack; not physical device performance.",rows};
+        string json=JsonSerializer.Serialize(report,new JsonSerializerOptions{WriteIndented=true});File.WriteAllText(output,json);Console.WriteLine(json);
+    }
+}

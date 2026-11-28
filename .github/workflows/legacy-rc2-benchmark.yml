@@ -36,6 +36,11 @@ jobs:
           git -C "$d/acnh" checkout --detach 11b61e8868752ba8fbd990837f90dd72104d1045
           test "$(git -C "$d/acnh" hash-object deps/SysBot.Base.dll)" = f8847c1a0d7f343fb03b427f6b0520401a1dbb7c
           cp "$d/acnh/deps/SysBot.Base.dll" "$d/old/"
+          # Original app uses NLog 4.7.6; restore it separately rather than bind to V2.5 NLog 5.
+          mkdir -p "$d/old-deps"
+          printf '%s\n' '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework><CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies></PropertyGroup><ItemGroup><PackageReference Include="NLog" Version="4.7.6" /></ItemGroup></Project>' > "$d/old-deps/OldDependencies.csproj"
+          dotnet build "$d/old-deps/OldDependencies.csproj" -c Release -o "$d/old-deps-out"
+          cp "$d/old-deps-out/NLog.dll" "$d/old/"
           git worktree add --detach "$d/stable" 5d330cbe85216f04d1fb7389e5f10aacf7240810
           dotnet build "$d/stable/src/SysBot.Base/SysBot.Base.csproj" -c Release -o "$d/v25"
           dotnet build src/SysBot.Base/SysBot.Base.csproj -c Release -o "$d/rc2"
