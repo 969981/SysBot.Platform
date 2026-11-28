@@ -76,6 +76,8 @@ jobs:
           /tmp/freeze-ownership-tests | tee artifacts/acnh-regression/freeze-ownership-native.txt
           cc -std=c11 -Wall -Wextra -Werror -pedantic firmware/botbase/tests/freeze_runtime_tests.c -o /tmp/freeze-runtime-tests
           /tmp/freeze-runtime-tests | tee artifacts/acnh-regression/freeze-runtime-native.txt
+          cc -std=c11 -Wall -Wextra -Werror -pedantic firmware/botbase/tests/freeze_map_protocol_tests.c -o /tmp/freeze-map-tests
+          /tmp/freeze-map-tests | tee artifacts/acnh-regression/freeze-map-native.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

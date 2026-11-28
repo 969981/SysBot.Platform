@@ -21,9 +21,11 @@ void freeze_worker(void* arg)
             if(!pid || !title) { waiting=true; last_pid=last_title=0; delay=1000000000; }
             else if(waiting || pid!=last_pid || title!=last_title) {
                 waiting=false; last_pid=pid; last_title=title; delay=30000000000ULL;
-            } else if(attach()) {
+            } else {
+                u64 attached_pid=0;
+                if(attachReadProcess(&attached_pid)) {
                 u64 current=0;
-                if(R_SUCCEEDED(pmdmntGetApplicationProcessId(&current)) && current==pid) {
+                if(attached_pid==pid && R_SUCCEEDED(pmdmntGetApplicationProcessId(&current)) && current==pid && runtime_freeze_worker_pid_locked(attached_pid)) {
                     u64 heap=getHeapBase(debughandle);
                     if(heap) for(int i=0;i<FREEZE_DIC_LENGTH && !atomic_load(&runtimeStopping);i++) {
                         FreezeBlock* b=&freezes[i];
@@ -34,6 +36,7 @@ void freeze_worker(void* arg)
                 }
                 detach();
                 delay=freezeRate*1000000ULL;
+                }
             }
         } else if(freeze_thr_state==Idle) { waiting=true; last_pid=last_title=0; }
         runtime_freeze_sync_locked();

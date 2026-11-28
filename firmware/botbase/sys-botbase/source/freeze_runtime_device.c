@@ -1,6 +1,10 @@
 #include "runtime.h"
 #include "freeze.h"
 #include "freeze_runtime.h"
+#include "freeze_identity.h"
+#include "freeze_map_protocol.h"
+#include <stdlib.h>
+#include <string.h>
 
 /* All entry points below require freezeMutex, except initialization which runs
  * before workers start. No transport currently calls the enable/execute hooks. */
@@ -53,5 +57,78 @@ bool runtime_freeze_execute_locked(const FreezeRequest* request,FreezeAck* ack){
         if(ack->result!=FO_IDENTITY_MISMATCH)ack->result=FO_FAULT;
         ack->evidence=FO_UNKNOWN;
     }
+    return true;
+}
+
+/* Explicit binary-mode bootstrap only. Never called by legacy or auto-rebound.
+ * Require empty map so old legacy entries cannot silently acquire new identity. */
+bool runtime_freeze_bind_locked(u64 expected_pid,u64 expected_title,FreezeNonce* boot,uint64_t* incarnation){
+    if(!boot||!incarnation||runtime_freeze.enabled||!expected_pid||!expected_title||getFreezeCount(false)!=0||freeze_thr_state!=Idle)return false;
+    FreezeNonce n;uint64_t p;
+    if(!freeze_identity_generate(&n,&p)||!runtime_freeze_enable_locked(n,p,expected_pid,expected_title))return false;
+    *boot=n;*incarnation=p;return true;
+}
+/* Called before worker writes, with the actual attached PID under freezeMutex.
+ * Disabled mode retains original behavior. */
+bool runtime_freeze_worker_pid_locked(u64 pid){
+    if(!runtime_freeze.enabled)return true;
+    runtime_freeze_sync_locked();
+    if(pid!=bound_pid){fo_quarantine(&runtime_freeze.ownership);enforce_fence();}
+    return !fr_fenced(&runtime_freeze)&&pid==bound_pid&&same_identity();
+}
+static bool map_totals(uint32_t* count,uint32_t* bytes){
+    *count=*bytes=0;
+    for(int i=0;i<FREEZE_DIC_LENGTH;i++)if(freezes[i].state){
+        FreezeBlock* b=&freezes[i];
+        if(!b->size||b->size>FM_MAX_ITEM||b->size>FM_MAX_BYTES-*bytes||b->titleId!=bound_title||!b->vData)return false;
+        ++*count;*bytes+=(uint32_t)b->size;
+    }
+    return true;
+}
+static bool map_heap_range(uint64_t offset,uint32_t size){
+    u64 pid=0,heap=0;
+    if(!attachReadProcess(&pid))return false;
+    bool ok=pid==bound_pid&&same_identity()&&R_SUCCEEDED(svcGetInfo(&heap,InfoType_HeapRegionSize,debughandle,0))&&fm_range(offset,size,heap);
+    detach();return ok&&same_identity();
+}
+bool runtime_freeze_map_locked(const FreezeMapRequest* q,FreezeMapAck* a){
+    if(!q||!a||!runtime_freeze.enabled||atomic_load(&runtimeStopping))return false;
+    runtime_freeze_sync_locked();
+    FreezeOwnership* s=&runtime_freeze.ownership;
+    *a=(FreezeMapAck){FM_FAULT,FO_UNKNOWN,s->boot,s->process,s->generation,0,0};
+    if(!fo_equal(q->boot,s->boot)||q->process!=s->process){a->result=FM_IDENTITY;return true;}
+    if(s->mode==FO_MODE_QUARANTINE)return true;
+    if(!map_totals(&a->count,&a->bytes)){fo_quarantine(s);enforce_fence();a->count=a->bytes=0;return true;}
+    a->evidence=fo_evidence(s,(FreezeNonce){0,0});
+    if(q->op==FM_COUNT){a->result=FM_OBSERVED;return true;}
+    if(q->generation!=s->generation){a->result=FM_STALE;return true;}
+    if(s->mode!=FO_MODE_IDLE&&s->mode!=FO_MODE_ACTIVE){a->result=FM_FENCED;return true;}
+    if(s->generation==UINT64_MAX){fo_quarantine(s);enforce_fence();a->evidence=FO_UNKNOWN;a->count=a->bytes=0;return true;}
+    int slot=findAddrSlot(q->offset);
+    if(q->op==FM_PUT){
+        if(!q->data||!map_heap_range(q->offset,q->size)){a->result=FM_INVALID;goto finish;}
+        for(int i=0;i<FREEZE_DIC_LENGTH;i++)if(i!=slot&&freezes[i].state&&fm_overlap(q->offset,q->size,freezes[i].address,freezes[i].size)){
+            a->result=FM_INVALID;goto finish;
+        }
+        uint32_t old=slot<0?0:(uint32_t)freezes[slot].size;
+        if(!fm_budget(a->count,a->bytes,old,q->size)){a->result=FM_LIMIT;goto finish;}
+        u8* data=malloc(q->size);if(!data)goto finish;
+        memcpy(data,q->data,q->size);
+        if(addToFreezeMap(q->offset,data,q->size,bound_title)<0)goto finish;
+    }else if(q->op==FM_REMOVE){
+        if(slot<0){a->result=FM_NOT_FOUND;goto finish;}
+        removeFromFreezeMap(q->offset);
+    }else if(q->op==FM_CLEAR){clearFreezes();}
+    else{a->result=FM_INVALID;goto finish;}
+    ++s->generation;
+    freeze_thr_state=getFreezeCount(false)?Active:Idle;
+    s->mode=freeze_thr_state==Active?FO_MODE_ACTIVE:FO_MODE_IDLE;
+    a->result=FM_APPLIED;
+finish:
+    runtime_freeze_sync_locked();
+    a->generation=s->generation;
+    if(s->mode==FO_MODE_QUARANTINE||!map_totals(&a->count,&a->bytes)){
+        fo_quarantine(s);enforce_fence();a->result=FM_FAULT;a->evidence=FO_UNKNOWN;a->count=a->bytes=0;
+    }else a->evidence=fo_evidence(s,(FreezeNonce){0,0});
     return true;
 }

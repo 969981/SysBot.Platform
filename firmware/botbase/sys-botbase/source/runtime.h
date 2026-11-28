@@ -4,6 +4,7 @@
 #include <stdatomic.h>
 #include "commands.h"
 #include "freeze_ownership.h"
+#include "freeze_map_protocol.h"
 typedef enum { Active = 0, Exit = 1, Idle = 2, Pause = 3 } FreezeThreadState;
 extern FreezeThreadState freeze_thr_state;
 extern atomic_uchar clickToken, touchToken;
@@ -11,6 +12,9 @@ extern Mutex freezeMutex;
 extern atomic_bool runtimeStopping;
 /* Internal candidate hooks; locked calls require freezeMutex. */
 void runtime_freeze_reset(void);
+bool runtime_freeze_bind_locked(u64 expected_pid,u64 expected_title,FreezeNonce* boot,uint64_t* incarnation);
+bool runtime_freeze_worker_pid_locked(u64 pid);
+bool runtime_freeze_map_locked(const FreezeMapRequest* request,FreezeMapAck* ack);
 bool runtime_freeze_enable_locked(FreezeNonce boot,uint64_t incarnation,u64 pid,u64 title);
 void runtime_freeze_sync_locked(void);
 bool runtime_freeze_fenced_locked(void);
