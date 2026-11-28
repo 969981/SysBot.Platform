@@ -19,3 +19,5 @@ RC1: c28260e 7/7 CI and two 1000-sample ABBA reports, five priority TCP scenario
 ## RC2 C# correctness and lifecycle hardening
 
 Source audit identified wrong tail bound (MaximumTransferSize instead of readChunk), and legacy lifecycle race. Fixed chunk calculation, destination bounds, pinned connection generation and serialized lifecycle, added boundary/queued mutation/reset tests and legacy-path benchmark. No write retry, default pacing unchanged. CI pending; no physical hardware qualification.
+
+RC2 candidate version 2.5.2-rc.2: synchronized SDK/CLI/firmware manifest versions, new build-rc2.yml replaces RC1 workflow on branch; stage_rc2/qualify_rc2 exact gate, full 1000-sample candidate benchmark in addition to common ABBA. RC1 historical scripts retained, no formal release or tag. Full CI and HOME-Live exact RC2 artifact tests pending.

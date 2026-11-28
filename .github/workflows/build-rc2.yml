@@ -1,4 +1,4 @@
-name: Build V2.5.2 RC1 candidates
+name: Build V2.5.2 RC2 candidates
 on:
   push:
     branches: [feat/legacy-performance-v2.5.2]
@@ -60,10 +60,10 @@ jobs:
       - name: Verify and stage all candidate artifacts
         run: |
           python3 -m unittest discover -s scripts -p test_release_gate.py -v
-          python3 scripts/stage_rc1.py incoming staged "$GITHUB_SHA" "$GITHUB_RUN_ID"
+          python3 scripts/stage_rc2.py incoming staged "$GITHUB_SHA" "$GITHUB_RUN_ID"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: V2.5.2-RC1-candidates-${{ github.sha }}
+          name: V2.5.2-RC2-candidates-${{ github.sha }}
           path: staged/
           if-no-files-found: error
           retention-days: 30

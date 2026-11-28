@@ -1,5 +1,12 @@
 # Changelog
 
+## V2.5.2-RC2 — 2.5.2-rc.2 (2026-11-28)
+
+- CS-001/002: correct final legacy TCP chunk and validate destination before sending. Boundary matrix uses independent expected addresses/lengths and verifies every byte.
+- CS-003/004: pin commands and whole chunked reads/writes to a socket generation, serialize lifecycle, abort active old sockets without replay, reject queued mutations after reconnect, isolate transport fault state.
+- CS-008: common ABBA harness adds legacy 5000/8193-byte reads at 448-byte chunks; candidate full harness adds 4096-byte opt-in, 1000 samples. Explicit zero pacing only in benchmark, not production.
+- Retain wire protocol 1, getVersion 2.5, AssemblyVersion 1.0.0.0 and default pacing; new exact RC2 artifacts require all eight CI plus downstream/hardware acceptance. No formal release. [RC2 guide](docs/development/V2.5.2-RC2.md).
+
 ## V2.5.2-RC1 — 2.5.2-rc.1 (2026-11-28)
 
 - PERF-01–34: buffered TCP, bounded read context, optional adjacent merge and larger reads, USB buffer reuse, NEON/runtime HEX, low-allocation commands and small-frame fast path; legacy protocol/CLR identity retained.

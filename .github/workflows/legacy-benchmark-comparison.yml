@@ -26,6 +26,10 @@ jobs:
         run: |
           python3 scripts/run_legacy_benchmark_comparison.py --baseline v2.5.1 --candidate HEAD --iterations 1000 --output "$RUNNER_TEMP/legacy-ab"
           cat "$RUNNER_TEMP/legacy-ab/compare.json"
+      - name: Candidate full harness including opt-in legacy chunking
+        run: |
+          dotnet run --project src/SysBot.Cli/SysBot.Cli.csproj -c Release -- benchmark --iterations 1000 --output "$RUNNER_TEMP/legacy-ab/candidate-full"
+          python3 scripts/test_benchmark_report.py "$RUNNER_TEMP/legacy-ab/candidate-full"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: legacy-sdk-ab-${{ github.sha }}

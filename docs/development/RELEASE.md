@@ -31,3 +31,7 @@ Release staging also emits standalone SDK/CLI `.nupkg` assets and `compatibility
 ## V2.5.2 RC1
 
 See [V2.5.2-RC1](V2.5.2-RC1.md) for separate candidate build/qualification. Main preview gate remains preview-only.
+
+## V2.5.2 RC2
+
+[RC2 guide](V2.5.2-RC2.md) supersedes RC1 for this feature branch; RC1 artifacts remain historical. Exact RC2 candidate qualification requires build-rc2.yml and the seven existing acceptance runs. Main preview gate remains unchanged.

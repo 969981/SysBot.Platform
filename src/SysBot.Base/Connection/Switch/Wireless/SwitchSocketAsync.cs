@@ -480,9 +480,10 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
         // Explicit caller-owned reset only. Never replay an operation here.
         lock (SocketLifecycleGate)
         {
-            try { DisconnectCore(); }
+            // Preserve virtual lifecycle dispatch for existing subclasses.
+            try { Disconnect(); }
             catch (Exception ex) { LogError("Graceful disconnect failed: " + ex.GetType().Name); }
-            ConnectCore();
+            Connect();
         }
     }
 
