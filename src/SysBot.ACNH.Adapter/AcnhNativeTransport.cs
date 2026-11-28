@@ -128,9 +128,49 @@ public sealed class AcnhNativeTransport : IAsyncDisposable
         },ct);
     }
     public Task<OrderCheckpointRecord> ClickAsync(OrderCheckpointRecord order,Sbp2Buttons button,int holdMs=50,CancellationToken ct=default)
-        =>ControllerSequenceAsync(order,new[]{new Sbp2ControllerStep(holdMs,new(button)),new Sbp2ControllerStep(1,default)},ct);
+        =>ControllerSequenceAsync(order,NativeHidSequence.Compile(new Sbp2ControllerStep(holdMs,new(button))),ct);
     public Task<OrderCheckpointRecord> StickAsync(OrderCheckpointRecord order,int x,int y,int holdMs,CancellationToken ct=default)
-        =>ControllerSequenceAsync(order,new[]{new Sbp2ControllerStep(holdMs,new(Sbp2Buttons.None,x,y)),new Sbp2ControllerStep(1,default)},ct);
+        =>ControllerSequenceAsync(order,NativeHidSequence.Compile(new Sbp2ControllerStep(holdMs,new(Sbp2Buttons.None,x,y))),ct);
+    public Task<AirportEntryExecution> EnterAirportAsync(OrderCheckpointRecord order,IEnumerable<long> coordinateJumps,
+        IEnumerable<byte[]> insideAnchors,IEnumerable<byte[]> outsideAnchors,IReadOnlyList<Sbp2ControllerStep> motion,
+        Func<byte[],bool> classifyLoading,CancellationToken ct=default)
+    {
+        ArgumentNullException.ThrowIfNull(motion);var steps=NativeHidSequence.Compile(motion.ToArray());
+        var chain=SafePointerResolver.Snapshot(coordinateJumps);
+        var inside=insideAnchors.Select(x=>x.ToArray()).ToArray();var outside=outsideAnchors.Select(x=>x.ToArray()).ToArray();
+        return Run(async(before,t)=>{
+            Fresh(order);
+            var backend=new Sbp2VerifiedFreezeBackend(transport);var freeze=new FreezePauseLease(store,backend);
+            async Task<string?> Identity(CancellationToken token){
+                var current=await Check(token).ConfigureAwait(false);return Sbp2FreezeDeviceKey.FromIdentity(current).ToString();
+            }
+            var driver=new NativeAirportTransitionDriver(transport,chain,key.ToString(),Identity,inside,outside,classifyLoading);
+            await driver.RequireOutsideAsync(t).ConfigureAwait(false);
+            if(await Check(t).ConfigureAwait(false)!=before)throw new IOException("Airport initial generation changed.");
+            var owned=await freeze.AcquireAsync(order,t).ConfigureAwait(false);
+            if(owned.Freeze.State!=FreezeLeaseState.OwnedPaused)return new AirportEntryExecution(owned,null,false);
+            var paused=await Check(t).ConfigureAwait(false);
+            if(await freeze.ObserveAsync(owned,t).ConfigureAwait(false)!=VerifiedFreezeState.PausedByThisToken)
+                throw new IOException("Airport pause ownership changed.");
+            var pending=store.Advance(owned.OrderId,owned.DeviceIdentity,owned.Revision,DeliveryCheckpoint.MutationInFlight,"Native airport movement intent");
+            var result=await driver.EnterOnceAsync(steps,t).ConfigureAwait(false);
+            if(await Check(t).ConfigureAwait(false)!=paused||store.Load(order.OrderId)!=pending)
+                throw new IOException("Airport generation/checkpoint changed.");
+            if(result.Outcome!=AirportMonitorOutcome.Completed)return new AirportEntryExecution(pending,result,false);
+            if(await freeze.ObserveAsync(pending,t).ConfigureAwait(false)!=VerifiedFreezeState.PausedByThisToken)
+                throw new IOException("Cannot release unverified airport pause.");
+            var released=await freeze.ReleaseAsync(pending,t).ConfigureAwait(false);
+            // Ready only means airport transition + owned release, NOT delivery.
+            return new AirportEntryExecution(released,result,released.Freeze.State==FreezeLeaseState.Released);
+        },ct,false);
+    }
+    public Task<OrderRecoveryAssessment> AssessDodoRestoreAsync(uint online,uint code,AirportMonitorResult? transition,string? expectedCode,CancellationToken ct=default)
+        =>Run(async(_,t)=>{
+            Task<byte[]> Heap(uint o,uint n,CancellationToken token)=>transport.ReadAsync(Sbp2Command.ReadHeap,Sbp2PayloadCodec.EncodeRead(Sbp2MemoryBase.Heap,new(o,n)),token);
+            var verifier=new DodoSessionVerifier(async token=>Sbp2FreezeDeviceKey.FromIdentity(await Check(token).ConfigureAwait(false)).ToString(),
+                token=>Heap(online,1,token),token=>Heap(code,5,token));
+            return await new OrderRecoveryCoordinator(store,verifier).AssessAsync(lease.OrderId,key.ToString(),transition,expectedCode,t).ConfigureAwait(false);
+        },ct);
     public Task<OrderCheckpointRecord> ExecutePlanAsync(OrderCheckpointRecord order,NativeOrderExecutionPlan plan,
         NativeOrderExecutionJournal journal,CancellationToken ct=default)
     {

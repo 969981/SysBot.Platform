@@ -87,6 +87,8 @@ public sealed class Sbp2TransportTests
         public bool ChangeFreezeIdentity;
         public bool EnableAcnhIdentity,ChangeAcnhIdentity;
         public int AcnhReadOperations;
+        public bool AirportProbe;
+        private int airportSceneReads;
         public int Requests;
         public Action? BeforeRead;
         public void Open(){IsOpen=true;pending=null;response.Clear();}
@@ -129,6 +131,15 @@ public sealed class Sbp2TransportTests
                 return;
             }
             if(EnableAcnhIdentity&&req.Command==(ushort)Sbp2Command.ReadHeap)AcnhReadOperations++;
+            if(AirportProbe&&req.Command==(ushort)Sbp2Command.ReadPointer){
+                Assert.That(Sbp2PayloadCodec.TryReadSize(Sbp2Command.ReadPointer,data,65536,out uint size,out _),Is.True);
+                var bytes=new byte[(int)size];
+                if(size==4)BinaryPrimitives.WriteUInt32LittleEndian(bytes,HidOperations>=2&&airportSceneReads++==0?0xC906u:0xC0066666u);
+                else if(size==64){bytes[0]=HidOperations>=2?(byte)2:(byte)1;bytes[60]=7;}
+                else throw new InvalidDataException("Unexpected airport pointer.");
+                foreach(byte b in Encode(req with{Flags=1,PayloadLength=size}).Concat(bytes))response.Enqueue(b);
+                return;
+            }
             if(req.Command==(ushort)Sbp2Command.GetFreezeMetrics){
                 Assert.That(EnableFreezeV2&&data.Length==0,Is.True);
                 ulong count=(ulong)V2Stages,bytes=(ulong)v2Data.Count;
@@ -661,6 +672,34 @@ public sealed class Sbp2TransportTests
                 Assert.That(usb.HidOperations,Is.EqualTo(2));Assert.That(usb.AcnhReadOperations,Is.EqualTo(1));
             }
             Assert.That(usb.WriteOperations,Is.EqualTo(1));
+        }finally{if(Directory.Exists(root))Directory.Delete(root,true);}
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task AcnhNativeTransportAirportOwnsPauseUntilDestination(bool dropHid)
+    {
+        string root=Path.Combine(Path.GetTempPath(),"native-airport-"+Guid.NewGuid().ToString("N"));
+        try{
+            var usb=new BinaryUsb{EnableWrites=true,EnableHid=true,EnableFreeze=true,EnableFreezeV2=true,EnableScreenshot=true,EnableAcnhIdentity=true,AirportProbe=true,DropHidAck=dropHid};
+            var store=new SysBot.ACNH.Adapter.OrderCheckpointStore(Path.Combine(root,"orders"));
+            var key=new SysBot.ACNH.Adapter.Sbp2FreezeDeviceKey(new(1,2),3,1,SysBot.ACNH.Adapter.Sbp2AcnhReadSession.AcnhTitle);
+            var order=store.Create("airport",key.ToString());
+            using var lease=new SysBot.ACNH.Adapter.DeviceLifecycleCoordinator(Path.Combine(root,"devices")).Open("switch","airport");
+            var identity=new Sbp2DeviceIdentity(1,key.Title,2,4096,8192,string.Concat(Enumerable.Repeat("AB",32)));
+            await using var native=await SysBot.ACNH.Adapter.AcnhNativeTransport.OpenUsbAsync(usb,lease,store,identity);
+            byte[] outside=new byte[16],inside=new byte[16];outside[0]=1;inside[0]=2;outside[12]=inside[12]=7;
+            var motion=new[]{new Sbp2ControllerStep(400,new(Sbp2Buttons.None,20000,20000)),new Sbp2ControllerStep(600,default)};
+            if(dropHid){
+                Assert.ThrowsAsync<Sbp2HidOutcomeUnknownException>(async()=>await native.EnterAirportAsync(order,new long[]{16,24},new[]{inside},new[]{outside},motion,_=>false));
+                Assert.That(store.Load("airport")!.Freeze.State,Is.EqualTo(SysBot.ACNH.Adapter.FreezeLeaseState.OwnedPaused));
+                Assert.That(usb.FreezeOperations,Is.EqualTo(1));Assert.That(usb.HidOperations,Is.EqualTo(1));
+            }else{
+                var result=await native.EnterAirportAsync(order,new long[]{16,24},new[]{inside},new[]{outside},motion,_=>false);
+                Assert.That(result.Ready,Is.True);Assert.That(result.Record.Freeze.State,Is.EqualTo(SysBot.ACNH.Adapter.FreezeLeaseState.Released));
+                Assert.That(result.Record.Checkpoint,Is.EqualTo(SysBot.ACNH.Adapter.DeliveryCheckpoint.MutationInFlight));
+                Assert.That(usb.FreezeOperations,Is.EqualTo(2));Assert.That(usb.HidOperations,Is.EqualTo(2));
+            }
         }finally{if(Directory.Exists(root))Directory.Delete(root,true);}
     }
 }
