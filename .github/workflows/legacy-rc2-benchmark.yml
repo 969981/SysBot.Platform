@@ -1,0 +1,48 @@
+name: Legacy RC2 assembly benchmark
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'benchmarks/LegacyAssemblyBench/**'
+      - '.github/workflows/legacy-rc2-benchmark.yml'
+      - 'src/SysBot.Base/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build and compare three actual assemblies
+        shell: bash
+        run: |
+          set -euxo pipefail
+          d="$PWD/.legacy-bench"
+          mkdir -p "$d"/{old,v25,rc2} artifacts/legacy-rc2
+          git clone --no-checkout https://github.com/969981/SysBot.ACNHOrders.git "$d/acnh"
+          git -C "$d/acnh" checkout --detach 11b61e8868752ba8fbd990837f90dd72104d1045
+          test "$(git -C "$d/acnh" hash-object deps/SysBot.Base.dll)" = f8847c1a0d7f343fb03b427f6b0520401a1dbb7c
+          cp "$d/acnh/deps/SysBot.Base.dll" "$d/old/"
+          git worktree add --detach "$d/stable" 5d330cbe85216f04d1fb7389e5f10aacf7240810
+          dotnet build "$d/stable/src/SysBot.Base/SysBot.Base.csproj" -c Release -o "$d/v25"
+          dotnet build src/SysBot.Base/SysBot.Base.csproj -c Release -o "$d/rc2"
+          dotnet run --project benchmarks/LegacyAssemblyBench -c Release -- "$d/old/SysBot.Base.dll" "$d/v25/SysBot.Base.dll" "$d/rc2/SysBot.Base.dll" artifacts/legacy-rc2/encoder-comparison.json
+          git rev-parse HEAD > artifacts/legacy-rc2/commit.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: legacy-rc2-${{ matrix.os }}
+          path: artifacts/legacy-rc2/
+          if-no-files-found: error

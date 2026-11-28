@@ -52,4 +52,20 @@ public sealed class Rc2OptimizationTests
             Assert.Throws<InvalidOperationException>(()=>d.Finish());
         }
     }
+    [TestCase(0)]
+    [TestCase(1)]
+    public async Task UsbPacingPreservesFragmentedFramesAndFaultIsolation(int delay)
+    {
+        var endpoint=new FakeUsbEndpoint{ReadFragment=1,Respond=_=>new byte[]{1,2}};
+        var usb=new SwitchUSBAsync(1,endpoint);
+        Assert.That(usb.InitialReadDelayMilliseconds,Is.EqualTo(1));
+        usb.InitialReadDelayMilliseconds=delay;usb.Connect();
+        try{
+            Assert.That(await usb.ReadBytesMainAsync(0x10,2,default),Is.EqualTo(new byte[]{1,2}));
+            endpoint.ZeroRead=true;
+            Assert.ThrowsAsync<IOException>(async()=>await usb.ReadBytesMainAsync(0x10,2,default));
+            Assert.That(usb.Connected,Is.False);
+            Assert.Throws<ArgumentOutOfRangeException>(()=>usb.InitialReadDelayMilliseconds=2);
+        }finally{usb.Disconnect();}
+    }
 }

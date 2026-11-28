@@ -65,3 +65,6 @@ Phase 8C follow-up: independent ACNH adapter project (explicit JPEG decoder, RGB
 
 ## ACNH 2026 DLL audit
 Actual binary metadata: 87552 bytes, 117 TypeDef, 570 MethodDef, 621 fields, 49 properties. Latest RC1 47 ApiCompat diagnostics unchanged vs V2.5. Added fixed-binary full Cecil inventory + normalized IL comparison and ILSpy project/disassembly workflow; results pending. Additive encoder overloads/offset selection, independent RGB24 imaging module (mean, distance, multi-region, reference pixel compare) and synthetic tests. No legacy transport rollback, no external app changes, no actual device use or publication.
+
+## V2.6 RC2 legacy optimization
+9db76dd assembly audit passed (262 files), actual historical RGB mean integer and inclusive boundaries confirmed. Submitted direct ASCII command encoding, legacy TCP direct destination decode, streaming screenshot HEX decoder, experimental USB 0/1ms delay (default unchanged), binary batch descriptor allocation reduction, integer mean RGB mode and adapter entry, actual three DLL encoder benchmark. USB worker, ordered range API, transport and hardware A/B pending. No release/version bump yet; no main merge or consumer dependency change.
