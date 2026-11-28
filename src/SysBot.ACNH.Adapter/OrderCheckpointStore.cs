@@ -17,6 +17,74 @@ public sealed record OrderCheckpointRecord([property:JsonRequired] int Schema,[p
 public sealed class OrderCheckpointStore
 {
     private readonly string root;
+    // Separate, immutable-identity dialogue fence; all ordinary checkpoint mutations
+    // consult it under the same order lock. Kept after completion to prevent replay.
+    private sealed record DialogueGuard([property:JsonRequired] int Schema,[property:JsonRequired] string OrderId,
+        [property:JsonRequired] string DeviceIdentity,[property:JsonRequired] long OrderRevision,
+        [property:JsonRequired] string PlanHash,[property:JsonRequired] string JournalPath,
+        [property:JsonRequired] bool Completed);
+    private static DialogueGuard? ReadGuard(string key,OrderCheckpointRecord order)
+    {
+        try{
+            using var s=new FileStream(key+".dialogue",FileMode.Open,FileAccess.Read,FileShare.Read);
+            if(s.Length is <1 or >32768)throw new InvalidDataException("Invalid dialogue guard size.");
+            var g=JsonSerializer.Deserialize<DialogueGuard>(s,Json)??throw new InvalidDataException("Empty dialogue guard.");
+            if(g.Schema!=1||g.OrderId!=order.OrderId||g.DeviceIdentity!=order.DeviceIdentity||
+                g.OrderRevision<0||g.OrderRevision>order.Revision||(!g.Completed&&g.OrderRevision!=order.Revision)||
+                g.PlanHash is not {Length:64}||!g.PlanHash.All(Uri.IsHexDigit)||
+                string.IsNullOrWhiteSpace(g.JournalPath)||!Path.IsPathFullyQualified(g.JournalPath))
+                throw new InvalidDataException("Invalid dialogue guard identity or revision.");
+            return g;
+        }catch(FileNotFoundException){return null;}
+    }
+    private static void SaveGuard(string key,DialogueGuard g,bool overwrite)
+    {
+        string path=key+".dialogue",temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try{
+            using(var s=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+                JsonSerializer.Serialize(s,g,Json);s.Flush(flushToDisk:true);
+            }
+            File.Move(temp,path,overwrite);
+        }finally{if(File.Exists(temp))File.Delete(temp);}
+    }
+    private static void CheckGuard(DialogueGuard g,OrderCheckpointRecord order,string hash,string journalPath)
+    {
+        if(g.PlanHash!=hash||g.JournalPath!=journalPath||g.OrderRevision!=order.Revision)
+            throw new InvalidDataException("Dialogue guard plan, location or revision mismatch.");
+        if(g.Completed)throw new InvalidOperationException("Dialogue already completed; no replay.");
+    }
+    private static void RequireDialogueOrder(OrderCheckpointRecord current,OrderCheckpointRecord expected)
+    {
+        if(current!=expected||current.Checkpoint!=DeliveryCheckpoint.MutationConfirmed||
+            current.Freeze.State is not (FreezeLeaseState.None or FreezeLeaseState.Released))
+            throw new InvalidOperationException("Order changed or airport/freeze unresolved.");
+    }
+    internal bool HasActiveDialogue(OrderCheckpointRecord expected,string hash,string journalPath)
+    {
+        string key=Key(expected.OrderId);using var l=Lock(key);
+        var current=Read(key,expected.OrderId)??throw new InvalidOperationException("Order missing.");
+        RequireDialogueOrder(current,expected);
+        var g=ReadGuard(key,current);if(g is null)return false;
+        CheckGuard(g,current,hash,journalPath);return true;
+    }
+    internal void BeginDialogue(OrderCheckpointRecord expected,string hash,string journalPath)
+    {
+        string key=Key(expected.OrderId);using var l=Lock(key);
+        var current=Read(key,expected.OrderId)??throw new InvalidOperationException("Order missing.");
+        RequireDialogueOrder(current,expected);
+        if(ReadGuard(key,current)!=null)throw new InvalidOperationException("Existing dialogue guard; no new execution.");
+        SaveGuard(key,new(1,current.OrderId,current.DeviceIdentity,current.Revision,hash,journalPath,false),false);
+    }
+    internal void CompleteDialogue(OrderCheckpointRecord expected,string hash,string journalPath,DodoSessionEvidence evidence)
+    {
+        if(!evidence.Verified)throw new InvalidOperationException("Fresh verified online session and matching code required.");
+        string key=Key(expected.OrderId);using var l=Lock(key);
+        var current=Read(key,expected.OrderId)??throw new InvalidOperationException("Order missing.");
+        RequireDialogueOrder(current,expected);
+        var g=ReadGuard(key,current)??throw new InvalidOperationException("Dialogue guard missing.");
+        CheckGuard(g,current,hash,journalPath);
+        SaveGuard(key,g with{Completed=true},true);
+    }
     private static readonly JsonSerializerOptions Json=new(){
         WriteIndented=true,UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow,
         Converters={new JsonStringEnumConverter(allowIntegerValues:false)}
@@ -83,6 +151,8 @@ public sealed class OrderCheckpointStore
         string key=Key(orderId);using var lease=Lock(key);
         var old=Read(key,orderId)??throw new InvalidOperationException("Order checkpoint missing.");
         if(old.Revision!=revision||old.DeviceIdentity!=deviceIdentity)throw new InvalidOperationException("Checkpoint revision or device identity mismatch.");
+        if(ReadGuard(key,old) is {Completed:false})
+            throw new InvalidOperationException("Active dialogue guard; reconcile and verify Dodo before changing checkpoint.");
         var next=update(old) with{Revision=checked(old.Revision+1),Evidence=evidence,UpdatedUtc=DateTimeOffset.UtcNow};
         Save(key,next,true);return next;
     }

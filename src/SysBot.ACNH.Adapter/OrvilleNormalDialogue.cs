@@ -77,14 +77,17 @@ public sealed class OrvilleNormalDialogue
                 throw new InvalidDataException("Invalid dialogue step receipt.");
         }
     }
-    private OrvilleDialogueJournal Read(OrderCheckpointRecord order)
+    private OrvilleDialogueJournal Read(OrderCheckpointRecord order,bool guarded)
     {
         try{
             using var f=new FileStream(Key+".json",FileMode.Open,FileAccess.Read,FileShare.Read);
             if(f.Length is <1 or >65536)throw new InvalidDataException("Invalid dialogue journal size.");
             var j=JsonSerializer.Deserialize<OrvilleDialogueJournal>(f,Json)??throw new InvalidDataException("Empty dialogue journal.");
-            Validate(j,order);return j;
+            Validate(j,order);
+            if(!guarded||j.Steps.Length==0)throw new InvalidDataException("Journal lacks matching active guard or pending/observed steps.");
+            return j;
         }catch(FileNotFoundException){
+            if(guarded)throw new InvalidDataException("Active dialogue guard without journal; operator reconciliation required.");
             return new(1,order.OrderId,order.DeviceIdentity,order.Revision,hash,[]);
         }
     }
@@ -119,13 +122,16 @@ public sealed class OrvilleNormalDialogue
         ArgumentNullException.ThrowIfNull(observe);ArgumentNullException.ThrowIfNull(execute);
         token.ThrowIfCancellationRequested();
         using var lease=new FileStream(Key+".lock",FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
-        var order=RequireOrder();var j=Read(order);
+        var order=RequireOrder();bool guarded=orders.HasActiveDialogue(order,hash,Key+".json");var j=Read(order,guarded);
         if(Pending(j)||j.Steps.Length==plan.Length)throw new InvalidOperationException("Pending or completed dialogue; no new input.");
         int index=j.Steps.Length;var step=plan[index];
         var capture=await Observe(j,order,step.Before,observe,token).ConfigureAwait(false);
         var receipt=new OrvilleStepReceipt(index,Guid.NewGuid(),capture,null,null);
         j=j with{Steps=[..j.Steps,receipt]};
         RequireOrder(order);token.ThrowIfCancellationRequested();
+        // If the process stops between creating guard and saving first intent,
+        // a missing journal is deliberately blocked rather than reconstructed.
+        if(!guarded)orders.BeginDialogue(order,hash,Key+".json");
         Save(j,order,index>0);
         RequireOrder(order);token.ThrowIfCancellationRequested();
         await execute(step.Input,receipt.OperationId,token).ConfigureAwait(false);
@@ -138,9 +144,27 @@ public sealed class OrvilleNormalDialogue
     {
         ArgumentNullException.ThrowIfNull(observe);token.ThrowIfCancellationRequested();
         using var lease=new FileStream(Key+".lock",FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
-        var order=RequireOrder();var j=Read(order);
+        var order=RequireOrder();var j=Read(order,orders.HasActiveDialogue(order,hash,Key+".json"));
         if(!Pending(j))throw new InvalidOperationException("No pending dialogue intent.");
         return await Confirm(j,order,observe,OrvilleStepOutcome.Reconciled,token).ConfigureAwait(false);
+    }
+    /// <summary>Read-only completion candidate: all steps observed, fresh gate boundary,
+    /// then independently verify online flag and caller-provisioned code. Does not publish
+    /// code or advance order. Callback provenance remains a downstream responsibility.</summary>
+    public async Task<DodoSessionEvidence> VerifyCompletionAsync(Func<CancellationToken,Task<OrvilleObservation>> observe,
+        DodoSessionVerifier verifier,string expectedCode,CancellationToken token=default)
+    {
+        ArgumentNullException.ThrowIfNull(observe);ArgumentNullException.ThrowIfNull(verifier);
+        if(!DodoSessionVerifier.IsValidCode(expectedCode))throw new ArgumentException("Expected five-character Dodo code required.");
+        token.ThrowIfCancellationRequested();
+        using var lease=new FileStream(Key+".lock",FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
+        var order=RequireOrder();var j=Read(order,orders.HasActiveDialogue(order,hash,Key+".json"));
+        if(Pending(j)||j.Steps.Length!=plan.Length)throw new InvalidOperationException("Dialogue has unresolved or incomplete steps.");
+        _=await Observe(j,order,"ui.gate-active",observe,token).ConfigureAwait(false);
+        var evidence=await verifier.VerifyAsync(order.DeviceIdentity,expectedCode,token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();RequireOrder(order);
+        if(evidence.Verified)orders.CompleteDialogue(order,hash,Key+".json",evidence);
+        return evidence;
     }
     private async Task<OrvilleDialogueJournal> Confirm(OrvilleDialogueJournal j,OrderCheckpointRecord order,
         Func<CancellationToken,Task<OrvilleObservation>> observe,OrvilleStepOutcome outcome,CancellationToken token)

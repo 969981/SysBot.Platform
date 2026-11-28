@@ -78,8 +78,46 @@ public sealed class OrvilleNormalDialogueTests
         var alternate=new[]{Plan[0] with{Input=OrvilleNormalInput.B},Plan[1]};
         Assert.ThrowsAsync<InvalidDataException>(async()=>{await Driver(alternate).ExecuteNextAsync(Sequence(),Never);});
         var r=orders.Load("order")!;
-        orders.CountRecovery(r.OrderId,r.DeviceIdentity,r.Revision,3,"other recovery");
+        Assert.Throws<InvalidOperationException>(()=>orders.CountRecovery(r.OrderId,r.DeviceIdentity,r.Revision,3,"other recovery"));
+        Assert.Throws<InvalidOperationException>(()=>orders.Advance(r.OrderId,r.DeviceIdentity,r.Revision,DeliveryCheckpoint.DeliveryInProgress,"bypass"));
+        Assert.That(orders.Load("order"),Is.EqualTo(r));
+    }
+    private static DodoSessionVerifier Verifier(byte online=1,string code="AB123")=>new(
+        _=>Task.FromResult<string?>("device"),_=>Task.FromResult(new[]{online}),_=>Task.FromResult(System.Text.Encoding.ASCII.GetBytes(code)));
+    [Test] public async Task CompleteJournalRequiresFreshDodoBeforeCheckpointAdvance(){
+        await Driver().ExecuteNextAsync(Sequence(At("ui.orville"),At("ui.fixture-menu")),(b,id,t)=>Task.CompletedTask);
+        Assert.ThrowsAsync<InvalidOperationException>(async()=>{await Driver().VerifyCompletionAsync(Sequence(),Verifier(),"AB123");});
+        await Driver().ExecuteNextAsync(Sequence(At("ui.fixture-menu"),At("ui.gate-active")),(b,id,t)=>Task.CompletedTask);
+        var r=orders.Load("order")!;
+        Assert.Throws<InvalidOperationException>(()=>orders.Advance(r.OrderId,r.DeviceIdentity,r.Revision,DeliveryCheckpoint.DeliveryInProgress,"bypass"));
+        var wrong=await Driver().VerifyCompletionAsync(Sequence(At("ui.gate-active")),Verifier(code:"ZZ999"),"AB123");
+        Assert.That(wrong.Verified,Is.False);
+        Assert.Throws<InvalidOperationException>(()=>new OrderCheckpointStore(Path.Combine(root,"orders")).Advance(r.OrderId,r.DeviceIdentity,r.Revision,DeliveryCheckpoint.DeliveryInProgress,"bypass"));
+        var inactive=await Driver().VerifyCompletionAsync(Sequence(At("ui.gate-active")),Verifier(0),"AB123");
+        Assert.That(inactive.Verified,Is.False);
+        var ok=await Driver().VerifyCompletionAsync(Sequence(At("ui.gate-active")),Verifier(),"AB123");
+        Assert.That(ok.Verified,Is.True);
+        Assert.That(orders.Load("order"),Is.EqualTo(r));
+        Assert.ThrowsAsync<InvalidOperationException>(async()=>{await Driver().ExecuteNextAsync(Sequence(),Never);});
+        var next=orders.Advance(r.OrderId,r.DeviceIdentity,r.Revision,DeliveryCheckpoint.DeliveryInProgress,"verified by caller");
+        Assert.That(next.Checkpoint,Is.EqualTo(DeliveryCheckpoint.DeliveryInProgress));
+    }
+    [Test] public void ActiveGuardSurvivesLostAckAndMissingJournal(){
+        Assert.ThrowsAsync<IOException>(async()=>{await Driver().ExecuteNextAsync(Sequence(At("ui.orville")),(b,id,t)=>throw new IOException("lost"));});
+        var r=orders.Load("order")!;
+        File.Delete(Directory.GetFiles(Journal,"*.json").Single());
         Assert.ThrowsAsync<InvalidDataException>(async()=>{await Driver().ExecuteNextAsync(Sequence(),Never);});
+        Assert.ThrowsAsync<InvalidDataException>(async()=>{await Driver().ReconcilePendingAsync(Sequence());});
+        var alternate=new OrvilleNormalDialogue(Path.Combine(root,"alternate"),orders,device,Plan);
+        Assert.ThrowsAsync<InvalidDataException>(async()=>{await alternate.ExecuteNextAsync(Sequence(),Never);});
+        Assert.Throws<InvalidOperationException>(()=>orders.Advance(r.OrderId,r.DeviceIdentity,r.Revision,DeliveryCheckpoint.DeliveryInProgress,"bypass"));
+    }
+    [Test] public void CorruptGuardBlocksOrdinaryCheckpointMutation(){
+        Assert.ThrowsAsync<IOException>(async()=>{await Driver().ExecuteNextAsync(Sequence(At("ui.orville")),(b,id,t)=>throw new IOException("lost"));});
+        File.WriteAllText(Directory.GetFiles(Path.Combine(root,"orders"),"*.dialogue").Single(),"{");
+        var r=orders.Load("order")!;
+        Assert.Throws<System.Text.Json.JsonException>(()=>orders.Advance(r.OrderId,r.DeviceIdentity,r.Revision,DeliveryCheckpoint.DeliveryInProgress,"bypass"));
+        Assert.ThrowsAsync<System.Text.Json.JsonException>(async()=>{await Driver().ExecuteNextAsync(Sequence(),Never);});
     }
     [Test] public void RejectsCyclicOrUnboundedPlan(){
         Assert.Throws<ArgumentException>(()=>Driver([new("ui.orville",OrvilleNormalInput.A,"ui.orville"),Plan[0],Plan[1]]));
