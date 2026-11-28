@@ -74,6 +74,17 @@ jobs:
             "$RUNNER_TEMP/trace-$side" > "$RUNNER_TEMP/wire-audit/$side.trace"
           done
           python3 scripts/audit_legacy_protocol.py "$RUNNER_TEMP/wire-audit/baseline.trace" "$RUNNER_TEMP/wire-audit/candidate.trace" "$RUNNER_TEMP/wire-audit/audit.json"
+      - name: Execute production RC3 memory and pointer handlers in all variants
+        shell: bash
+        run: |
+          set -euo pipefail
+          src=firmware/botbase/sys-botbase/source
+          tests=firmware/botbase/tests
+          for flags in '0 0' '1 0' '1 1'; do
+            read -r fast merge <<< "$flags"
+            cc -std=c11 -Wall -Wextra -Werror -DBOTBASE_FAST_READS="$fast" -DBOTBASE_MERGE_READS="$merge" -I "$tests/native_access_mock" -I "$src" "$tests/native_access_tests.c" "$src/legacy_read_context.c" "$src/legacy_read_plan.c" "$src/domain_memory.c" "$src/domain_pointer.c" "$src/read_buffer.c" "$src/response.c" "$src/wire.c" -o "$RUNNER_TEMP/native-access-$fast-$merge"
+            "$RUNNER_TEMP/native-access-$fast-$merge" | tee "$RUNNER_TEMP/wire-audit/native-access-$fast-$merge.log"
+          done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
