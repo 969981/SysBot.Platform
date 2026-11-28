@@ -331,7 +331,8 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
             byte[] data = await FlexRead(token).ConfigureAwait(false);
             if (data.Length == 0 || data[^1] != (byte)'\n')
                 throw new IOException("Incomplete sys-botbase PixelPeek response.");
-            return Decoder.ConvertHexByteStringToBytes(data);
+            if ((data.Length - 1) % 2 != 0) throw new InvalidDataException("Odd-length screenshot HEX frame.");
+            return TcpFrameCodec.DecodeHex(data, (data.Length - 1) / 2);
         }
         catch (Exception ex)
         {
@@ -383,6 +384,12 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
     // Explicit experimental-firmware diagnostic. Keep the ordinary text limit unchanged.
     public Task<byte[]> GetReadPerfLineAsync(CancellationToken token) =>
         ReadRawBounded(System.Text.Encoding.ASCII.GetBytes("getReadPerf\r\n"), 1024, 1024, token);
+
+    internal Task<byte[]> QueryBoundedLineAsync(byte[] command, int maxLength, CancellationToken token)
+    {
+        if (maxLength <= 0 || maxLength > 262145) throw new ArgumentOutOfRangeException(nameof(maxLength));
+        return ReadRawBounded(command, maxLength, maxLength, token);
+    }
 
     private async Task<byte[]> ReadRawBounded(byte[] command, int length, int maxLength, CancellationToken token)
     {

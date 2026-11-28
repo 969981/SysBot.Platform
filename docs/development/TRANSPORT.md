@@ -17,3 +17,6 @@ TCP 完整短 LF 帧可报错后保持同步；不完整帧、超时、尾随数
 首轮提交 3cf721de3bb1916cd44f297496092e54ae5e5ea8 的 push CI（46099371217）五项全部通过；后续补强提交需重新验收。新增 codec/USB 分片模拟、TCP 同步 loopback、profile、编码 golden vectors 和安全拒绝测试。USB 测试当前为帧级 fake reader，不是完整 fake endpoint 或实机测试。完整逐命令错误契约、参数类型/边界规范、响应类型强类型化、全量响应/异常 golden vectors、适配器所有非内存命令完整参数验证、统一生命周期竞态审计、真实 USB 重新枚举以及设备端能力查询仍需分阶段闭合。不得将编码覆盖率作为全部功能验收。
 
 补强：53 条命令各自具备 TCP/USB 请求编码 golden vector；统一入口固定长度内存查询会检查请求长度、地址范围、指针链数量/格式及预期响应长度。TCP HEX 解码避免中间字符串分配。旧接口仍保留，完整真实设备语义不由编码测试证明。
+
+## Typed SDK and USB endpoint
+See [CLIENT.md](CLIENT.md) for response types, facade, fake USB endpoint and limitations. Previous baseline CI passed; new changes require fresh CI.

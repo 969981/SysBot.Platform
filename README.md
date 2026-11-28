@@ -19,3 +19,5 @@
 
 - [统一通讯层与协议开发](docs/development/TRANSPORT.md)
 - [生成的命令参考](docs/protocol/reference.md)
+
+- [Typed SwitchClient and USB endpoint guide](docs/development/CLIENT.md)

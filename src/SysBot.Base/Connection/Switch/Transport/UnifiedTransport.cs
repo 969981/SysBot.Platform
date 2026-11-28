@@ -54,6 +54,7 @@ public interface ISwitchTransport
     Task SendAsync(byte[] command, bool allowMutation, CancellationToken token);
     Task<byte[]> QueryAsync(byte[] command, bool allowMutation, CancellationToken token);
     Task<byte[]> QueryBytesAsync(byte[] command, int expectedBytes, CancellationToken token);
+    Task<byte[]> CaptureScreenAsync(CancellationToken token) => throw new NotSupportedException();
 }
 
 /// <summary>Adapter over the existing transaction engines; no automatic probing or replay.
@@ -69,6 +70,11 @@ public sealed class SwitchTransport : ISwitchTransport
         if (config.UseCRLF != Capabilities.UseCRLF)
             throw new ArgumentException("Firmware profile and transport differ.", nameof(profile));
         connection = config.CreateAsynchronous();
+    }
+    public SwitchTransport(SwitchUSBAsync usb)
+    {
+        connection = usb ?? throw new ArgumentNullException(nameof(usb));
+        Capabilities = new(BotbaseProfile.KoiUsb25);
     }
     public BotbaseCapabilities Capabilities { get; }
     public bool Connected => connection.Connected &&
@@ -113,10 +119,34 @@ public sealed class SwitchTransport : ISwitchTransport
     public Task<byte[]> QueryAsync(byte[] command, bool allowMutation, CancellationToken token)
     {
         string name = Validate(command, true, allowMutation);
-        if (name is "peek" or "peekAbsolute" or "peekMain" or "peekMulti" or "peekAbsoluteMulti" or "peekMainMulti" or "pointerPeek" or "pointerPeekMulti" or "pixelPeek" or "game")
+        if (name is "peek" or "peekAbsolute" or "peekMain" or "peekMulti" or "peekAbsoluteMulti" or "peekMainMulti" or "pointerPeek" or "pointerPeekMulti" or "pixelPeek")
             throw new NotSupportedException("Use a fixed-length memory query or a dedicated legacy SDK method; variable-sized metadata requires its own codec.");
+        if (name == "game")
+        {
+            string sub = Encoding.ASCII.GetString(command).TrimEnd('\r', '\n');
+            int max = sub switch
+            {
+                "game version" => 18, "game rating" => 16,
+                "game author" => 258, "game name" => 514,
+                "game icon" when Capabilities.UseCRLF => 262145,
+                "game icon" => throw new NotSupportedException("Koi USB icon length includes uninitialized tail."),
+                _ => throw new ArgumentException("Unknown game metadata field.")
+            };
+            return connection switch
+            {
+                SwitchSocketAsync tcp => tcp.QueryBoundedLineAsync(command, max, token),
+                SwitchUSBAsync usb => usb.ReadRaw(command, max, token),
+                _ => throw new NotSupportedException()
+            };
+        }
         return connection.ReadRaw(command, 256, token);
     }
+    public Task<byte[]> CaptureScreenAsync(CancellationToken token) => connection switch
+    {
+        SwitchSocketAsync tcp => tcp.PixelPeek(token),
+        SwitchUSBAsync usb => usb.PixelPeek(token),
+        _ => throw new NotSupportedException()
+    };
     public Task<byte[]> QueryBytesAsync(byte[] command, int expectedBytes, CancellationToken token)
     {
         string name = Validate(command, true, false);

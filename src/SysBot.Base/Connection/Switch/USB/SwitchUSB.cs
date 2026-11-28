@@ -1,5 +1,3 @@
-using LibUsbDotNet;
-using LibUsbDotNet.Main;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -12,21 +10,14 @@ namespace SysBot.Base;
 /// </summary>
 public abstract class SwitchUSB : IConsoleConnection
 {
-    private static readonly object _registry = new();
-
     private readonly object _sync = new();
+    private readonly IUsbEndpointChannel endpoint;
 
-    private readonly int Port;
+    protected SwitchUSB(int port) : this(port, new LibUsbEndpointChannel(port)) { }
 
-    private UsbEndpointReader? reader;
-
-    private UsbDevice? SwDevice;
-
-    private UsbEndpointWriter? writer;
-
-    protected SwitchUSB(int port)
+    protected SwitchUSB(int port, IUsbEndpointChannel endpoint)
     {
-        Port = port;
+        this.endpoint = endpoint ?? throw new ArgumentNullException(nameof(endpoint));
         Name = Label = $"USB-{port}";
     }
 
@@ -46,33 +37,15 @@ public abstract class SwitchUSB : IConsoleConnection
     {
         lock (_sync)
         {
-            if (Connected && SwDevice is { IsOpen: true }) return;
+            if (Connected && endpoint.IsOpen) return;
             Disconnect();
             try
             {
-                SwDevice = TryFindUSB() ?? throw new IOException("USB device not found.");
-                if (SwDevice is not IUsbDevice usb)
-                    throw new IOException("Device is using a WinUSB driver. Use libusbK and create a filter.");
-                if (!usb.UsbRegistryInfo.IsAlive) usb.ResetDevice();
-                if (usb.IsOpen) usb.Close();
-                usb.Open();
-                if (!usb.IsOpen) throw new IOException("USB device open failed.");
-                usb.SetConfiguration(1);
-                if (!usb.ClaimInterface(0))
-                {
-                    usb.ReleaseInterface(0);
-                    if (!usb.ClaimInterface(0)) throw new IOException("USB interface claim failed.");
-                }
-                reader = SwDevice.OpenEndpointReader(ReadEndpointID.Ep01);
-                writer = SwDevice.OpenEndpointWriter(WriteEndpointID.Ep01);
-                if (reader == null || writer == null) throw new IOException("USB endpoints unavailable.");
+                endpoint.Open();
+                if (!endpoint.IsOpen) throw new IOException("USB endpoint open failed.");
                 Connected = true;
             }
-            catch
-            {
-                Disconnect();
-                throw;
-            }
+            catch { Disconnect(); throw; }
         }
     }
 
@@ -81,20 +54,8 @@ public abstract class SwitchUSB : IConsoleConnection
         lock (_sync)
         {
             Connected = false;
-            try { reader?.Dispose(); } catch (Exception ex) { LogError(ex.Message); }
-            try { writer?.Dispose(); } catch (Exception ex) { LogError(ex.Message); }
-            reader = null;
-            writer = null;
-            try
-            {
-                if (SwDevice is { IsOpen: true } x)
-                {
-                    try { if (x is IUsbDevice usb) usb.ReleaseInterface(0); }
-                    finally { x.Close(); }
-                }
-            }
+            try { endpoint.Close(); }
             catch (Exception ex) { LogError(ex.Message); }
-            finally { SwDevice = null; }
         }
     }
 
@@ -179,14 +140,9 @@ public abstract class SwitchUSB : IConsoleConnection
 
     private byte[] ReadFrame(CancellationToken token)
     {
-        if (!Connected || reader == null) throw new IOException("USB device not connected.");
+        if (!Connected || !endpoint.IsOpen) throw new IOException("USB device not connected.");
         Thread.Sleep(1);
-        return UsbFrameCodec.ReadFrame((buffer, offset, count, timeout) =>
-        {
-            var ec = reader.Read(buffer, offset, Math.Min(reader.ReadBufferSize, count), timeout, out int n);
-            if (ec != ErrorCode.None) throw new IOException("USB read failed: " + UsbDevice.LastErrorString);
-            return n;
-        }, token: token);
+        return UsbFrameCodec.ReadFrame(endpoint.Read, token: token);
     }
 
     protected byte[] ReadMulti(ICommandBuilder b, IReadOnlyDictionary<ulong, int> offsetSizes, CancellationToken token = default)
@@ -235,39 +191,16 @@ public abstract class SwitchUSB : IConsoleConnection
         // Legacy USB payload excludes CR/LF, firmware inserts them.
         if (Array.IndexOf(buffer, (byte)'\n') >= 0 || Array.IndexOf(buffer, (byte)'\r') >= 0)
             throw new ArgumentException("USB commands must be one unterminated payload.", nameof(buffer));
-        if (!Connected || writer == null) throw new IOException("USB device not connected.");
+        if (!Connected || !endpoint.IsOpen) throw new IOException("USB device not connected.");
         try
         {
-            var ec = writer.Write(header, 2000, out int n);
-            if (ec != ErrorCode.None || n != header.Length) throw new IOException("USB request header short write.");
-            ec = writer.Write(buffer, 2000, out n);
-            if (ec != ErrorCode.None || n != buffer.Length) throw new IOException("USB request payload short write.");
+            int n = endpoint.Write(header, 2000);
+            if (n != header.Length) throw new IOException("USB request header short write.");
+            n = endpoint.Write(buffer, 2000);
+            if (n != buffer.Length) throw new IOException("USB request payload short write.");
             return n;
         }
         catch { Disconnect(); throw; }
-    }
-
-    private UsbDevice? TryFindUSB()
-    {
-        lock (_registry)
-        {
-            foreach (var device in UsbDevice.AllLibUsbDevices)
-            {
-                if (device is not UsbRegistry ur)
-                    continue;
-                if (ur.Vid != 0x057E)
-                    continue;
-                if (ur.Pid != 0x3000)
-                    continue;
-
-                ur.DeviceProperties.TryGetValue("Address", out var addr);
-                if (Port.ToString() != addr?.ToString())
-                    continue;
-
-                return ur.Device;
-            }
-        }
-        return null;
     }
 
 }

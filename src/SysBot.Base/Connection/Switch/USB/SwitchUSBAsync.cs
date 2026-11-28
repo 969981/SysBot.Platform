@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -14,8 +13,11 @@ namespace SysBot.Base;
 /// <remarks>
 /// Interactions are performed asynchronously.
 /// </remarks>
-public sealed class SwitchUSBAsync(int Port) : SwitchUSB(Port), ISwitchConnectionAsync
+public sealed class SwitchUSBAsync : SwitchUSB, ISwitchConnectionAsync
 {
+    public SwitchUSBAsync(int Port) : base(Port) { }
+    public SwitchUSBAsync(int port, IUsbEndpointChannel endpoint) : base(port, endpoint) { }
+
     internal Task<byte[]> QueryFixedBytesAsync(byte[] command, int length, CancellationToken token)
         => Task.Run(() => Exchange(command, token, length), token);
 
@@ -136,7 +138,6 @@ public sealed class SwitchUSBAsync(int Port) : SwitchUSB(Port), ISwitchConnectio
 
     public ValueTask<int> SendAsync(byte[] data, CancellationToken token)
     {
-        Debug.Assert(data.Length < MaximumTransferSize);
         var res = Task.Run(() => SendWithCancellation(data, token), token);
         return new ValueTask<int>(res);
     }

@@ -93,3 +93,6 @@ P2：CLI、多语言客户端、可控的增强协议、双通讯同时运行可
 
 ## 10. 统一通讯层阶段
 使用 docs/development/TRANSPORT.md 的边界与验收标准。原版 firmware/upstream 禁止修改；同步 TCP 复用异步事务引擎，USB 事务锁和分帧安全保持。静态 capability profile 不能冒充实机检测。所有新增命令仅编码时不得标记为运行支持，clock 查询也需要明确授权。协议文档由 scripts/generate_protocol_docs.py 生成并由 CI 校验。
+
+## Typed client / USB endpoint
+Use docs/development/CLIENT.md. Preserve legacy interfaces. Tests must exercise the production USB transaction engine via IUsbEndpointChannel; no physical device in CI. Typed APIs reject known defective response shapes and never claim write acknowledgement.

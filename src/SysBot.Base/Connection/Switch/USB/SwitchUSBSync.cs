@@ -9,8 +9,11 @@ namespace SysBot.Base;
 /// <remarks>
 /// Interactions are performed synchronously.
 /// </remarks>
-public sealed class SwitchUSBSync(int Port) : SwitchUSB(Port), ISwitchConnectionSync
+public sealed class SwitchUSBSync : SwitchUSB, ISwitchConnectionSync
 {
+    public SwitchUSBSync(int Port) : base(Port) { }
+    public SwitchUSBSync(int port, IUsbEndpointChannel endpoint) : base(port, endpoint) { }
+
     public ulong GetHeapBase()
     {
         byte[] baseBytes = Exchange(SwitchCommand.GetHeapBase(false), expectedBytes: 8);
