@@ -28,6 +28,8 @@ bool handle_connection(void);
 void handle_disconnect(void);
 bool usb = false;
 static bool binary_v2 = false;
+static bool dual_v2 = false;
+static bool usb_initialized=false, socket_initialized=false;
 int fd_count = 0;
 
 // we aren't an applet
@@ -124,7 +126,7 @@ void __appExit(void)
 int main(void)
 {
     if (!runtime_start()) return 1;
-    if (binary_v2) sbp2MainLoop(usb);
+    if (binary_v2) sbp2MainLoop(usb,dual_v2);
     else if (usb) usbMainLoop();
     else wifiMainLoop();
     runtime_stop();
@@ -142,7 +144,8 @@ bool isUSB(void)
         if (fgets(str, sizeof(str), config)) str[strcspn(str, "\r\n")] = 0;
         fclose(config);
         strlwr(str);
-        binary_v2 = strcmp(str,"wifi2")==0 || strcmp(str,"usb2")==0;
+        dual_v2=strcmp(str,"dual2")==0;
+        binary_v2 = dual_v2 || strcmp(str,"wifi2")==0 || strcmp(str,"usb2")==0;
         if (strcmp(str,"wifi")==0 || strcmp(str,"wifi2")==0) return false;
     }
     return true;
@@ -152,23 +155,23 @@ bool handle_connection()
 {
     Result rc;
     usb = isUSB();
-    if (usb)
-        rc = usbCommsInitialize();
-    else rc = socketInitializeDefault();
-
+    bool ok=true;
+    if (usb || dual_v2) {
+        rc=usbCommsInitialize();usb_initialized=R_SUCCEEDED(rc);ok=usb_initialized;
+    }
+    if (ok && (!usb || dual_v2)) {
+        rc=socketInitializeDefault();socket_initialized=R_SUCCEEDED(rc);ok=socket_initialized;
+    }
     fsExit();
     fsdevUnmountAll();
-
-    if (R_FAILED(rc))
-        return false;
-    return true;
+    if(!ok)handle_disconnect();
+    return ok;
 }
 
 void handle_disconnect()
 {
-    if (usb)
-        usbCommsExit();
-    else socketExit();
+    if(usb_initialized){usbCommsExit();usb_initialized=false;}
+    if(socket_initialized){socketExit();socket_initialized=false;}
 }
 
 bool isConnectedToInternet(USBResponse* response)

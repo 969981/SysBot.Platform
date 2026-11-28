@@ -4,7 +4,7 @@ static uint32_t u32(const uint8_t* p) { return (uint32_t)p[0]|((uint32_t)p[1]<<8
 static uint64_t u64(const uint8_t* p) { return (uint64_t)u32(p)|((uint64_t)u32(p+4)<<32); }
 static void put32(uint8_t* p,uint32_t n) { for(unsigned i=0;i<4;i++)p[i]=(uint8_t)(n>>(8*i)); }
 static uint32_t caps(uint32_t value) {
-    value &= SBP2_READ_CAPS|SBP2_META_CAPS;
+    value &= SBP2_READ_CAPS|SBP2_META_CAPS|SBP2_CAP_DUAL_TRANSPORT;
     if(!(value&SBP2_CAP_READ_POINTER)) value &= ~SBP2_CAP_POINTER_PREFIX_REUSE;
     return value;
 }

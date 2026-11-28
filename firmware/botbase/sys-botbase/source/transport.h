@@ -4,7 +4,7 @@
 #include "response.h"
 void usbMainLoop(void);
 void wifiMainLoop(void);
-void sbp2MainLoop(bool usb_mode);
+void sbp2MainLoop(bool usb_mode,bool dual_mode);
 void botbase_dispatch_line(char* line);
 void botbase_send_text(const char* text);
 #endif

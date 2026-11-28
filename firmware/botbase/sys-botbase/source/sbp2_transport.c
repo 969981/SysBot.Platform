@@ -8,7 +8,9 @@
 #include <stdlib.h>
 #include "runtime.h"
 #include "util.h"
-#include "request_runtime.h"
+#include "request_scheduler.h"
+#include <fcntl.h>
+#include <arpa/inet.h>
 #include "memory_plan.h"
 #include "performance_metrics.h"
 
@@ -16,6 +18,9 @@
  * independently of the negotiated response cap; no raw request heap growth. */
 #define IO_CHUNK (16u*1024u)
 static atomic_uint_least32_t epoch_counter;
+static RequestScheduler scheduler;
+static Mutex scheduler_mutex;
+static bool dual_enabled;
 extern bool sbp2_device_read(void*,const Sbp2ReadPlan*,uint8_t*,size_t);
 
 typedef struct { bool usb; int fd; } Channel;
@@ -24,7 +29,7 @@ static bool exact(Channel c,void* data,size_t size,bool write)
     uint8_t* p=data;
     uint64_t started=armGetSystemTick();
     while(size) {
-        if(armTicksToNs(armGetSystemTick()-started)>5000000000ULL) return false;
+        if(atomic_load(&runtimeStopping) || armTicksToNs(armGetSystemTick()-started)>5000000000ULL) return false;
         size_t n=size>IO_CHUNK?IO_CHUNK:size;
         if(c.usb) {
             size_t got=write?usbCommsWrite(p,n):usbCommsRead(p,n);
@@ -44,12 +49,12 @@ static bool serve(Channel c)
     uint32_t epoch;
     DeviceSession device;
     if(!device_epoch_next(&epoch_counter,&epoch) ||
-       !device_session_open(&device,c.usb?DEVICE_USB:DEVICE_TCP,epoch,SBP2_READ_CAPS|SBP2_META_CAPS,SBP2_MAX_PAYLOAD))return false;
+       !device_session_open(&device,c.usb?DEVICE_USB:DEVICE_TCP,epoch,SBP2_READ_CAPS|SBP2_META_CAPS|(dual_enabled?SBP2_CAP_DUAL_TRANSPORT:0),SBP2_MAX_PAYLOAD))return false;
     while(!atomic_load(&runtimeStopping)) {
         uint8_t header[SBP2_HEADER_SIZE];
         if(!c.usb) {
             struct pollfd p={.fd=c.fd,.events=POLLIN};
-            int ready=poll(&p,1,-1);
+            int ready=poll(&p,1,30000); /* Reclaim idle client slots. */
             if(ready<0 && errno==EINTR)continue;
             if(ready<=0 || !(p.revents&POLLIN))break;
             if(!exact(c,header,sizeof(header),false))break;
@@ -67,8 +72,24 @@ static bool serve(Channel c)
         if(!exact(c,request.payload,request.length,false) || !request_received(&request,request.length)){
             request_release(&request);break;
         }
+        RequestTicket ticket={0};
+        mutexLock(&scheduler_mutex);
+        bool admitted=scheduler_submit(&scheduler,&ticket,request_response_capacity(&request));
+        mutexUnlock(&scheduler_mutex);
+        bool taken=false;
+        uint64_t queued=armGetSystemTick();
+        while(admitted && !atomic_load(&runtimeStopping) && armTicksToNs(armGetSystemTick()-queued)<5000000000ULL){
+            mutexLock(&scheduler_mutex);taken=scheduler_take(&scheduler,&ticket);mutexUnlock(&scheduler_mutex);
+            if(taken)break;
+            runtime_sleep(1000000);
+        }
+        if(!taken){
+            if(admitted){mutexLock(&scheduler_mutex);scheduler_release(&scheduler,&ticket);mutexUnlock(&scheduler_mutex);}
+            request_release(&request);break;
+        }
         uint64_t start=perf_now();
         bool ok=request_execute(&request,sbp2_device_read,NULL);
+        mutexLock(&scheduler_mutex);scheduler_complete(&scheduler,&ticket);mutexUnlock(&scheduler_mutex);
         ResponseContext* response=&request.response;
         if(header_value.command!=SBP2_CMD_GET_PERFORMANCE_METRICS)perf_record(PERF_DISPATCH,start,!ok || response->header.status!=0);
         if(ok) {
@@ -78,29 +99,80 @@ static bool serve(Channel c)
             perf_record(PERF_SINK,start,!ok);
         }
         request_release(&request);
+        mutexLock(&scheduler_mutex);scheduler_release(&scheduler,&ticket);mutexUnlock(&scheduler_mutex);
         if(!ok || device.protocol.closed)break;
     }
     device_session_close(&device);return false;
 }
-void sbp2MainLoop(bool usb_mode)
+/* Two fixed TCP client workers share a nonblocking listener. Every accepted
+ * socket belongs to one worker for its entire session. USB has its own worker.
+ * No transport thread owns the execution mutex while receiving/sending. */
+#define BINARY_THREAD_STACK 0x10000
+static int binary_listener=-1;
+static int open_listener(void)
 {
-    flashLed();
-    if(usb_mode) {
-        serve((Channel){true,-1});
-        /* USB has no reliable transport-generation event in usbComms. No
-         * scanning for a new Hello in an ambiguous stream. Reboot sysmodule. */
-        while(!atomic_load(&runtimeStopping))runtime_sleep(1000000000ULL);
-        return;
+    int fd=socket(AF_INET,SOCK_STREAM,0),yes=1;
+    if(fd<0)return -1;
+    struct sockaddr_in addr={.sin_family=AF_INET,.sin_port=htons(6000),.sin_addr.s_addr=INADDR_ANY};
+    if(setsockopt(fd,SOL_SOCKET,SO_REUSEADDR,&yes,sizeof(yes)) ||
+       fcntl(fd,F_SETFL,O_NONBLOCK)<0 || bind(fd,(struct sockaddr*)&addr,sizeof(addr)) || listen(fd,3)){
+        close(fd);return -1;
     }
-    int listener=setupServerSocket();
-    while(!atomic_load(&runtimeStopping)) {
-        int fd=accept(listener,NULL,NULL);
-        if(fd<0){runtime_sleep(1000000);continue;}
+    return fd;
+}
+static void tcp_worker(void* ignored)
+{
+    (void)ignored;
+    while(!atomic_load(&runtimeStopping)){
+        struct pollfd p={.fd=binary_listener,.events=POLLIN};
+        int ready=poll(&p,1,250);
+        if(ready<=0 || !(p.revents&POLLIN))continue;
+        int fd=accept(binary_listener,NULL,NULL);
+        if(fd<0)continue;
         struct timeval timeout={.tv_sec=5,.tv_usec=0};
-        if(setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&timeout,sizeof(timeout))==0 &&
+        if(fcntl(fd,F_SETFL,0)>=0 && setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&timeout,sizeof(timeout))==0 &&
            setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&timeout,sizeof(timeout))==0)
             serve((Channel){false,fd});
         close(fd);
     }
-    close(listener);
+}
+static void usb_worker(void* ignored)
+{
+    (void)ignored;
+    serve((Channel){true,-1});
+    /* Fault is isolated to USB until sysmodule restart. TCP remains available. */
+}
+void sbp2MainLoop(bool usb_mode,bool dual_mode)
+{
+    dual_enabled=dual_mode;
+    mutexInit(&scheduler_mutex);
+    if(!usb_mode || dual_mode){
+        binary_listener=open_listener();
+        if(binary_listener<0)return;
+    }
+    Thread workers[3];
+    bool created[3]={0},started[3]={0};
+    size_t count=dual_mode?3:usb_mode?1:2;
+    bool ok=true;
+    for(size_t i=0;i<count;i++){
+        bool use_usb=usb_mode && (!dual_mode || i==2);
+        Result rc=threadCreate(&workers[i],use_usb?usb_worker:tcp_worker,NULL,NULL,BINARY_THREAD_STACK,0x2C,-2);
+        if(R_FAILED(rc)){ok=false;break;}
+        created[i]=true;
+    }
+    if(ok)for(size_t i=0;i<count;i++){
+        Result rc=threadStart(&workers[i]);
+        if(R_FAILED(rc)){ok=false;break;}
+        started[i]=true;
+    }
+    if(ok){
+        flashLed();
+        while(!atomic_load(&runtimeStopping))runtime_sleep(100000000ULL);
+    }
+    atomic_store(&runtimeStopping,true);
+    for(size_t i=0;i<count;i++){
+        if(started[i])threadWaitForExit(&workers[i]);
+        if(created[i])threadClose(&workers[i]);
+    }
+    if(binary_listener>=0){close(binary_listener);binary_listener=-1;}
 }

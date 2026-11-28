@@ -36,11 +36,10 @@ bool request_received(RequestContext* r,size_t length)
     if(!r || r->state!=REQUEST_RECEIVING || length!=r->length || r->owner->protocol.closed)return false;
     r->state=REQUEST_READY;return true;
 }
-bool request_execute(RequestContext* r,Sbp2ReadBackend backend,void* context)
+size_t request_response_capacity(const RequestContext* r)
 {
-    if(!r || r->state!=REQUEST_READY || !r->owner || r->owner->protocol.closed)return false;
-    r->state=REQUEST_EXECUTING;
-    Sbp2Session* s=&r->owner->protocol;
+    if(!r || r->state!=REQUEST_READY || !r->owner || r->owner->protocol.closed)return 0;
+    const Sbp2Session* s=&r->owner->protocol;
     size_t cap=16;
     if(s->active && r->header.session_epoch==s->epoch && r->header.request_id>s->last_request) {
         if(r->header.command==SBP2_CMD_GET_DEVICE_IDENTITY && (s->capabilities&SBP2_CAP_DEVICE_IDENTITY))cap=SBP2_IDENTITY_SIZE;
@@ -48,6 +47,14 @@ bool request_execute(RequestContext* r,Sbp2ReadBackend backend,void* context)
         Sbp2ReadPlan plan;
         if(sbp2_read_plan(r->header.command,r->payload,r->length,s->max_payload,&plan) && plan.bytes>cap)cap=plan.bytes;
     }
+    return cap;
+}
+bool request_execute(RequestContext* r,Sbp2ReadBackend backend,void* context)
+{
+    size_t cap=request_response_capacity(r);
+    if(!cap)return false;
+    r->state=REQUEST_EXECUTING;
+    Sbp2Session* s=&r->owner->protocol;
     ResponseContext* out=&r->response;
     out->bytes=cap>sizeof(out->fallback)?memory_buffer_acquire(cap):NULL;
     out->leased=out->bytes!=NULL;

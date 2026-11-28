@@ -31,6 +31,7 @@ bool device_session_open(DeviceSession* device,DeviceChannel channel,uint32_t ep
 void device_session_close(DeviceSession* device);
 bool request_begin(RequestContext* request,DeviceSession* owner,const Sbp2Header* header);
 bool request_received(RequestContext* request,size_t length);
+size_t request_response_capacity(const RequestContext* request);
 bool request_execute(RequestContext* request,Sbp2ReadBackend backend,void* context);
 void request_release(RequestContext* request);
 #endif
