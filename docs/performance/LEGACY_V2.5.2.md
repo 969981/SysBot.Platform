@@ -31,3 +31,7 @@ PERF-18: native AArch64 NEON table lookup and interleaving with scalar tail/host
 ## Increment D — final SDK tasks and benchmark
 
 57ec776 passed all three CI runs 46111072471/46111076677/46111076655. PERF-22 direct Poke byte encoding and single allocation for CRLF append; pointer HEX uses runtime codec, no new mutation traffic. PERF-23 pooled screenshot frame buffer with bounded growth and direct span decode, unchanged initial delay, framing, max size and quarantine. PERF-24 standalone deadline CTS for uncancelable caller; linked CTS for cancelable caller; no unsafe CTS pooling or deadline merging. PERF-25 explicit TCP NoDelay/buffer options applied on fresh connect; default unchanged; loopback scenarios compare default/NoDelay/NoDelay+256KiB. PERF-26 optional SwitchClient facade metrics (read/query/send, includes queue/protocol time, last 1024 samples, no payload retention, sends not ACK); direct legacy socket methods not instrumented by this facade; validated screen capture is also recorded. CLI benchmark and benchmark-device adapted from V2.6 without new protocol commands; smoke tests and report validation in package CI, offline timing informational. See [benchmark guide](LEGACY_BENCHMARK.md). No real hardware performance evidence or official release.
+
+## Final acceptance
+
+See [LEGACY_ACCEPTANCE.md](LEGACY_ACCEPTANCE.md) for initial measured CI A/B results and new ApiCompat / wire parity gates. No hardware certification.
