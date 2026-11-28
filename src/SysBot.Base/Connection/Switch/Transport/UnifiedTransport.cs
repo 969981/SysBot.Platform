@@ -104,7 +104,8 @@ public sealed class SwitchTransport : ISwitchTransport
         }
         foreach (byte b in span)
             if (b < 32 || b > 126) throw new ArgumentException("Only one printable ASCII command is permitted.");
-        var name = Encoding.ASCII.GetString(span).Split(' ')[0];
+        int separator = span.IndexOf((byte)' ');
+        var name = Encoding.ASCII.GetString(separator < 0 ? span : span[..separator]);
         if (Capabilities.GetAvailability(name) != CommandAvailability.StaticCandidate)
             throw new NotSupportedException($"Command {name} unavailable in {Capabilities.Profile}.");
         if (Capabilities.ExpectsReply(name) != expectsReply)

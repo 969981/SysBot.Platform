@@ -130,7 +130,7 @@ public static partial class SwitchCommand
     /// <param name="crlf">Line terminator (unused by USB protocol)</param>
     /// <returns>Encoded command bytes</returns>
     public static byte[] PeekAbsoluteMulti(IReadOnlyDictionary<ulong, int> offsetSizeDictionary, bool crlf = true)
-        => Encode($"peekAbsoluteMulti{Encode(offsetSizeDictionary)}", crlf);
+        => EncodeRanges("peekAbsoluteMulti", offsetSizeDictionary, crlf);
 
     /// <summary>
     /// Requests the Bot to send <see cref="count"/> bytes from main <see cref="offset"/>.
@@ -149,7 +149,7 @@ public static partial class SwitchCommand
     /// <param name="crlf">Line terminator (unused by USB protocol)</param>
     /// <returns>Encoded command bytes</returns>
     public static byte[] PeekMainMulti(IReadOnlyDictionary<ulong, int> offsetSizeDictionary, bool crlf = true)
-        => Encode($"peekMainMulti{Encode(offsetSizeDictionary)}", crlf);
+        => EncodeRanges("peekMainMulti", offsetSizeDictionary, crlf);
 
     /// <summary>
     /// Requests the Bot to send concat bytes from offsets of sizes in the <see cref="offsetSizeDictionary"/> relative to the heap.
@@ -158,7 +158,7 @@ public static partial class SwitchCommand
     /// <param name="crlf">Line terminator (unused by USB protocol)</param>
     /// <returns>Encoded command bytes</returns>
     public static byte[] PeekMulti(IReadOnlyDictionary<ulong, int> offsetSizeDictionary, bool crlf = true)
-        => Encode($"peekMulti{Encode(offsetSizeDictionary)}", crlf);
+        => EncodeRanges("peekMulti", offsetSizeDictionary, crlf);
 
     /// <summary>
     /// Takes and sends a raw screenshot.
@@ -174,7 +174,7 @@ public static partial class SwitchCommand
     /// <param name="crlf">Line terminator (unused by USB protocol)</param>
     /// <returns>Encoded command bytes</returns>
     public static byte[] PointerAll(IEnumerable<long> jumps, bool crlf = true)
-        => Encode($"pointerAll{Encode(jumps)}", crlf);
+        => EncodeJumps("pointerAll", jumps, crlf);
 
     /// <summary>
     /// Requests the Bot to send <see cref="count"/> bytes from pointer traversals defined by <see cref="jumps"/>
@@ -184,7 +184,7 @@ public static partial class SwitchCommand
     /// <param name="crlf">Line terminator (unused by USB protocol)</param>
     /// <returns>Encoded command bytes</returns>
     public static byte[] PointerPeek(IEnumerable<long> jumps, int count, bool crlf = true)
-        => Encode($"pointerPeek {count}{Encode(jumps)}", crlf);
+        => EncodeJumps($"pointerPeek {count}", jumps, crlf);
 
     /// <summary>
     /// Sends the Bot <see cref="data"/> to be written to the offset at the end pointer traversals defined by <see cref="jumps"/>.
@@ -203,7 +203,7 @@ public static partial class SwitchCommand
     /// <param name="crlf">Line terminator (unused by USB protocol)</param>
     /// <returns>Encoded command bytes</returns>
     public static byte[] PointerRelative(IEnumerable<long> jumps, bool crlf = true)
-        => Encode($"pointerRelative{Encode(jumps)}", crlf);
+        => EncodeJumps("pointerRelative", jumps, crlf);
 
     /// <summary>
     /// Sends the Bot <see cref="data"/> to be written to <see cref="offset"/>.
@@ -297,6 +297,24 @@ public static partial class SwitchCommand
         Encoder.GetBytes(command.AsSpan(), bytes.AsSpan(0, length));
         bytes[length] = 13; bytes[length + 1] = 10;
         return bytes;
+    }
+
+    private static byte[] EncodeRanges(string prefix, IReadOnlyDictionary<ulong, int> ranges, bool crlf)
+    {
+        ArgumentNullException.ThrowIfNull(ranges, "source");
+        var builder = new StringBuilder(prefix);
+        foreach (var range in ranges)
+            builder.Append($" 0x{range.Key:X16} {range.Value}");
+        return Encode(builder.ToString(), crlf);
+    }
+
+    private static byte[] EncodeJumps(string prefix, IEnumerable<long> jumps, bool crlf)
+    {
+        ArgumentNullException.ThrowIfNull(jumps, "source");
+        var builder = new StringBuilder(prefix);
+        foreach (long jump in jumps)
+            builder.Append($" {jump}");
+        return Encode(builder.ToString(), crlf);
     }
 
     private static string Encode(IEnumerable<long> jumps)

@@ -40,7 +40,7 @@ internal static class BenchmarkCli
         try
         {
             var rows = new List<Sample>();
-            foreach (int size in new[] { 8, 32, 1024, 4096, 65536 })
+            foreach (int size in new[] { 8, 16, 17, 32, 64, 344, 448, 1024, 4096, 65536 })
             {
                 byte[] data = Pattern(size);
                 byte[] hex = Encoding.ASCII.GetBytes(Convert.ToHexString(data) + "\n");
@@ -76,14 +76,18 @@ internal static class BenchmarkCli
                     SwitchCommand.PeekMain(0x100,4096,true),
                     (client, token)=>client.Memory.ReadMainAsync(0x100,4096,token),stop.Token,tuning.Item2,tuning.Item3));
 #endif
+            byte[] multiCommand = SwitchCommand.PeekMainMulti(offsets,true);
+            rows.Add(Measure("multi_encode_only", multiCommand, iterations, () => SwitchCommand.PeekMainMulti(offsets,true), stop.Token));
             long[] jumps = [0x10, 0x20, 0x30];
+            byte[] pointerCommand = SwitchCommand.PointerPeek(jumps,32,true);
+            rows.Add(Measure("pointer_encode_only", pointerCommand, iterations, () => SwitchCommand.PointerPeek(jumps,32,true), stop.Token));
             rows.Add(await Loopback("tcp_sdk_pointer_read", Pattern(32), iterations,
                 SwitchCommand.PointerPeek(jumps, 32, true),
                 (client, token) => client.Pointer.ReadAsync(jumps, 32, token), stop.Token));
             string report = JsonSerializer.Serialize(new
             {
                 schema = 1, utc = DateTimeOffset.UtcNow, environment = "offline_simulation",
-                hardware_verified = false, read_only = true, warmup_iterations = 3,
+                hardware_verified = false, read_only = true, warmup_iterations = 32,
                 runtime = RuntimeInformation.FrameworkDescription, os = RuntimeInformation.OSDescription,
                 architecture = RuntimeInformation.ProcessArchitecture.ToString(),
                 sdk_build = typeof(SwitchClient).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false).OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion, results = rows
@@ -125,7 +129,7 @@ internal static class BenchmarkCli
     }
     private static Sample Measure(string scenario, byte[] expected, int iterations, Func<byte[]> read, CancellationToken token)
     {
-        for (int i = 0; i < 3; i++) Verify(read(), expected);
+        for (int i = 0; i < 32; i++) Verify(read(), expected);
         var times = new double[iterations];
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < iterations; i++)
@@ -142,7 +146,7 @@ internal static class BenchmarkCli
         Func<SwitchClient, CancellationToken, Task<byte[]>> read, CancellationToken token, bool noDelay = false, int? socketBuffer = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(45));
+        timeout.CancelAfter(TimeSpan.FromSeconds(90));
         var ct = timeout.Token;
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -163,7 +167,7 @@ internal static class BenchmarkCli
             byte[] frame = Encoding.ASCII.GetBytes(Convert.ToHexString(expected) + "\n");
             var server = Task.Run(async () =>
             {
-                for (int i = 0; i < iterations + 3; i++)
+                for (int i = 0; i < iterations + 32; i++)
                 {
                     string? received = await reader.ReadLineAsync(ct);
                     if (received != expectedCommand) throw new InvalidDataException("Unexpected simulator command: " + received);
@@ -172,7 +176,7 @@ internal static class BenchmarkCli
             }, ct);
             try
             {
-                for (int i = 0; i < 3; i++) Verify(await read(client, ct), expected);
+                for (int i = 0; i < 32; i++) Verify(await read(client, ct), expected);
                 var times = new double[iterations];
                 for (int i = 0; i < iterations; i++)
                 {

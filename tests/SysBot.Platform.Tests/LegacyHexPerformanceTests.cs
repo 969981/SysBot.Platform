@@ -17,6 +17,9 @@ public sealed class LegacyHexPerformanceTests
     [TestCase(31)]
     [TestCase(32)]
     [TestCase(33)]
+    [TestCase(448)]
+    [TestCase(511)]
+    [TestCase(512)]
     [TestCase(4097)]
     [TestCase(1048576)]
     public void RuntimeDecoderMatchesAllByteValuesAndMixedCase(int count)

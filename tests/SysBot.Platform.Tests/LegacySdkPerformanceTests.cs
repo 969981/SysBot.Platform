@@ -1,5 +1,8 @@
 using System;
 using System.Linq;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Threading;
 using System.Text;
 using System.Threading.Tasks;
 using NUnit.Framework;
@@ -22,6 +25,45 @@ public sealed class LegacySdkPerformanceTests
         byte[] first=SwitchCommand.GetBotbaseVersion(crlf); first[0]=0;
         Assert.That(SwitchCommand.GetBotbaseVersion(crlf),Is.EqualTo(Encoding.ASCII.GetBytes("getVersion"+suffix)));
     }
+    [TestCase(false)]
+    [TestCase(true)]
+    public void MultiAndPointerEncodingPreserveOrderCultureAndSignedBounds(bool crlf)
+    {
+        var ranges = new Dictionary<ulong,int> { [ulong.MaxValue]=1, [0]=448, [0xAB]=16 };
+        var chain = new long[] { long.MinValue, 0, 17, long.MaxValue };
+        string suffix=crlf?"\r\n":"";
+        string body=string.Concat(ranges.Select(z=>$" 0x{z.Key:X16} {z.Value}"));
+        Assert.That(SwitchCommand.PeekMainMulti(ranges,crlf),Is.EqualTo(Encoding.ASCII.GetBytes("peekMainMulti"+body+suffix)));
+        Assert.That(SwitchCommand.PeekMulti(ranges,crlf),Is.EqualTo(Encoding.ASCII.GetBytes("peekMulti"+body+suffix)));
+        Assert.That(SwitchCommand.PeekAbsoluteMulti(ranges,crlf),Is.EqualTo(Encoding.ASCII.GetBytes("peekAbsoluteMulti"+body+suffix)));
+        string jumps=string.Concat(chain.Select(z=>$" {z}"));
+        Assert.That(SwitchCommand.PointerPeek(chain,32,crlf),Is.EqualTo(Encoding.ASCII.GetBytes("pointerPeek 32"+jumps+suffix)));
+        Assert.That(SwitchCommand.PointerAll(chain,crlf),Is.EqualTo(Encoding.ASCII.GetBytes("pointerAll"+jumps+suffix)));
+        Assert.That(SwitchCommand.PointerRelative(chain,crlf),Is.EqualTo(Encoding.ASCII.GetBytes("pointerRelative"+jumps+suffix)));
+    }
+
+    [Test]
+    public async Task MetricsRingIsBoundedAndDisabledDoesNotRecord()
+    {
+        var ep=new FakeUsbEndpoint{Respond=_=>new byte[]{1,2},ReadFragment=4};
+        var usb=new SwitchUSBAsync(1,ep);
+        usb.ConfigureReadPerformance(BotbaseProfile.PlatformUsb1,skipReadDelay:true);
+        using var c=new SwitchClient(new SwitchTransport(usb,BotbaseProfile.PlatformUsb1));
+        c.Connect();
+        for(int i=0;i<100;++i) await c.Memory.ReadMainAsync(0,2);
+        Assert.That(c.Performance.Snapshot().Operations,Is.Zero);
+        c.Performance.Enabled=true;
+        for(int i=0;i<1100;++i) Assert.That(await c.Memory.ReadMainAsync(0,2),Is.EqualTo(new byte[]{1,2}));
+        var stats=c.Performance.Snapshot();
+        Assert.That(stats.Operations,Is.EqualTo(1100));
+        Assert.That(stats.SampleCount,Is.EqualTo(1024));
+        Assert.That(stats.ResponseBytes,Is.EqualTo(2200));
+        Assert.That(stats.Failures,Is.Zero);
+        c.Performance.Enabled=false;
+        await c.Memory.ReadMainAsync(0,2);
+        Assert.That(c.Performance.Snapshot().Operations,Is.EqualTo(1100));
+    }
+
     [Test]
     public async Task MetricsAreOptInAndCountReadOnlyQueries()
     {

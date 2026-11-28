@@ -6,57 +6,70 @@ namespace SysBot.Base;
 
 internal static class WireArguments
 {
-    private static ulong Unsigned(string text)
+    private static ulong Unsigned(ReadOnlySpan<char> text)
     {
         if (text.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
-            return ulong.Parse(text.AsSpan(2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
+            return ulong.Parse(text[2..], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
         return ulong.Parse(text, NumberStyles.None, CultureInfo.InvariantCulture);
     }
 
-    private static int Length(string value)
+    private static int Length(ReadOnlySpan<char> value)
     {
         ulong n = Unsigned(value);
         if (n == 0 || n > TransportBounds.MaxFrameBytes) throw new ArgumentOutOfRangeException(nameof(value));
         return (int)n;
     }
 
-    private static void Jump(string value)
+    private static void Jump(ReadOnlySpan<char> value)
     {
-        // The SDK's native pointer encoder emits signed decimal values. Raw hex
-        // jumps are deliberately not accepted by this strict adapter yet.
         if (!long.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out _))
             throw new ArgumentException("Pointer jumps must be signed decimal.");
     }
 
     internal static void ValidateFixedRead(byte[] command, string name, int expected)
     {
-        string[] args = Encoding.ASCII.GetString(command).TrimEnd('\r', '\n').Split(' ');
+        ReadOnlySpan<char> line = Encoding.ASCII.GetString(command).AsSpan().TrimEnd("\r\n".AsSpan());
+        var args = line.Split(' ');
+        args.MoveNext(); // command name already validated by transport
         int total = 0;
         if (name is "pointerPeek" or "pointerPeekMulti")
         {
-            int start = 1, chains = 0;
-            for (int i = 1; i <= args.Length; i++)
+            int chains = 0, width = 0;
+            Span<Range> fields = stackalloc Range[65];
+            while (true)
             {
-                if (i != args.Length && args[i] != "*") continue;
-                int count = i - start;
-                if (count < 3 || count > 65 || ++chains > (name == "pointerPeek" ? 1 : 40))
+                bool more = args.MoveNext();
+                if (more && !line[args.Current].SequenceEqual("*"))
+                {
+                    if (width == fields.Length) throw new ArgumentException("Invalid pointer chain count or width.");
+                    fields[width++] = args.Current;
+                    continue;
+                }
+                if (width < 3 || ++chains > (name == "pointerPeek" ? 1 : 40))
                     throw new ArgumentException("Invalid pointer chain count or width.");
-                total = checked(total + Length(args[start]));
-                for (int j = start + 1; j < i; j++) Jump(args[j]);
-                start = i + 1;
+                total = checked(total + Length(line[fields[0]]));
+                for (int k = 1; k < width; k++) Jump(line[fields[k]]);
+                if (!more) break;
+                width = 0;
             }
         }
         else
         {
             bool multi = name.EndsWith("Multi", StringComparison.Ordinal);
-            if (args.Length < 3 || args.Length % 2 == 0 || (!multi && args.Length != 3))
-                throw new ArgumentException("Invalid memory argument count.");
             var type = name.StartsWith("peekAbsolute", StringComparison.Ordinal) ? SwitchOffsetType.Absolute :
                 name.StartsWith("peekMain", StringComparison.Ordinal) ? SwitchOffsetType.Main : SwitchOffsetType.Heap;
-            for (int i = 1; i < args.Length; i += 2)
+            // Count first: preserve argument-count rejection before parsing addresses.
+            int count = 0;
+            var check = line.Split(' ');
+            check.MoveNext();
+            while (check.MoveNext()) ++count;
+            if (count < 2 || count % 2 != 0 || (!multi && count != 2))
+                throw new ArgumentException("Invalid memory argument count.");
+            while (args.MoveNext())
             {
-                ulong address = Unsigned(args[i]);
-                int length = Length(args[i + 1]);
+                ulong address = Unsigned(line[args.Current]);
+                args.MoveNext();
+                int length = Length(line[args.Current]);
                 TransportBounds.ValidateMemoryRange(type, address, length);
                 total = checked(total + length);
             }

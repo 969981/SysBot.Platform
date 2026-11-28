@@ -81,6 +81,9 @@ public static class UsbFrameCodec
         return size;
     }
 
+    private static readonly double TimestampMilliseconds = 1000d / Stopwatch.Frequency;
+    private static double ElapsedMilliseconds(long started) => (Stopwatch.GetTimestamp() - started) * TimestampMilliseconds;
+
     private static void Exact(Func<byte[], int, int, int, int> read, byte[] target, int length, long started,
         int timeoutMs, CancellationToken token)
     {
@@ -88,14 +91,14 @@ public static class UsbFrameCodec
         while (offset < length)
         {
             token.ThrowIfCancellationRequested();
-            int remaining = timeoutMs - (int)Math.Min(Stopwatch.GetElapsedTime(started).TotalMilliseconds, int.MaxValue);
+            int remaining = timeoutMs - (int)Math.Min(ElapsedMilliseconds(started), int.MaxValue);
             if (remaining <= 0) throw new TimeoutException("USB frame deadline exceeded.");
             int n = read(target, offset, length - offset, remaining);
             if (n <= 0 || n > length - offset) throw new IOException("Invalid USB transfer progress.");
             offset += n;
         }
         token.ThrowIfCancellationRequested();
-        if (Stopwatch.GetElapsedTime(started).TotalMilliseconds >= timeoutMs)
+        if (ElapsedMilliseconds(started) >= timeoutMs)
             throw new TimeoutException("USB frame deadline exceeded.");
     }
     public static byte[] RequireLength(byte[] data, int length)
@@ -119,20 +122,24 @@ public static class TcpFrameCodec
         return bytes;
     }
 
-    internal static void DecodeHexInto(ReadOnlySpan<byte> frame, Span<byte> destination, string commandName)
+    internal static void DecodeHexInto(ReadOnlySpan<byte> frame, Span<byte> destination, string? commandName)
     {
         if (destination.Length > TransportBounds.MaxFrameBytes || frame.Length != checked(destination.Length * 2 + 1) || frame[^1] != (byte)'\n')
             throw new InvalidDataException("Unexpected TCP hex frame length or missing LF.");
         DecodePayload(frame, destination, commandName);
     }
 
+    private const int ScalarHexMaxBytes = 16;
     private static void DecodePayload(ReadOnlySpan<byte> frame, Span<byte> bytes, string? commandName)
     {
         // .NET's UTF-8 HEX decoder selects vectorized implementations when supported.
         // The scalar path preserves the original exact bad-character diagnostic.
-        OperationStatus status = Convert.FromHexString(frame[..^1], bytes, out int consumed, out int written);
-        if (status == OperationStatus.Done && consumed == frame.Length - 1 && written == bytes.Length)
-            return;
+        if (bytes.Length > ScalarHexMaxBytes)
+        {
+            OperationStatus status = Convert.FromHexString(frame[..^1], bytes, out int consumed, out int written);
+            if (status == OperationStatus.Done && consumed == frame.Length - 1 && written == bytes.Length)
+                return;
+        }
 
         static int Nibble(byte ch)
         {

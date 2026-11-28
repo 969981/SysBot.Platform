@@ -51,19 +51,27 @@ public sealed class SwitchClient : IDisposable
     {
         Check();
         if (!allowMutation) throw new InvalidOperationException("This client is read-only.");
-        return Performance.Enabled ? Performance.ObserveSendAsync(() => transport.SendAsync(bytes, true, token)) : transport.SendAsync(bytes, true, token);
+        return Performance.Enabled ? ObserveSend(bytes, token) : transport.SendAsync(bytes, true, token);
     }
     private Task<byte[]> Query(byte[] bytes, CancellationToken token, bool mutation = false)
     {
         Check();
         if (mutation && !allowMutation) throw new InvalidOperationException("This client is read-only.");
-        return Performance.Enabled ? Performance.ObserveAsync(() => transport.QueryAsync(bytes, mutation && allowMutation, token)) : transport.QueryAsync(bytes, mutation && allowMutation, token);
+        return Performance.Enabled ? ObserveQuery(bytes, mutation, token) : transport.QueryAsync(bytes, mutation && allowMutation, token);
     }
     private Task<byte[]> Read(byte[] bytes, int count, CancellationToken token)
     {
         Check();
-        return Performance.Enabled ? Performance.ObserveAsync(() => transport.QueryBytesAsync(bytes, count, token)) : transport.QueryBytesAsync(bytes, count, token);
+        return Performance.Enabled ? ObserveRead(bytes, count, token) : transport.QueryBytesAsync(bytes, count, token);
     }
+    // Keep closure creation on the enabled branch, outside the default fast path.
+    private Task ObserveSend(byte[] bytes, CancellationToken token) =>
+        Performance.ObserveSendAsync(() => transport.SendAsync(bytes, true, token));
+    private Task<byte[]> ObserveQuery(byte[] bytes, bool mutation, CancellationToken token) =>
+        Performance.ObserveAsync(() => transport.QueryAsync(bytes, mutation && allowMutation, token));
+    private Task<byte[]> ObserveRead(byte[] bytes, int count, CancellationToken token) =>
+        Performance.ObserveAsync(() => transport.QueryBytesAsync(bytes, count, token));
+
     private static void ValidateWrite(SwitchOffsetType type, ulong address, int length)
     {
         TransportBounds.ValidateMemoryRange(type, address, length);
@@ -215,8 +223,10 @@ public sealed class SwitchClient : IDisposable
         public Task<byte[]> CaptureAsync(CancellationToken token = default)
         {
             // Keep the public Task-returning signature and async error behavior.
-            return c.Performance.Enabled ? c.Performance.ObserveAsync(() => CaptureCoreAsync(token)) : CaptureCoreAsync(token);
+            return c.Performance.Enabled ? ObserveCapture(token) : CaptureCoreAsync(token);
         }
+
+        private Task<byte[]> ObserveCapture(CancellationToken token) => c.Performance.ObserveAsync(() => CaptureCoreAsync(token));
 
         private async Task<byte[]> CaptureCoreAsync(CancellationToken token)
         {

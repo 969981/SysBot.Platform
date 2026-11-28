@@ -12,7 +12,8 @@ public sealed record SdkPerformanceSnapshot(long Operations, long Failures, long
 public sealed class PerformanceMetrics
 {
     private readonly object gate = new();
-    private readonly double[] samples = new double[1024];
+    private double[]? samples;
+    private const int SampleCapacity = 1024;
     private volatile bool enabled;
     private long operations, failures, bytes;
     private int cursor, count;
@@ -27,9 +28,10 @@ public sealed class PerformanceMetrics
             if (failure) failures++;
             bytes += size;
             total += ms;
-            samples[cursor] = ms;
-            cursor = (cursor + 1) % samples.Length;
-            count = Math.Min(count + 1, samples.Length);
+            var ring = samples ??= new double[SampleCapacity];
+            ring[cursor] = ms;
+            cursor = (cursor + 1) % ring.Length;
+            count = Math.Min(count + 1, ring.Length);
         }
     }
     internal Task<byte[]> ObserveAsync(Func<Task<byte[]>> action) => enabled ? ObserveCoreAsync(action) : action();
@@ -50,7 +52,7 @@ public sealed class PerformanceMetrics
     {
         lock (gate)
         {
-            var copy = samples.AsSpan(0,count).ToArray();
+            var copy = samples is null ? Array.Empty<double>() : samples.AsSpan(0,count).ToArray();
             Array.Sort(copy);
             double P(double q) => count == 0 ? 0 : copy[(int)Math.Ceiling(count*q)-1];
             return new(operations,failures,bytes,total,count,P(.50),P(.95),P(.99));

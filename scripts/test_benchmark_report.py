@@ -9,8 +9,9 @@ report = json.loads((root / "benchmark.json").read_text(encoding="utf-8"))
 assert report["schema"] == 1 and report["environment"] == "offline_simulation"
 assert report["hardware_verified"] is False and report["read_only"] is True
 rows = report["results"]
-expected = {(scenario, size) for scenario in ("tcp_hex_codec", "usb_frame_codec", "tcp_sdk_read") for size in (8, 32, 1024, 4096, 65536)}
+expected = {(scenario, size) for scenario in ("tcp_hex_codec", "usb_frame_codec", "tcp_sdk_read") for size in (8, 16, 17, 32, 64, 344, 448, 1024, 4096, 65536)}
 expected |= {("tcp_sdk_multi", 64), ("tcp_sdk_pointer_read", 32), ("tcp_nodelay", 4096), ("tcp_nodelay_256k", 4096), ("command_encode_only", len("pokeMain 0x0000000000000100 0x")+8192+2)}
+expected |= {("multi_encode_only", len("peekMainMulti"+ "".join(f" 0x{x:016X} 16" for x in (0x100,0x200,0x300,0x400))+"\r\n")), ("pointer_encode_only", len("pointerPeek 32 16 32 48\r\n"))}
 assert len(rows) == len(expected)
 assert {(r["scenario"], r["bytes"]) for r in rows} == expected
 for row in rows:

@@ -11,3 +11,5 @@ Phase C: 7928a37 three CI green; 33c546e push retry also green. Added per-sessio
 Phase D: 57ec776 full CI green. Implement PERF-22–26 initial scope, adapt offline/device benchmark, comparison script, tests, package CI and docs. Hardware and final compatibility audit pending; no merge or tag changes.
 
 Phase E: initial 0d879ec A/B push 46111646669 passed with exact source commits, 3 samples, command encode 7.51x P95, 64KiB HEX 3.73x, 64KiB loopback 2.93x; smaller cases mixed, no device claim. Add 100-sample comparison, Windows/Linux official ApiCompat and old binary consumer tests, immutable protocol source check and differential native host byte trace. New audit CI pending.
+
+PERF-27–34: 9c738f3 seven CI pass, ApiCompat no breaking changes, 102 old and 132 new tests on both OS, exact 202-line trace. 100-sample reports suggest small TCP and multi/pointer regression. Implement provisional scalar threshold, gated small-frame reuse, lazy diagnostics/metrics, command builder and span validation, monotonic USB deadline arithmetic, ABBA 1000-sample runner and bounded metrics loop; new CI pending, no performance claim.
