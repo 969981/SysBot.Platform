@@ -48,7 +48,7 @@ jobs:
               assert (x['ready'],x['motion'],x['release_count'],x['persisted_state'])==expected.pop(x['scenario'])
               assert x['resumed_proofs']==int(x['ready'])
           assert not expected
-          assert r['schema']==6 and len(r['airport_session_rows'])==3
+          assert r['schema']==7 and len(r['airport_session_rows'])==3
           expected={'success':(True,False,1,'Released'),'wrong-anchor':(False,False,0,'OwnedPaused'),'hid-ack-loss':(False,True,0,'OwnedPaused')}
           for x in r['airport_session_rows']:
               assert x['verified'] and x['jpeg_decoded'] and x['neutral'] and x['commit_count']==x['acquire_count']==x['motion_count']==1
@@ -68,6 +68,12 @@ jobs:
               assert x['verified'] and x['neutral'] and x['guard_blocked'] and x['memory_writes']==0
               assert (x['motion_count'],x['session_verified'],x['ack_lost'],x['online_reads'],x['code_reads'])==expected.pop(x['scenario'])
               assert (x['publications'],x['receipt_queries'],x['publication_ack_lost'])==(int(x['scenario']>=5),int(x['scenario']==6),x['scenario']==6)
+          assert not expected
+          assert len(r['visitor_rows'])==3
+          expected={1:('DepartureObserved',10,15,30,20),2:('ReconciliationRequired',10,15,30,20),3:('ReconciliationRequired',2,3,3,2)}
+          for x in r['visitor_rows']:
+              assert x['verified'] and x['order_unchanged'] and x['memory_writes']==x['hid_sequences']==0
+              assert (x['phase'],x['roster_reads'],x['scene_reads'],x['online_reads'],x['code_reads'])==expected.pop(x['scenario'])
           assert not expected
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

@@ -19,3 +19,6 @@ VisitorRosterVerifier is opt-in read-only host evidence. AcnhNativeAirportSessio
 - 021F3: independent delivery evidence, completion and cancellation receipts, no replay after unknown outcome, full CrossBot integration in downstream repo only with authorization.
 - 021D2: actual Orville menu classifier remains blocked on verified captures or ELF/UI evidence. No source-derived real menu IDs.
 - 022: physical Switch test required. hardware_verified=false.
+
+## Visitor native wire fixtures (report schema 7)
+Added three host USB protocol scenarios with synthetic 216-byte eight-slot roster, nonzero host slot, scene flag and Dodo values: complete single guest advisory arrival/departure, second guest after direction-ambiguous transition, changed roster between samples. Expected pointer roster/scene reads 10/15, 10/15, 2/3; online/code reads 30/20, 30/20, 3/2. All must be read-only, no HID and unchanged order revision. Actual physical layout, visitor identity and item delivery still unverified. No change to production firmware, test bridge only. CI pending.

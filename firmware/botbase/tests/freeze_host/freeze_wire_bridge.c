@@ -37,6 +37,11 @@ static uint8_t image[MAP_BYTES+32u];
 static uint64_t pid=1,title=7;
 static unsigned airport_case,scene_reads,screens,anchors,motions,hid_applies;
 static unsigned dodo_case,online_reads,code_reads,orville_case;
+static unsigned visitor_case,visitor_phase,visitor_reads;
+static void visitor_name(uint8_t* out,unsigned slot,const char* name){
+    size_t n=strlen(name);assert(slot<8&&n<=10);
+    for(size_t i=0;i<n;i++)out[slot*28+i*2]=(uint8_t)name[i];
+}
 static ControllerSession controller;
 static uint8_t jpeg_loading[SBP2_JPEG_CAP],jpeg_normal[SBP2_JPEG_CAP];
 static size_t jpeg_loading_size,jpeg_normal_size;
@@ -64,10 +69,19 @@ static bool airport_backend(const Sbp2ReadPlan* p,uint8_t* out,size_t n){
             return false;
         }
         case SBP2_CMD_READ_POINTER:{
-            Sbp2Pointer q;assert(sbp2_plan_pointer(p,0,&q)&&q.count==2&&q.jumps[0]==256&&q.length==n);
+            Sbp2Pointer q;assert(sbp2_plan_pointer(p,0,&q)&&q.count==2&&q.length==n);
             memset(out,0,n);
+            if(visitor_case&&q.jumps[0]==512&&q.jumps[1]==0&&n==216){
+                visitor_reads++;visitor_name(out,2,"Host");
+                if(visitor_phase==2||visitor_phase==3)visitor_name(out,0,"Guest");
+                if(visitor_case==2&&visitor_phase==4){visitor_name(out,0,"Guest");visitor_name(out,1,"Other");}
+                if(visitor_case==3&&visitor_reads%2==0)visitor_name(out,0,"Other");
+                return true;
+            }
+            assert(q.jumps[0]==256);
             if(q.jumps[1]==32&&n==4){
                 scene_reads++;
+                if(visitor_case){fo_put32(out,(visitor_phase==1||visitor_phase==3)?0xBE200000u:0xC0066666u);return true;}
                 if(motions){assert(freeze_thr_state==Pause);loading=!inside;
                     /* First post-motion scene is loading; later observations stable. */
                     if(inside)loading=false;
@@ -152,6 +166,7 @@ int bridge_init(void){
     memset(image,0,sizeof(image));writes=reads=attaches=detaches=commits=acquires=releases=dropped=backend_calls=0;
     scheduler=(RequestScheduler){0};epoch=drop_command=drop_op=0;corrupt=false;opened=false;pid=1;title=7;
     jpeg_loading_size=jpeg_normal_size=0;dodo_case=online_reads=code_reads=orville_case=0;
+    visitor_case=visitor_phase=visitor_reads=0;
     airport_case=scene_reads=screens=anchors=motions=hid_applies=0;controller=(ControllerSession){0};neutral=true;inside=loading=false;
     initFreezes();assert(freezes);freeze_worker_reset();
     assert(!pthread_create(&worker,NULL,run_worker,NULL));started=true;return 1;
@@ -159,6 +174,12 @@ int bridge_init(void){
 void bridge_airport(unsigned scenario){
     mutexLock(&freezeMutex);assert(started&&!opened&&scenario>=1&&scenario<=3);
     airport_case=scenario;title=UINT64_C(0x01006F8002326000);mutexUnlock(&freezeMutex);
+}
+void bridge_visitor(unsigned scenario){
+    mutexLock(&freezeMutex);assert(started&&!opened&&airport_case&&scenario>=1&&scenario<=3);visitor_case=scenario;mutexUnlock(&freezeMutex);
+}
+void bridge_visitor_phase(unsigned phase){
+    mutexLock(&freezeMutex);assert(started&&visitor_case&&phase<=4);visitor_phase=phase;mutexUnlock(&freezeMutex);
 }
 void bridge_orville(unsigned scenario){mutexLock(&freezeMutex);assert(started&&!opened&&airport_case&&scenario>=1&&scenario<=6);orville_case=scenario;mutexUnlock(&freezeMutex);}
 void bridge_dodo(unsigned scenario){mutexLock(&freezeMutex);assert(started&&!opened&&airport_case&&scenario>=1&&scenario<=5);dodo_case=scenario;mutexUnlock(&freezeMutex);}
@@ -215,7 +236,7 @@ uint64_t bridge_stat(int field){
         case 4:v=commits;break;case 5:v=acquires;break;case 6:v=releases;break;case 7:v=dropped;break;
         case 8:v=backend_calls;break;case 9:v=freeze_thr_state;break;case 10:v=getFreezeCount(false);break;
         case 11:v=1;for(size_t i=0;i<sizeof(image);i++){uint8_t expected=i>=MAP_OFFSET&&i<MAP_OFFSET+MAP_BYTES?(uint8_t)((i-MAP_OFFSET)*13u+7u):0;if(image[i]!=expected){v=0;break;}}break;
-        case 12:v=scene_reads;break;case 13:v=screens;break;case 14:v=anchors;break;case 15:v=motions;break;case 16:v=hid_applies;break;case 17:v=neutral&&!controller.owner;break;case 18:v=online_reads;break;case 19:v=code_reads;break;
+        case 12:v=scene_reads;break;case 13:v=screens;break;case 14:v=anchors;break;case 15:v=motions;break;case 16:v=hid_applies;break;case 17:v=neutral&&!controller.owner;break;case 18:v=online_reads;break;case 19:v=code_reads;break;case 20:v=visitor_reads;break;
         default:assert(!"bad stat");v=0;
     }
     mutexUnlock(&freezeMutex);return v;
