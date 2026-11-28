@@ -18,6 +18,15 @@ typedef struct {
  * from expected. No allocation, writes, auto retry, or persistent handle. */
 bool dl_run(const DlOps*,uint64_t expected_pid,uint64_t address,const void* expected,
             void* scratch,size_t bytes,size_t reads,size_t batch,DlReport*);
+/* Optional caller-owned sample storage, no allocation in measured operations.
+ * Capacity is per stage, storage holds DL_STAGE_COUNT * capacity uint64_t values. */
+#define DL_SAMPLE_CAP 1024u
+typedef struct { uint64_t* storage; size_t capacity; size_t used[DL_STAGE_COUNT]; } DlSamples;
+typedef struct { uint64_t p50,p95,p99; } DlQuantiles;
+bool dl_run_sampled(const DlOps*,uint64_t expected_pid,uint64_t address,const void* expected,
+            void* scratch,size_t bytes,size_t reads,size_t batch,DlReport*,DlSamples*);
+bool dl_calibrate(const DlOps*,size_t count,uint64_t* values,size_t capacity,DlCounter*);
+bool dl_quantiles(const uint64_t* values,size_t n,uint64_t* workspace,size_t capacity,DlQuantiles*);
 #ifdef __SWITCH__
 DlOps dl_switch_ops(void);
 #endif

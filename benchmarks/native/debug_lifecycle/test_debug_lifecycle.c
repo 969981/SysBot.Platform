@@ -26,5 +26,16 @@ int main(void){
     m=(Mock){0};expected[0]=0;assert(!dl_run(&o,1,0x1000,expected,scratch,32,8,4,&b));assert(m.closes==1&&b.completed==0);
     m=(Mock){0};assert(!dl_run(&o,1,UINT64_MAX,expected,scratch,32,8,4,&b));assert(!m.attaches);
     assert(!dl_run(&o,1,0x1000,expected,expected,32,8,4,&b));
-    puts("synthetic lifecycle checks passed; hardware_verified=false");return 0;
+    expected[0]=0x42;m=(Mock){0};
+    uint64_t storage[DL_STAGE_COUNT*32],work[32],cal[32];DlSamples samples={.storage=storage,.capacity=32};DlQuantiles q;DlCounter overhead;
+    assert(dl_run_sampled(&o,1,0x1000,expected,scratch,32,8,4,&b,&samples));
+    assert(samples.used[DL_ATTACH]==2&&samples.used[DL_VERIFY]==18&&samples.used[DL_READ]==8);
+    assert(dl_quantiles(storage+DL_READ*32,8,work,32,&q)&&q.p50==5&&q.p95==5&&q.p99==5);
+    assert(dl_calibrate(&o,32,cal,32,&overhead)&&overhead.calls==32&&overhead.ticks==0);
+    uint64_t unsorted[]={100,1,9,7,5};
+    assert(dl_quantiles(unsorted,5,work,32,&q)&&q.p50==7&&q.p95==100&&q.p99==100&&unsorted[0]==100);
+    assert(!dl_quantiles(unsorted,5,unsorted,5,&q));
+    m=(Mock){0};samples.capacity=2;assert(dl_run_sampled(&o,1,0x1000,expected,scratch,32,8,4,&b,&samples));
+    assert(samples.used[DL_READ]==2&&b.stage[DL_READ].calls==8);
+    puts("synthetic lifecycle and sample checks passed; hardware_verified=false");return 0;
 }

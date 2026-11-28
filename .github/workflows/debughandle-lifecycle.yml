@@ -16,6 +16,15 @@ jobs:
           d=benchmarks/native/debug_lifecycle
           cc -std=c11 -O2 -Wall -Wextra -Werror "$d/debug_lifecycle_bench.c" "$d/test_debug_lifecycle.c" -o /tmp/debug-lifecycle
           /tmp/debug-lifecycle
+          cc -std=c11 -O2 -Wall -Wextra -Werror "$d/debug_lifecycle_bench.c" "$d/debug_lifecycle_report.c" "$d/synthetic_matrix.c" -o /tmp/debug-matrix
+          mkdir -p artifacts/debug-lifecycle
+          /tmp/debug-matrix > artifacts/debug-lifecycle/synthetic-matrix.jsonl
+          python3 "$d/validate_matrix.py" artifacts/debug-lifecycle/synthetic-matrix.jsonl
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: debug-lifecycle-synthetic-matrix
+          path: artifacts/debug-lifecycle/
+          if-no-files-found: error
   switch-adapter:
     runs-on: ubuntu-latest
     steps:
@@ -26,6 +35,6 @@ jobs:
           docker run --rm -v "$PWD:/workspace" -w /workspace devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282 bash -c '
             set -eu
             d=benchmarks/native/debug_lifecycle
-            for f in debug_lifecycle_bench switch_adapter; do
+            for f in debug_lifecycle_bench debug_lifecycle_report switch_adapter; do
               "$DEVKITPRO/devkitA64/bin/aarch64-none-elf-gcc" -std=gnu11 -O2 -Wall -Wextra -Werror -D__SWITCH__ -march=armv8-a -I"$DEVKITPRO/libnx/include" -c "$d/$f.c" -o "/tmp/$f.o"
             done'
