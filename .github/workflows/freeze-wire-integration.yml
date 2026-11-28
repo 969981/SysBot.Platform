@@ -48,12 +48,19 @@ jobs:
               assert (x['ready'],x['motion'],x['release_count'],x['persisted_state'])==expected.pop(x['scenario'])
               assert x['resumed_proofs']==int(x['ready'])
           assert not expected
-          assert r['schema']==3 and len(r['airport_session_rows'])==3
+          assert r['schema']==4 and len(r['airport_session_rows'])==3
           expected={'success':(True,False,1,'Released'),'wrong-anchor':(False,False,0,'OwnedPaused'),'hid-ack-loss':(False,True,0,'OwnedPaused')}
           for x in r['airport_session_rows']:
               assert x['verified'] and x['jpeg_decoded'] and x['neutral'] and x['commit_count']==x['acquire_count']==x['motion_count']==1
               assert x['checkpoint']=='MutationInFlight'
               assert (x['ready'],x['unknown'],x['release_count'],x['freeze_state'])==expected.pop(x['scenario'])
+          assert not expected
+          assert len(r['dodo_rows'])==5
+          expected={1:('Match','Active',True),2:('Mismatch','Active',False),3:('Changed','Active',False),4:('Unknown','Inactive',False),5:('Unknown','Unknown',False)}
+          for x in r['dodo_rows']:
+              assert x['verified'] and x['unresolved_blocked'] and x['mutations']==0 and x['recovery_attempts']==1
+              assert x['online_reads']==3 and x['code_reads']==(0 if x['scenario']==4 else 2)
+              assert (x['code_evidence'],x['online'],x['session_verified'])==expected.pop(x['scenario'])
           assert not expected
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

@@ -36,6 +36,7 @@ static uint64_t writes,reads,attaches,detaches,commits,acquires,releases,dropped
 static uint8_t image[MAP_BYTES+32u];
 static uint64_t pid=1,title=7;
 static unsigned airport_case,scene_reads,screens,anchors,motions,hid_applies;
+static unsigned dodo_case,online_reads,code_reads;
 static ControllerSession controller;
 static uint8_t jpeg_loading[SBP2_JPEG_CAP],jpeg_normal[SBP2_JPEG_CAP];
 static size_t jpeg_loading_size,jpeg_normal_size;
@@ -51,6 +52,17 @@ static bool airport_backend(const Sbp2ReadPlan* p,uint8_t* out,size_t n){
         case SBP2_CMD_GET_DEVICE_IDENTITY:
             assert(n==72);memset(out,0,n);fo_put64(out,pid);fo_put64(out+8,title);
             fo_put64(out+16,1);fo_put64(out+24,0x2000);fo_put64(out+32,0x1000);memset(out+40,0xAB,32);return true;
+        case SBP2_CMD_READ_HEAP:{
+            Sbp2Range q;if(!dodo_case||!sbp2_plan_range(p,0,&q)||q.size!=n)return false;
+            /* Pinned upstream offsets, synthetic bytes; no physical game read. */
+            if(q.address==UINT64_C(0x949A748)&&n==1){
+                online_reads++;out[0]=dodo_case==4?0:(dodo_case==5&&online_reads==3?0:1);return true;
+            }
+            if(q.address==UINT64_C(0xAC1B164)&&n==5){
+                code_reads++;memcpy(out,dodo_case==3&&code_reads==2?"B2345":"A2345",5);return true;
+            }
+            return false;
+        }
         case SBP2_CMD_READ_POINTER:{
             Sbp2Pointer q;assert(sbp2_plan_pointer(p,0,&q)&&q.count==2&&q.jumps[0]==256&&q.length==n);
             memset(out,0,n);
@@ -136,7 +148,7 @@ int bridge_init(void){
     freeze_thr_state=Idle;atomic_store(&runtimeStopping,false);
     memset(image,0,sizeof(image));writes=reads=attaches=detaches=commits=acquires=releases=dropped=backend_calls=0;
     scheduler=(RequestScheduler){0};epoch=drop_command=drop_op=0;corrupt=false;opened=false;pid=1;title=7;
-    jpeg_loading_size=jpeg_normal_size=0;
+    jpeg_loading_size=jpeg_normal_size=0;dodo_case=online_reads=code_reads=0;
     airport_case=scene_reads=screens=anchors=motions=hid_applies=0;controller=(ControllerSession){0};neutral=true;inside=loading=false;
     initFreezes();assert(freezes);freeze_worker_reset();
     assert(!pthread_create(&worker,NULL,run_worker,NULL));started=true;return 1;
@@ -145,6 +157,7 @@ void bridge_airport(unsigned scenario){
     mutexLock(&freezeMutex);assert(started&&!opened&&scenario>=1&&scenario<=3);
     airport_case=scenario;title=UINT64_C(0x01006F8002326000);mutexUnlock(&freezeMutex);
 }
+void bridge_dodo(unsigned scenario){mutexLock(&freezeMutex);assert(started&&!opened&&airport_case&&scenario>=1&&scenario<=5);dodo_case=scenario;mutexUnlock(&freezeMutex);}
 void bridge_jpegs(const uint8_t* normal,size_t normal_n,const uint8_t* loading_bytes,size_t loading_n){
     mutexLock(&freezeMutex);
     assert(started&&!opened&&airport_case&&sbp2_jpeg_valid(normal,normal_n)&&sbp2_jpeg_valid(loading_bytes,loading_n));
@@ -198,7 +211,7 @@ uint64_t bridge_stat(int field){
         case 4:v=commits;break;case 5:v=acquires;break;case 6:v=releases;break;case 7:v=dropped;break;
         case 8:v=backend_calls;break;case 9:v=freeze_thr_state;break;case 10:v=getFreezeCount(false);break;
         case 11:v=1;for(size_t i=0;i<sizeof(image);i++){uint8_t expected=i>=MAP_OFFSET&&i<MAP_OFFSET+MAP_BYTES?(uint8_t)((i-MAP_OFFSET)*13u+7u):0;if(image[i]!=expected){v=0;break;}}break;
-        case 12:v=scene_reads;break;case 13:v=screens;break;case 14:v=anchors;break;case 15:v=motions;break;case 16:v=hid_applies;break;case 17:v=neutral&&!controller.owner;break;
+        case 12:v=scene_reads;break;case 13:v=screens;break;case 14:v=anchors;break;case 15:v=motions;break;case 16:v=hid_applies;break;case 17:v=neutral&&!controller.owner;break;case 18:v=online_reads;break;case 19:v=code_reads;break;
         default:assert(!"bad stat");v=0;
     }
     mutexUnlock(&freezeMutex);return v;
