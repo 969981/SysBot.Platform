@@ -138,6 +138,7 @@ internal static class DeviceBenchmarkCli
             ["fixture_sha256"]=Hash(fixtureBytes), ["title_id"]=fixture.TitleId,
             ["title_version"]=fixture.TitleVersion, ["expected_build_id"]=fixture.BuildId,
             ["runtime"]=RuntimeInformation.FrameworkDescription, ["os"]=RuntimeInformation.OSDescription,
+            ["architecture"]=RuntimeInformation.ProcessArchitecture.ToString(),
             ["sdk_build"]=typeof(SwitchClient).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false).OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion,
             ["warmup_iterations"]=3, ["results"]=results
         };

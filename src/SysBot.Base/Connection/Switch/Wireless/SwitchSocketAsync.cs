@@ -342,7 +342,7 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
         {
             RequireSynchronizedTransport();
             await SendCommandCoreAsync(SwitchCommand.PixelPeek(), token).ConfigureAwait(false);
-            await Task.Delay((Connection.ReceiveBufferSize / DelayFactor) + BaseDelay, token)
+            await Task.Delay(((legacyPixelReceiveBuffer ?? Connection.ReceiveBufferSize) / DelayFactor) + BaseDelay, token)
                 .ConfigureAwait(false);
             return await FlexRead(token).ConfigureAwait(false);
         }
@@ -611,6 +611,7 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
 
     private sealed record TcpSocketSettings(bool NoDelay, int? ReceiveBytes, int? SendBytes);
     private TcpSocketSettings? socketSettings;
+    private int? legacyPixelReceiveBuffer;
 
     /// <summary>Optional socket tuning, applied on the next fresh connection.
     /// Null buffer sizes preserve OS defaults. Does not modify command pacing.</summary>
@@ -627,6 +628,7 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
 
     private void ApplySocketPerformance()
     {
+        legacyPixelReceiveBuffer = Connection.ReceiveBufferSize;
         var settings = Volatile.Read(ref socketSettings);
         if (settings is null) return;
         Connection.NoDelay = settings.NoDelay;

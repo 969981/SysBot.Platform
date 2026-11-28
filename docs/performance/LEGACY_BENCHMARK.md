@@ -1,8 +1,9 @@
 # Legacy V2.5.2 benchmark
 
-Build and run the same benchmark source against separate v2.5.1 and candidate SDK worktrees. Do not replace baseline SDK source; baseline lacks these CLI commands, so copy the benchmark harness and adapt/remove candidate-only API calls for a common scenario subset (or use the same device CLI against both firmware revisions with one fixed SDK). Record exact git commits, hardware, firmware mode, OS/runtime, network and settings. Assembly informational version is reported; CLI firmware label is user supplied, not attestation. Keep fixture and iteration count identical; separate offline from hardware runs.
+Use the automated common harness runner: it compiles identical offline benchmark source against separate detached baseline and candidate SDK worktrees, excluding candidate-only socket tuning scenarios through COMMON_LEGACY_BENCHMARK. It records exact source commits and does not modify tracked SDK sources. For firmware-only comparison use the same device CLI against both firmware revisions with one fixed SDK. Record exact git commits, hardware, firmware mode, OS/runtime, network and settings. Assembly informational version is reported; CLI firmware label is user supplied, not attestation. Keep fixture and iteration count identical; separate offline from hardware runs.
 
 ```sh
+python3 scripts/run_legacy_benchmark_comparison.py --baseline v2.5.1 --candidate HEAD --iterations 30 --output reports/ab
 dotnet run -c Release --project src/SysBot.Cli -- benchmark --iterations 30 --output reports/offline
 dotnet run -c Release --project src/SysBot.Cli -- benchmark-device --help
 python3 scripts/compare_legacy_benchmark.py reports/base/benchmark.json reports/candidate/benchmark.json --output reports/compare.json

@@ -70,10 +70,12 @@ internal static class BenchmarkCli
             byte[] payload = Pattern(4096);
             byte[] expectedPoke = Encoding.ASCII.GetBytes("pokeMain 0x0000000000000100 0x" + Convert.ToHexString(payload) + "\r\n");
             rows.Add(Measure("command_encode_only", expectedPoke, iterations, () => SwitchCommand.PokeMain(0x100, payload), stop.Token));
+#if !COMMON_LEGACY_BENCHMARK
             foreach (var tuning in new[] { ("tcp_nodelay", true, (int?)null), ("tcp_nodelay_256k", true, (int?)262144) })
                 rows.Add(await Loopback(tuning.Item1, Pattern(4096), iterations,
                     SwitchCommand.PeekMain(0x100,4096,true),
                     (client, token)=>client.Memory.ReadMainAsync(0x100,4096,token),stop.Token,tuning.Item2,tuning.Item3));
+#endif
             long[] jumps = [0x10, 0x20, 0x30];
             rows.Add(await Loopback("tcp_sdk_pointer_read", Pattern(32), iterations,
                 SwitchCommand.PointerPeek(jumps, 32, true),
@@ -148,7 +150,9 @@ internal static class BenchmarkCli
         {
             int port = ((IPEndPoint)listener.LocalEndpoint).Port;
             var transport = new SwitchTransport(new SwitchConnectionConfig { Protocol = SwitchProtocol.WiFi, IP = "127.0.0.1", Port = port }, BotbaseProfile.PlatformTcp1);
+#if !COMMON_LEGACY_BENCHMARK
             if(noDelay || socketBuffer.HasValue) transport.ConfigureTcpSocketPerformance(noDelay,socketBuffer,socketBuffer);
+#endif
             using var client = new SwitchClient(transport);
             client.Connect();
             using var peer = await listener.AcceptTcpClientAsync(ct);

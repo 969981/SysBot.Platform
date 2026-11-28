@@ -306,7 +306,10 @@ public static partial class SwitchCommand
         => string.Concat(offsetSizeDictionary.Select(z => $" 0x{z.Key:X16} {z.Value}"));
 
     private static string ToHex(byte[] data)
-        => Convert.ToHexString(data.AsSpan());
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        return Convert.ToHexString(data.AsSpan());
+    }
 
     private static string ToHex(ReadOnlySpan<byte> data)
         => Convert.ToHexString(data);
