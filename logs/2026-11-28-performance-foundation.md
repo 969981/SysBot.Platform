@@ -83,3 +83,6 @@ bafdf01: 39/41 jobs passed, both TCP/USB benchmark platforms and aggregate evide
 
 ## RC2 artifact verification and binary identity gate
 1a24039 39/41 jobs passed; RC2 candidate 12/12, artifact 15253311064 downloaded and all checksums including 8 install ZIPs verified. SDK/NuGet/CLI DLL identical hash 4B17315F..., benchmark DLL separately compiled hash 5F3A9130... (same source commit). Tightened candidate workflow to build first and benchmark actual packaged DLL, aggregate and stage require identical hashes. HOME-Live 7281871 three-mode runs had zero runner/steps; no compilation verdict. No main/develop merge, real device testing or release.
+
+## Unified C firmware core — first increment
+One platform NSP is packaged in five runtime modes. Extracted shared bounded memory chunk iteration into memory_plan for Legacy and SBP/2 single reads, preserving Legacy absolute unsplit reads and existing MAX_LINE_LENGTH splits. Added host tests for exact order, tail, unsplit, failure stop, invalid sizes, null callbacks and address overflow. No changes to SDK, write/freeze behavior, handle ownership, protocol bytes or upstream trees. CI and physical device acceptance pending; no speedup claimed.

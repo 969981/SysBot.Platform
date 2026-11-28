@@ -46,6 +46,20 @@ void memory_buffer_release(void* buffer, size_t size)
     } else {track(&live_heap_response,&peak_heap_response,size,false);free(buffer);}
 }
 
+bool memory_read_chunks(uint64_t address, void* output, size_t length, size_t chunk_limit, MemoryReadFn read, void* context)
+{
+    if(!output || !read || !length || !chunk_limit || length>BOTBASE_RESPONSE_CAP ||
+       length-1>UINT64_MAX-address) return false;
+    uint8_t* dest=output;
+    for(size_t pos=0;pos<length;) {
+        size_t n=length-pos;
+        if(n>chunk_limit) n=chunk_limit;
+        if(!read(context,address+pos,dest+pos,n)) return false;
+        pos+=n;
+    }
+    return true;
+}
+
 bool memory_plan_size(const uint64_t* offsets, const uint64_t* sizes, size_t count, size_t cap, size_t* total)
 {
     if (!offsets || !sizes || !total || !count || cap > BOTBASE_RESPONSE_CAP) return false;

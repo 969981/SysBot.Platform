@@ -40,15 +40,6 @@ static bool read_adapter(void* context, uint64_t address, void* output, size_t s
     (void)context;
     return R_SUCCEEDED(readMem(output,address,size));
 }
-static bool read_chunks(u8* out, u64 offset, u64 size, bool split)
-{
-    for(u64 pos=0;pos<size;) {
-        u64 n=split && size-pos>MAX_LINE_LENGTH ? MAX_LINE_LENGTH : size-pos;
-        if(!read_adapter(NULL,offset+pos,out+pos,n)) return false;
-        pos+=n;
-    }
-    return true;
-}
 static u64 resolve_base(ReadBase base,u64 pid)
 {
     if(base==READ_MAIN) return getMainNsoBase(pid);
@@ -78,7 +69,7 @@ static void peek_impl(ReadBase base,u64 offset,u64 size,bool split)
         if(!root || offset>UINT64_MAX-root || size-1>UINT64_MAX-(root+offset)) ok=false;
         else offset+=root;
     }
-    if(ok) ok=read_chunks(out,offset,size,split);
+    if(ok) ok=memory_read_chunks(offset,out,(size_t)size,split?MAX_LINE_LENGTH:(size_t)size,read_adapter,NULL);
     finish_read(out,size,pid,ok);
 }
 void peek(u64 offset,u64 size) { peek_impl(READ_ABSOLUTE,offset,size,false); }
@@ -208,12 +199,7 @@ bool sbp2_device_read(void* context,const Sbp2ReadPlan* p,uint8_t* out,size_t le
         size_t total=0;
         ok=memory_plan_size(offsets,sizes,p->count,length,&total) && total==length;
         if(ok && p->command>=SBP2_CMD_READ_MAIN && p->command<=SBP2_CMD_READ_ABSOLUTE)
-        {
-            for(u64 pos=0;ok && pos<sizes[0];){
-                u64 n=sizes[0]-pos>MAX_LINE_LENGTH?MAX_LINE_LENGTH:sizes[0]-pos;
-                ok=process_session_read(&process,offsets[0]+pos,out+pos,n);pos+=n;
-            }
-        }
+            ok=memory_read_chunks(offsets[0],out,(size_t)sizes[0],MAX_LINE_LENGTH,process_session_read,&process);
         else if(ok) ok=memory_plan_read(offsets,sizes,p->count,out,length,process_session_read,&process);
         ok=ok && process_session_current(&process);
     }
