@@ -82,6 +82,8 @@ int main(void){
     /* Require a one-shot local arm file; never auto-run on subsequent boots. */
     if(rename(DHL_DIR "/arm.txt",DHL_DIR "/arm.used"))return 1;
     unlink(DHL_READY);unlink(DHL_REQUEST);unlink(DHL_REPORT ".tmp");
+    /* Prevent an old successful report being mistaken for this armed run. */
+    if(access(DHL_REPORT,F_OK)==0&&rename(DHL_REPORT,DHL_REPORT ".previous"))return 1;
     uint64_t nonce=armGetSystemTick();if(!nonce)return 1;
     FILE*f=fopen(DHL_REQUEST ".tmp","w");if(!f)return 1;
     int wrote=fprintf(f,"%016" PRIx64 "\n",nonce);int closed=fclose(f);
