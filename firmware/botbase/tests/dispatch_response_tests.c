@@ -126,6 +126,35 @@ int main(void)
     response_bytes(fixture,sizeof(fixture),false);
     const uint8_t usb_fixture[]={0xF0,0xDE,0xBC,0x9A,0x78,0x56,0x34,0x12,0x00,0xAB,0xFF};
     assert(response_unbind() && output_size==sizeof(usb_fixture) && !memcmp(output,usb_fixture,output_size));
+    /* Final LF coalescing changes only sink call boundaries, never bytes. */
+    response_set_tcp_coalesce(true);
+    const size_t sizes[]={0,1,4095,4096,4097,8192,9000};
+    for(size_t k=0;k<sizeof(sizes)/sizeof(sizes[0]);k++){
+        size_t n=sizes[k];
+        for(int lower=0;lower<2;lower++){
+            response_bind((ResponseSink){false,capture,NULL});output_size=0;writes=0;
+            response_bytes(data,n,lower!=0);
+            assert(response_unbind() && output_size==n*2+1 && writes==(int)(n?(n+4095)/4096:1));
+            const char* digits=lower?"0123456789abcdef":"0123456789ABCDEF";
+            for(size_t i=0;i<n;i++){
+                assert(output[2*i]==(uint8_t)digits[data[i]>>4] && output[2*i+1]==(uint8_t)digits[data[i]&15]);
+            }
+            assert(output[n*2]=='\n');
+        }
+    }
+    response_bind((ResponseSink){false,capture,NULL});output_size=0;writes=0;
+    response_freeze_count(10);
+    assert(response_unbind() && writes==1 && output_size==3 && !memcmp(output,"0A\n",3));
+    response_bind((ResponseSink){false,capture,NULL});output_size=0;writes=0;
+    response_empty();
+    assert(response_unbind() && writes==1 && output_size==1 && output[0]=='\n');
+    response_bind((ResponseSink){true,capture,NULL});output_size=0;writes=0;
+    response_bytes(data,4097,false);
+    assert(response_unbind() && writes==1 && output_size==4097 && !memcmp(output,data,4097));
+    response_bind((ResponseSink){false,capture,NULL});output_size=0;writes=0;fail_write=true;
+    response_bytes(data,9000,false);
+    assert(!response_unbind() && writes==1);
+    fail_write=false;response_set_tcp_coalesce(false);
     char metrics[243];
     perf_record(PERF_READ,perf_now(),true);
     assert(!perf_format(metrics,242));

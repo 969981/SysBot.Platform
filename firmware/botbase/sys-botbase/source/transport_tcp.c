@@ -5,6 +5,7 @@
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <arpa/inet.h>
+#include <netinet/tcp.h>
 #include <unistd.h>
 #include <poll.h>
 #include <errno.h>
@@ -20,7 +21,7 @@ static char line[BOTBASE_LINE_CAP];
 /* Index 0 is the listener. Per-client tails never migrate between sockets. */
 static TcpReadBuffer buffers[MAX_CLIENTS+1];
 static TcpReadStats read_stats;
-bool legacyEventDriven=false;
+bool legacyEventDriven=false,legacyTcpNoDelay=false,legacyTcpCoalesce=false;
 typedef struct { TcpPartialLine* partial;uint64_t progress_tick; } EventClient;
 static EventClient event_clients[MAX_CLIENTS+1];
 #define TCP_PARTIAL_TIMEOUT_NS 5000000000ULL
@@ -50,6 +51,7 @@ void wifiMainLoop(void)
     clients[0].fd = listenfd;
     clients[0].events = POLLIN;
     fd_count = 1;
+    response_set_tcp_coalesce(legacyTcpCoalesce);
     flashLed();
     while (true)
     {
@@ -67,7 +69,9 @@ void wifiMainLoop(void)
             if (fd >= 0)
             {
                 struct timeval timeout = { .tv_sec = 5, .tv_usec = 0 };
+                int one=1;
                 if (fd_count >= MAX_CLIENTS + 1 ||
+                    (legacyTcpNoDelay && setsockopt(fd,IPPROTO_TCP,TCP_NODELAY,&one,sizeof(one))!=0) ||
                     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) != 0 ||
                     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout)) != 0)
                     close(fd);

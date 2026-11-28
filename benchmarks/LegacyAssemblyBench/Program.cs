@@ -42,7 +42,8 @@ await TcpLoopbackBench.RunAsync(args.Take(3).ToArray(),Path.Combine(tcpOutput,"t
 if(!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("BOTBASE_NATIVE_TCP_SERVICE")))
 {
     await TcpLoopbackBench.RunAsync(args.Take(3).ToArray(),Path.Combine(tcpOutput,"tcp-native-wifi.json"),"wifi");
-    await TcpLoopbackBench.RunAsync(args.Take(3).ToArray(),Path.Combine(tcpOutput,"tcp-native-wifi-event.json"),"wifi-event");
+    foreach(string mode in new[]{"wifi-event","wifi-event-nodelay","wifi-event-coalesce","wifi-event-fast"})
+        await TcpLoopbackBench.RunAsync(args.Take(3).ToArray(),Path.Combine(tcpOutput,"tcp-native-"+mode+".json"),mode);
 }
 
 delegate byte[] ArrayEncoder(ulong address,byte[] data,bool crlf);

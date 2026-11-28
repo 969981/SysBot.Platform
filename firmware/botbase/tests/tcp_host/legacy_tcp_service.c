@@ -159,8 +159,12 @@ void botbase_dispatch_line(char* line)
 int main(int argc,char** argv)
 {
     if(argc!=3)return 1;
-    if(!strcmp(argv[1],"wifi-event")){legacyEventDriven=true;mainLoopSleepTime=0;}
-    else if(strcmp(argv[1],"wifi"))return 1;
+    if(!strcmp(argv[1],"wifi-event") || !strcmp(argv[1],"wifi-event-nodelay") ||
+       !strcmp(argv[1],"wifi-event-coalesce") || !strcmp(argv[1],"wifi-event-fast")){
+        legacyEventDriven=true;mainLoopSleepTime=0;
+        legacyTcpNoDelay=!strcmp(argv[1],"wifi-event-nodelay") || !strcmp(argv[1],"wifi-event-fast");
+        legacyTcpCoalesce=!strcmp(argv[1],"wifi-event-coalesce") || !strcmp(argv[1],"wifi-event-fast");
+    }else if(strcmp(argv[1],"wifi"))return 1;
     char* end=NULL;unsigned long n=strtoul(argv[2],&end,10);
     if(!n||n>10000||!end||*end)return 1;
     repetitions=(unsigned)n;
