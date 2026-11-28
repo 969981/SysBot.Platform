@@ -38,3 +38,22 @@ jobs:
             for f in debug_lifecycle_bench debug_lifecycle_report switch_adapter; do
               "$DEVKITPRO/devkitA64/bin/aarch64-none-elf-gcc" -std=gnu11 -O2 -Wall -Wextra -Werror -D__SWITCH__ -march=armv8-a -I"$DEVKITPRO/libnx/include" -c "$d/$f.c" -o "/tmp/$f.o"
             done'
+
+  device-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Build isolated research sysmodules
+        run: |
+          set -euxo pipefail
+          docker run --rm -v "$PWD:/workspace" -w /workspace devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282 python3 benchmarks/native/debug_lifecycle/build_device.py
+          test -s artifacts/debug-lifecycle-device/package/atmosphere/contents/430000000000D110/exefs.nsp
+          test -s artifacts/debug-lifecycle-device/package/atmosphere/contents/430000000000D111/exefs.nsp
+          cp benchmarks/native/debug_lifecycle/DEVICE_README.md artifacts/debug-lifecycle-device/package/README.md
+          (cd artifacts/debug-lifecycle-device/package && find atmosphere -type f -name exefs.nsp -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: debug-lifecycle-device-candidate
+          path: artifacts/debug-lifecycle-device/package/
+          if-no-files-found: error
