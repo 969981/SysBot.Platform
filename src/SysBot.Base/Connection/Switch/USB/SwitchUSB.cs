@@ -122,6 +122,10 @@ public abstract class SwitchUSB : IConsoleConnection
         }
     }
 
+    // Preserve the original protected CLR signature for previously compiled subclasses.
+    protected byte[] Read(ICommandBuilder b, ulong offset, int length)
+        => Read(b, offset, length, CancellationToken.None);
+
     protected byte[] Read(ICommandBuilder b, ulong offset, int length, CancellationToken token = default)
     {
         TransportBounds.ValidateMemoryRange(b.Type, offset, length);
@@ -145,12 +149,20 @@ public abstract class SwitchUSB : IConsoleConnection
         return UsbFrameCodec.ReadFrame(endpoint.Read, token: token);
     }
 
+    // Forward the legacy binary entry point to the same validated transaction engine.
+    protected byte[] ReadMulti(ICommandBuilder b, IReadOnlyDictionary<ulong, int> offsetSizes)
+        => ReadMulti(b, offsetSizes, CancellationToken.None);
+
     protected byte[] ReadMulti(ICommandBuilder b, IReadOnlyDictionary<ulong, int> offsetSizes, CancellationToken token = default)
     {
         int total = TransportBounds.ValidateMulti(b.Type, offsetSizes);
         if (total == 0) return Array.Empty<byte>();
         return Exchange(b.PeekMulti(offsetSizes, false), token, total);
     }
+
+    // Preserve the original binary entry point without duplicating write logic.
+    protected void Write(ICommandBuilder b, ReadOnlySpan<byte> data, ulong offset)
+        => Write(b, data, offset, CancellationToken.None);
 
     protected void Write(ICommandBuilder b, ReadOnlySpan<byte> data, ulong offset, CancellationToken token = default)
     {
