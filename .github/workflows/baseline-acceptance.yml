@@ -96,6 +96,8 @@ jobs:
           /tmp/request-runtime-tests
           cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/request_scheduler_tests.c firmware/botbase/sys-botbase/source/request_scheduler.c -o /tmp/request-scheduler-tests
           /tmp/request-scheduler-tests
+          cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/sbp2_write_tests.c firmware/botbase/sys-botbase/source/sbp2_session.c firmware/botbase/sys-botbase/source/sbp2_frame.c -o /tmp/sbp2-write-tests
+          /tmp/sbp2-write-tests
       - name: Build platform firmware
         run: |
           docker pull devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282

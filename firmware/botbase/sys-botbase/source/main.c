@@ -29,6 +29,7 @@ void handle_disconnect(void);
 bool usb = false;
 static bool binary_v2 = false;
 static bool dual_v2 = false;
+static bool binary_writes=false;
 static bool usb_initialized=false, socket_initialized=false;
 static Result transport_init_result;
 int fd_count = 0;
@@ -127,7 +128,7 @@ void __appExit(void)
 int main(void)
 {
     if (!runtime_start()) return 1;
-    if (binary_v2) sbp2MainLoop(usb,dual_v2);
+    if (binary_v2) sbp2MainLoop(usb,dual_v2,binary_writes);
     else if (usb) usbMainLoop();
     else wifiMainLoop();
     runtime_stop();
@@ -145,9 +146,10 @@ bool isUSB(void)
         if (fgets(str, sizeof(str), config)) str[strcspn(str, "\r\n")] = 0;
         fclose(config);
         strlwr(str);
-        dual_v2=strcmp(str,"dual2")==0;
-        binary_v2 = dual_v2 || strcmp(str,"wifi2")==0 || strcmp(str,"usb2")==0;
-        if (strcmp(str,"wifi")==0 || strcmp(str,"wifi2")==0) return false;
+        binary_writes=strcmp(str,"wifi2-write")==0||strcmp(str,"usb2-write")==0||strcmp(str,"dual2-write")==0;
+        dual_v2=strcmp(str,"dual2")==0||strcmp(str,"dual2-write")==0;
+        binary_v2 = binary_writes || dual_v2 || strcmp(str,"wifi2")==0 || strcmp(str,"usb2")==0;
+        if (strcmp(str,"wifi")==0 || strcmp(str,"wifi2")==0||strcmp(str,"wifi2-write")==0) return false;
     }
     return true;
 }

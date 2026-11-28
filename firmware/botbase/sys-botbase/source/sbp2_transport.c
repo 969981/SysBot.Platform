@@ -9,6 +9,7 @@
 #include "runtime.h"
 #include "util.h"
 #include "request_scheduler.h"
+#include "sbp2_write.h"
 #include <fcntl.h>
 #include <arpa/inet.h>
 #include "memory_plan.h"
@@ -20,7 +21,7 @@
 static atomic_uint_least32_t epoch_counter;
 static RequestScheduler scheduler;
 static Mutex scheduler_mutex;
-static bool dual_enabled;
+static bool dual_enabled,write_enabled;
 extern bool sbp2_device_read(void*,const Sbp2ReadPlan*,uint8_t*,size_t);
 
 typedef struct { bool usb; int fd; } Channel;
@@ -49,7 +50,7 @@ static bool serve(Channel c)
     uint32_t epoch;
     DeviceSession device;
     if(!device_epoch_next(&epoch_counter,&epoch) ||
-       !device_session_open(&device,c.usb?DEVICE_USB:DEVICE_TCP,epoch,SBP2_READ_CAPS|SBP2_META_CAPS|(dual_enabled?SBP2_CAP_DUAL_TRANSPORT:0),SBP2_MAX_PAYLOAD))return false;
+       !device_session_open(&device,c.usb?DEVICE_USB:DEVICE_TCP,epoch,SBP2_READ_CAPS|SBP2_META_CAPS|(dual_enabled?SBP2_CAP_DUAL_TRANSPORT:0)|(write_enabled?SBP2_WRITE_CAPS:0),SBP2_MAX_PAYLOAD))return false;
     while(!atomic_load(&runtimeStopping)) {
         uint8_t header[SBP2_HEADER_SIZE];
         if(!c.usb) {
@@ -143,9 +144,9 @@ static void usb_worker(void* ignored)
     serve((Channel){true,-1});
     /* Fault is isolated to USB until sysmodule restart. TCP remains available. */
 }
-void sbp2MainLoop(bool usb_mode,bool dual_mode)
+void sbp2MainLoop(bool usb_mode,bool dual_mode,bool writes)
 {
-    dual_enabled=dual_mode;
+    dual_enabled=dual_mode;write_enabled=writes;
     mutexInit(&scheduler_mutex);
     if(!usb_mode || dual_mode){
         binary_listener=open_listener();

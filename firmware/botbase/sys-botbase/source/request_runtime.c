@@ -1,4 +1,5 @@
 #include "request_runtime.h"
+#include "sbp2_write.h"
 #include "memory_plan.h"
 #include <stdlib.h>
 #include <string.h>
@@ -44,6 +45,10 @@ size_t request_response_capacity(const RequestContext* r)
     if(s->active && r->header.session_epoch==s->epoch && r->header.request_id>s->last_request) {
         if(r->header.command==SBP2_CMD_GET_DEVICE_IDENTITY && (s->capabilities&SBP2_CAP_DEVICE_IDENTITY))cap=SBP2_IDENTITY_SIZE;
         if(r->header.command==SBP2_CMD_GET_PERFORMANCE_METRICS && (s->capabilities&SBP2_CAP_METRICS))cap=SBP2_METRICS_SIZE;
+        Sbp2WritePlan write;
+        if((s->capabilities&SBP2_CAP_WRITE_ACK)&&sbp2_write_plan(r->header.command,r->payload,r->length,s->max_payload,&write)){
+            size_t ack=8u+4u*write.count;if(ack>cap)cap=ack;
+        }
         Sbp2ReadPlan plan;
         if(sbp2_read_plan(r->header.command,r->payload,r->length,s->max_payload,&plan) && plan.bytes>cap)cap=plan.bytes;
     }

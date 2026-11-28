@@ -1,4 +1,5 @@
 #include "process_session.h"
+#include "sbp2_write.h"
 #include "sbp2_session.h"
 #include "runtime.h"
 #include "memory_plan.h"
@@ -146,10 +147,28 @@ Result readMem(u8* out, u64 offset, u64 size)
 
 /* The binary transport owns output storage. Never bind a global ResponseSink
  * or allocate a second full-size response. Same planner and process checks. */
+static bool write_current(void* context){return process_session_current(context);}
+static bool write_apply(void* context,uint64_t address,const uint8_t* data,size_t n)
+{
+    ProcessSession* process=context;
+    return process_session_current(process)&&R_SUCCEEDED(svcWriteDebugProcessMemory(process->handle,data,address,n));
+}
+static bool binary_write(const Sbp2ReadPlan* p,uint8_t* out,size_t length)
+{
+    Sbp2WritePlan plan;
+    if(!sbp2_write_plan(p->command,p->payload,p->payload_length,SBP2_MAX_PAYLOAD,&plan)||length!=8u+4u*plan.count)return false;
+    ProcessSession process={0};
+    if(!process_session_begin(&process)){
+        memset(out,0,length);sw_put32(out,WRITE_IDENTITY_REJECTED);sw_put32(out+4,plan.count);return true;
+    }
+    bool ok=sbp2_write_execute(&plan,out,length,&process,process_session_identity,write_current,write_apply,process_session_read);
+    process_session_end(&process);return ok;
+}
 bool sbp2_device_read(void* context,const Sbp2ReadPlan* p,uint8_t* out,size_t length)
 {
     (void)context;
     if(!p || !out || length!=p->bytes) return false;
+    if(p->command==SBP2_CMD_WRITE_MEMORY || p->command==SBP2_CMD_WRITE_BATCH)return binary_write(p,out,length);
     if(p->command==SBP2_CMD_GET_PERFORMANCE_METRICS)return perf_binary(out,length);
     if(p->command==SBP2_CMD_GET_DEVICE_IDENTITY) {
         extern bool sbp2_device_identity(uint8_t*,size_t);

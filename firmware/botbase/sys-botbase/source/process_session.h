@@ -9,6 +9,7 @@ typedef struct {
     bool locked;
 } ProcessSession;
 bool process_session_begin(ProcessSession* session);
+bool process_session_identity(void* context,uint8_t* out,size_t length);
 bool process_session_current(const ProcessSession* session);
 bool process_session_read(void* context,uint64_t address,void* output,size_t length);
 void process_session_end(ProcessSession* session);
