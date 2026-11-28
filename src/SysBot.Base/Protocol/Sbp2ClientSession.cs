@@ -50,10 +50,19 @@ public sealed class Sbp2ClientSession
         {
             Sbp2Command.GetDeviceIdentity=>(Sbp2Capability.DeviceIdentity,72u),
             Sbp2Command.GetPerformanceMetrics=>(Sbp2Capability.Metrics,120u),
+            Sbp2Command.GetRuntimeMetrics=>(Sbp2Capability.RuntimeMetrics,144u),
             _=>throw new NotSupportedException("Not a metadata command.")
         };
         if((Negotiated.Capabilities&cap)==0 || Negotiated.MaxPayload<size)throw new NotSupportedException("Metadata capability not negotiated.");
         return Begin(command,0,size);
+    }
+    public Sbp2Header BeginHid(ReadOnlySpan<byte> payload)
+    {
+        if(!Active)throw new InvalidOperationException("Handshake required.");
+        if((Negotiated.Capabilities&Sbp2Capability.HidControl)==0||Negotiated.MaxPayload<24)
+            throw new NotSupportedException("HID capability not negotiated.");
+        if(!Sbp2HidCodec.Validate(payload))throw new ArgumentException("Invalid HID payload.");
+        return Begin(Sbp2Command.HidControl,24,4);
     }
     public Sbp2Header BeginWrite(Sbp2Command command,ReadOnlySpan<byte> payload)
     {

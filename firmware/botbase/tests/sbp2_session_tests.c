@@ -40,5 +40,16 @@ int main(int argc,char** argv)
     assert(sbp2_dispatch(&s,&req,read,12,&res,out,sizeof(out),backend,NULL)&&res.status==SBP2_STATUS_UNSUPPORTED_COMMAND&&calls==2);
     assert(sbp2_dispatch(&s,&req,read,12,&res,out,sizeof(out),backend,NULL)&&res.status==SBP2_STATUS_INVALID_SESSION&&s.closed);
     assert(!sbp2_dispatch(&s,&req,read,12,&res,out,sizeof(out),backend,NULL));
+    Sbp2Session extended;
+    assert(sbp2_session_init(&extended,43,SBP2_CAP_HID_CONTROL|SBP2_CAP_RUNTIME_METRICS,1024));
+    uint8_t ext_hello[]={0,6,0,0,0,4,0,0},hid[24]={0},metrics[144];
+    req=(Sbp2Header){.request_id=1,.command=SBP2_CMD_HELLO,.payload_length=8};
+    assert(sbp2_dispatch(&extended,&req,ext_hello,8,&res,out,sizeof(out),backend,NULL)&&extended.capabilities==(SBP2_CAP_HID_CONTROL|SBP2_CAP_RUNTIME_METRICS));
+    req=(Sbp2Header){.request_id=2,.command=SBP2_CMD_HID_CONTROL,.payload_length=24,.session_epoch=43};
+    assert(sbp2_dispatch(&extended,&req,hid,24,&res,out,sizeof(out),backend,NULL)&&res.status==0&&res.payload_length==4);
+    req.request_id=3;hid[4]=1;
+    assert(sbp2_dispatch(&extended,&req,hid,24,&res,out,sizeof(out),backend,NULL)&&res.status==SBP2_STATUS_INVALID_ARGUMENT);
+    req.request_id=4;req.command=SBP2_CMD_GET_RUNTIME_METRICS;req.payload_length=0;
+    assert(sbp2_dispatch(&extended,&req,NULL,0,&res,metrics,sizeof(metrics),backend,NULL)&&res.status==0&&res.payload_length==144);
     puts("SBP/2 payload vectors, handshake, dispatch, failures and replay rejection passed");return 0;
 }

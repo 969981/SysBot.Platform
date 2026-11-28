@@ -28,7 +28,8 @@ static CondVar scheduler_changed;
 static bool dual_enabled,write_enabled,hid_enabled;
 static Mutex controller_mutex;
 static ControllerSession controller;
-static uint64_t active_sessions,total_sessions;
+static uint64_t active_sessions,total_sessions,controller_start_tick;
+static uint64_t controller_now_ns(void){return armTicksToNs(armGetSystemTick()-controller_start_tick);}
 extern bool binary_controller_apply(void*,const ControllerState*);
 extern void binary_controller_shutdown(void);
 extern bool sbp2_device_read(void*,const Sbp2ReadPlan*,uint8_t*,size_t);
@@ -54,7 +55,7 @@ static bool runtime_backend(void* context,const Sbp2ReadPlan* plan,uint8_t* out,
         ControllerOperation op;ControllerState value;
         if(!hid_enabled||!device||n!=4||!controller_parse(plan->payload,plan->payload_length,&op,&value))return false;
         mutexLock(&controller_mutex);
-        ControllerResult result=controller_execute(&controller,device->protocol.epoch,perf_now(),op,&value,binary_controller_apply,NULL);
+        ControllerResult result=controller_execute(&controller,device->protocol.epoch,controller_now_ns(),op,&value,binary_controller_apply,NULL);
         mutexUnlock(&controller_mutex);
         sw_put32(out,(uint32_t)result);return true;
     }
@@ -191,7 +192,7 @@ static void usb_worker(void* ignored)
 void sbp2MainLoop(bool usb_mode,bool dual_mode,bool writes,bool hid)
 {
     dual_enabled=dual_mode;write_enabled=writes;hid_enabled=hid;
-    mutexInit(&controller_mutex);
+    mutexInit(&controller_mutex);controller_start_tick=armGetSystemTick();
     mutexInit(&scheduler_mutex);condvarInit(&scheduler_changed);
     if(!usb_mode || dual_mode){
         binary_listener=open_listener();
@@ -215,7 +216,7 @@ void sbp2MainLoop(bool usb_mode,bool dual_mode,bool writes,bool hid)
     if(ok){
         flashLed();
         while(!atomic_load(&runtimeStopping)){
-            if(hid_enabled){mutexLock(&controller_mutex);controller_expire(&controller,perf_now(),binary_controller_apply,NULL);mutexUnlock(&controller_mutex);}
+            if(hid_enabled){mutexLock(&controller_mutex);controller_expire(&controller,controller_now_ns(),binary_controller_apply,NULL);mutexUnlock(&controller_mutex);}
             runtime_sleep(100000000ULL);
         }
     }

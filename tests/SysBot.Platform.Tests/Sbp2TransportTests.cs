@@ -72,6 +72,8 @@ public sealed class Sbp2TransportTests
         public bool IsOpen{get;private set;}
         public bool FailRead, WrongEpoch, ShortWrite, EnableWrites, DropWriteAck;
         public int WriteOperations;
+        public bool EnableHid,EnableRuntime,DropHidAck;
+        public int HidOperations;
         public int Requests;
         public Action? BeforeRead;
         public void Open(){IsOpen=true;pending=null;response.Clear();}
@@ -93,10 +95,11 @@ public sealed class Sbp2TransportTests
         {
             var req=pending!.Value;pending=null;Requests++;
             Assert.That(data.Length,Is.EqualTo(req.PayloadLength));
-            if(req.Command==(ushort)Sbp2Command.Hello && EnableWrites)
+            if(req.Command==(ushort)Sbp2Command.Hello && (EnableWrites||EnableHid||EnableRuntime))
             {
                 var negotiated=Respond(req,data);
-                BinaryPrimitives.WriteUInt32LittleEndian(negotiated.Body,0x16f);
+                uint offered=(EnableWrites?0x16fu:15u)|(EnableHid?1024u:0u)|(EnableRuntime?512u:0u);
+                BinaryPrimitives.WriteUInt32LittleEndian(negotiated.Body,offered & BinaryPrimitives.ReadUInt32LittleEndian(data));
                 foreach(byte b in Encode(negotiated.Header).Concat(negotiated.Body))response.Enqueue(b);
                 return;
             }
@@ -110,6 +113,18 @@ public sealed class Sbp2TransportTests
                 BinaryPrimitives.WriteUInt32LittleEndian(ack.AsSpan(4),(uint)count);
                 for(int i=0;i<count;i++)BinaryPrimitives.WriteUInt32LittleEndian(ack.AsSpan(8+4*i),verify?2u:1u);
                 foreach(byte b in Encode(req with{Flags=1,PayloadLength=(uint)ack.Length}).Concat(ack))response.Enqueue(b);
+                return;
+            }
+            if(req.Command==(ushort)Sbp2Command.HidControl){
+                Assert.That(EnableHid && Sbp2HidCodec.Validate(data),Is.True);HidOperations++;
+                if(DropHidAck)return;
+                foreach(byte b in Encode(req with{Flags=1,PayloadLength=4}).Concat(new byte[4]))response.Enqueue(b);
+                return;
+            }
+            if(req.Command==(ushort)Sbp2Command.GetRuntimeMetrics){
+                Assert.That(EnableRuntime,Is.True);byte[] stats=new byte[144];
+                BinaryPrimitives.WriteUInt64LittleEndian(stats.AsSpan(88),2097152);
+                foreach(byte b in Encode(req with{Flags=1,PayloadLength=144}).Concat(stats))response.Enqueue(b);
                 return;
             }
             var r=Respond(req,data);
@@ -272,5 +287,32 @@ public sealed class Sbp2TransportTests
         var identity=new Sbp2DeviceIdentity(1,2,0,3,4,new string('A',64));
         Assert.ThrowsAsync<NotSupportedException>(async()=>await client.Memory.WriteAcknowledgedAsync(identity,new[]{new Sbp2WriteItem(16,new byte[]{1})}));
         Assert.That(usb.WriteOperations,Is.Zero);
+    }
+    [Test]
+    public async Task BinaryControllerAndRuntimeMetricsUseTypedNegotiation()
+    {
+        var usb=new BinaryUsb{EnableHid=true,EnableRuntime=true};
+        using var c=new SwitchClient(new Sbp2SwitchTransport(usb,true),allowMutation:true);
+        c.Connect();
+        Assert.That(await c.Controller.AcquireBinaryAsync(),Is.EqualTo(Sbp2ControllerResult.Applied));
+        Assert.That(await c.Controller.SetBinaryStateAsync(new(Sbp2Buttons.A,120,-120)),Is.EqualTo(Sbp2ControllerResult.Applied));
+        Assert.That((await c.Device.GetRuntimeMetricsAsync()).PeakReserved,Is.EqualTo(2097152));
+        Assert.That(await c.Controller.ResetBinaryAsync(),Is.EqualTo(Sbp2ControllerResult.Applied));
+        usb.DropHidAck=true;
+        Assert.ThrowsAsync<Sbp2HidOutcomeUnknownException>(async()=>await c.Controller.ReleaseBinaryAsync());
+        Assert.That(c.Connected,Is.False);
+        Assert.That(usb.HidOperations,Is.EqualTo(4));
+    }
+    [Test]
+    public async Task ReadOnlyBinaryCanQueryMetricsButNotControl()
+    {
+        var usb=new BinaryUsb{EnableHid=true,EnableRuntime=true};
+        using var c=new SwitchClient(new Sbp2SwitchTransport(usb));
+        c.Connect();
+        Assert.That((await c.Device.GetRuntimeMetricsAsync()).PeakReserved,Is.EqualTo(2097152));
+        Assert.Throws<InvalidOperationException>(()=>c.Controller.AcquireBinaryAsync());
+        Assert.That(usb.HidOperations,Is.Zero);
+        Assert.Throws<ArgumentException>(()=>Sbp2HidCodec.Encode(Sbp2ControllerOperation.SetState,new(Sbp2Buttons.A,-32768)));
+        Assert.Throws<ArgumentException>(()=>Sbp2HidCodec.Encode(Sbp2ControllerOperation.Reset,new(Sbp2Buttons.A)));
     }
 }

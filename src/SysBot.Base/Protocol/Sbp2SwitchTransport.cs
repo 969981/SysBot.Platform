@@ -72,7 +72,7 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
                 await tcp.ConnectAsync(ip!,port,deadline.Token).ConfigureAwait(false);stream=tcp.GetStream();
             }
             session=new();
-            var header=session.BeginHello(Sbp2PayloadCodec.ReadCapabilities|Sbp2Capability.DeviceIdentity|Sbp2Capability.Metrics|Sbp2Capability.DualTransport|(allowWrites?(Sbp2Capability.WriteAck|Sbp2Capability.WriteReadback):0),Sbp2FrameCodec.MaxPayload,out var payload);
+            var header=session.BeginHello(Sbp2PayloadCodec.ReadCapabilities|Sbp2Capability.DeviceIdentity|Sbp2Capability.Metrics|Sbp2Capability.DualTransport|Sbp2Capability.RuntimeMetrics|(allowWrites?(Sbp2Capability.WriteAck|Sbp2Capability.WriteReadback|Sbp2Capability.HidControl):0),Sbp2FrameCodec.MaxPayload,out var payload);
             await Exchange(header,payload,deadline.Token).ConfigureAwait(false);
             connected=session.Active;
             if(!connected)throw new IOException("SBP/2 handshake failed.");
@@ -163,7 +163,7 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
     }
     // The session object itself is the local connection-generation token,
     // independent of a remote epoch which may repeat after a firmware reboot.
-    private sealed record RequestContext(Sbp2ClientSession Owner,Sbp2Command Command,byte[] Payload,bool Metadata,bool Write=false,int Count=0,bool Verify=false);
+    private sealed record RequestContext(Sbp2ClientSession Owner,Sbp2Command Command,byte[] Payload,bool Metadata,bool Write=false,int Count=0,bool Verify=false,bool Hid=false);
     private Sbp2ClientSession CaptureOwner()
     {
         var owner=session;
@@ -204,6 +204,18 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
         }
         finally {admission.Release();}
     }
+    public async Task<Sbp2ControllerResult> ControllerAsync(Sbp2ControllerOperation operation,Sbp2ControllerState state=default,CancellationToken token=default)
+    {
+        if(!allowWrites)throw new InvalidOperationException("Binary mutation is not enabled.");
+        token.ThrowIfCancellationRequested();
+        var owner=CaptureOwner();
+        if(!admission.Wait(0))throw new InvalidOperationException("SBP/2 local request queue full.");
+        try {
+            var payload=Sbp2HidCodec.Encode(operation,state);
+            return Sbp2HidCodec.Decode(await ExecuteAsync(new(owner,Sbp2Command.HidControl,payload,false,Hid:true),token).ConfigureAwait(false));
+        }
+        finally {admission.Release();}
+    }
     private async Task<byte[]> ExecuteAsync(RequestContext request,CancellationToken token)
     {
         // The same deadline covers the queue and transfer. Cancellation
@@ -219,17 +231,23 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
             Sbp2Header header;
             try
             {
-                header=request.Write?request.Owner.BeginWrite(request.Command,request.Payload):request.Metadata?request.Owner.BeginMetadata(request.Command):
+                header=request.Hid?request.Owner.BeginHid(request.Payload):request.Write?request.Owner.BeginWrite(request.Command,request.Payload):request.Metadata?request.Owner.BeginMetadata(request.Command):
                     request.Owner.BeginRead(request.Command,request.Payload);
             }
             catch when(request.Owner.Faulted){CloseCore();throw;}
             try {
                 var response=await Exchange(header,request.Payload,deadline.Token).ConfigureAwait(false);
                 if(request.Write)Sbp2WriteCodec.Decode(response,request.Count,request.Verify);
+                if(request.Hid)Sbp2HidCodec.Decode(response);
                 return response;
             }
-            catch(Sbp2CommandException ex) when(request.Owner.Active && (!request.Write ||
+            catch(Sbp2CommandException ex) when(request.Owner.Active && (!(request.Write||request.Hid) ||
                 ex.Status is Sbp2Status.UnsupportedCommand or Sbp2Status.InvalidArgument or Sbp2Status.InternalError)){throw;}
+            catch(Exception ex) when(request.Hid)
+            {
+                try {CloseCore();} catch { }
+                throw new Sbp2HidOutcomeUnknownException(header.RequestId,header.SessionEpoch,ex);
+            }
             catch(Exception ex) when(request.Write)
             {
                 try {CloseCore();} catch { /* Preserve unknown outcome on cleanup failure. */ }

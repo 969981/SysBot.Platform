@@ -159,6 +159,12 @@ public sealed class SwitchClient : IDisposable
     public sealed class DeviceApi(SwitchClient c)
     {
         private byte[] Extension(string command) => System.Text.Encoding.ASCII.GetBytes(command + (c.Tcp ? "\r\n" : ""));
+        public async Task<Sbp2RuntimeMetrics> GetRuntimeMetricsAsync(CancellationToken token=default)
+        {
+            c.Check();
+            var binary=c.Binary??throw new NotSupportedException("Binary profile required.");
+            return Sbp2MetadataCodec.DecodeRuntimeMetrics(await binary.MetadataAsync(Sbp2Command.GetRuntimeMetrics,token).ConfigureAwait(false));
+        }
         public async Task<Sbp2DeviceIdentity> GetBinaryIdentityAsync(CancellationToken token=default)
         {
             c.Check();
@@ -213,6 +219,16 @@ public sealed class SwitchClient : IDisposable
     }
     public sealed class ControllerApi(SwitchClient c)
     {
+        /// <summary>Explicit binary lease operations. Refresh before the two-second firmware lease expires.</summary>
+        public Task<Sbp2ControllerResult> AcquireBinaryAsync(CancellationToken token=default)=>BinaryCommand(Sbp2ControllerOperation.Acquire,default,token);
+        public Task<Sbp2ControllerResult> SetBinaryStateAsync(Sbp2ControllerState state,CancellationToken token=default)=>BinaryCommand(Sbp2ControllerOperation.SetState,state,token);
+        public Task<Sbp2ControllerResult> ResetBinaryAsync(CancellationToken token=default)=>BinaryCommand(Sbp2ControllerOperation.Reset,default,token);
+        public Task<Sbp2ControllerResult> ReleaseBinaryAsync(CancellationToken token=default)=>BinaryCommand(Sbp2ControllerOperation.Release,default,token);
+        private Task<Sbp2ControllerResult> BinaryCommand(Sbp2ControllerOperation op,Sbp2ControllerState state,CancellationToken token)
+        {
+            c.Check();if(!c.allowMutation)throw new InvalidOperationException("This client is read-only.");
+            return (c.Binary??throw new NotSupportedException("Binary profile required.")).ControllerAsync(op,state,token);
+        }
         private static SwitchButton Button(SwitchButton b) => Enum.IsDefined(b) ? b : throw new ArgumentOutOfRangeException(nameof(b));
         public Task ClickAsync(SwitchButton b, CancellationToken token = default) => c.Send(SwitchCommand.Click(Button(b), c.Tcp), token);
         public Task PressAsync(SwitchButton b, CancellationToken token = default) => c.Send(SwitchCommand.Hold(Button(b), c.Tcp), token);

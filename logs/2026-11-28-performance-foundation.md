@@ -51,3 +51,6 @@ Phase 6B follow-up: seven-profile aggregation now validates comparison metadata 
 
 ## V2.6 Phase 8A gate diagnostics
 2042771: 24/26 jobs successful, ACNH both failed CS0246 RegionScreenshotComparer. HOME PR 69 candidate and existing matrix fail before visible steps, no artifacts/logs; requested retry 46114151589. Added bundled DLL control, full ACNH-fork directional API delta logs, and PR-triggered 300000-request host soak. Upstream screenshot class found in AGPL fork; no unverified shim or dependency replacement. HID and RuntimeMetrics implementation deferred pending integration evidence. No main/develop merge or physical operations.
+
+## V2.6 Phase 8B
+1abcccc: 26/28 jobs passed; original ACNH bundled DLL compile passes; V2.5 and candidate fork ApiCompat and compile fail, same historical gaps (artifacts 15251132858 / 15251167552). Soak artifact 15251013791: 300000/300000, 8.084213 s, zero residual owned bytes/failures, 2 MiB peak. Added optional HID lease core, independent checked HDLS backend, watchdog and typed SDK methods, 144-byte RuntimeMetrics metadata. Tests host/fake USB only; no physical input or release. No changes to app dependency or main. New CI required.
