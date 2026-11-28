@@ -6,9 +6,9 @@ using System.Text.Json.Serialization;
 namespace SysBot.ACNH.Adapter;
 
 public enum FreezeLeaseState { None, AcquirePending, OwnedPaused, ReleasePending, Uncertain, Released }
-public sealed record FreezeLeaseRecord(FreezeLeaseState State,string? Token);
-public sealed record OrderCheckpointRecord(int Schema,string OrderId,string DeviceIdentity,long Revision,
-    DeliveryCheckpoint Checkpoint,int RecoveryAttempts,FreezeLeaseRecord Freeze,string Evidence,DateTimeOffset UpdatedUtc);
+public sealed record FreezeLeaseRecord([property:JsonRequired] FreezeLeaseState State,[property:JsonRequired] string? Token);
+public sealed record OrderCheckpointRecord([property:JsonRequired] int Schema,[property:JsonRequired] string OrderId,[property:JsonRequired] string DeviceIdentity,[property:JsonRequired] long Revision,
+    [property:JsonRequired] DeliveryCheckpoint Checkpoint,[property:JsonRequired] int RecoveryAttempts,[property:JsonRequired] FreezeLeaseRecord Freeze,[property:JsonRequired] string Evidence,[property:JsonRequired] DateTimeOffset UpdatedUtc);
 
 /// <summary>Local filesystem checkpoint ledger. Exclusive per-order lock and revision CAS.
 /// Flushes temporary file before same-directory rename. No network filesystem, directory fsync,
@@ -38,7 +38,7 @@ public sealed class OrderCheckpointStore
     private static FileStream Lock(string key)=>new(key+".lock",FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
     private static void Validate(OrderCheckpointRecord r,string id)
     {
-        if(r.Schema!=1||r.OrderId!=id||r.Revision<0||r.RecoveryAttempts<0||!Enum.IsDefined(r.Checkpoint)||r.Freeze==null||!Enum.IsDefined(r.Freeze.State))
+        if(r.Schema!=1||r.OrderId!=id||r.Revision<0||r.RecoveryAttempts<0||r.Revision<(long)r.Checkpoint+r.RecoveryAttempts||r.UpdatedUtc==default||!Enum.IsDefined(r.Checkpoint)||r.Freeze==null||!Enum.IsDefined(r.Freeze.State))
             throw new InvalidDataException("Invalid checkpoint schema or identity.");
         Text(r.OrderId,256,"order ID");Text(r.DeviceIdentity,256,"device identity");Text(r.Evidence,1024,"evidence");
         if(r.Freeze.State==FreezeLeaseState.None){if(r.Freeze.Token!=null)throw new InvalidDataException("Unexpected freeze token.");}
