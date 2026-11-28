@@ -582,6 +582,9 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
 
     private async Task<byte[]> Read(ICommandBuilder b, ulong offset, int length, CancellationToken token)
     {
+        TransportBounds.ValidateMemoryRange(b.Type, offset, length);
+        if (MaximumTransferSize <= 0 || DelayFactor <= 0 || BaseDelay < 0)
+            throw new InvalidOperationException("Invalid TCP transfer settings.");
         if (length <= MaximumTransferSize)
         {
             var cmd = b.Peek(offset, length);
@@ -609,8 +612,10 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
 
     private async Task<byte[]> ReadBytesFromCmdAsync(byte[] cmd, int length, CancellationToken token)
     {
-        if (length < 0)
+        if (length < 0 || length > TransportBounds.MaxFrameBytes)
             throw new ArgumentOutOfRangeException(nameof(length));
+        if (cmd.Length >= TransportBounds.MaxCommandBytes)
+            throw new ArgumentOutOfRangeException(nameof(cmd), "Command exceeds legacy input buffer.");
         if (length == 0)
             return Array.Empty<byte>();
         int size = checked(length * 2 + 1); // ASCII hex + newline

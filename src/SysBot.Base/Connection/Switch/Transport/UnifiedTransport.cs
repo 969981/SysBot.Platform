@@ -124,6 +124,7 @@ public sealed class SwitchTransport : ISwitchTransport
             throw new ArgumentException("Not a fixed-length memory command.");
         if (expectedBytes <= 0 || expectedBytes > TransportBounds.MaxFrameBytes)
             throw new ArgumentOutOfRangeException(nameof(expectedBytes));
+        WireArguments.ValidateFixedRead(command, name, expectedBytes);
         return connection switch
         {
             SwitchSocketAsync tcp => tcp.QueryFixedBytesAsync(command, expectedBytes, token),

@@ -65,7 +65,16 @@ public static class TcpFrameCodec
             throw new ArgumentOutOfRangeException(nameof(expectedBytes));
         if (frame.Length != checked(expectedBytes * 2 + 1) || frame[^1] != (byte)'\n')
             throw new InvalidDataException("Unexpected TCP hex frame length or missing LF.");
-        try { return Convert.FromHexString(System.Text.Encoding.ASCII.GetString(frame[..^1])); }
-        catch (FormatException ex) { throw new InvalidDataException("Invalid TCP hexadecimal payload.", ex); }
+        var bytes = new byte[expectedBytes];
+        static int Nibble(byte ch)
+        {
+            if (ch >= '0' && ch <= '9') return ch - '0';
+            if (ch >= 'a' && ch <= 'f') return ch - 'a' + 10;
+            if (ch >= 'A' && ch <= 'F') return ch - 'A' + 10;
+            throw new InvalidDataException("Invalid TCP hexadecimal payload.");
+        }
+        for (int i = 0; i < bytes.Length; i++)
+            bytes[i] = (byte)((Nibble(frame[2 * i]) << 4) | Nibble(frame[2 * i + 1]));
+        return bytes;
     }
 }

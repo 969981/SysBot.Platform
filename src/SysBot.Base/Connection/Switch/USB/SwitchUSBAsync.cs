@@ -94,6 +94,8 @@ public sealed class SwitchUSBAsync(int Port) : SwitchUSB(Port), ISwitchConnectio
     {
         return Task.Run(() =>
         {
+            if (size < 0 || size > TransportBounds.MaxFrameBytes) throw new ArgumentOutOfRangeException(nameof(size));
+            if (size == 0) return Array.Empty<byte>();
             return Exchange(SwitchCommand.PointerPeek(jumps, size, false), token, size);
         }, token);
     }
