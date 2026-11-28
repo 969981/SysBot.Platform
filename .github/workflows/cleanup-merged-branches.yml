@@ -20,14 +20,11 @@ jobs:
           set -euo pipefail
           git fetch origin main
           main=$(git rev-parse origin/main)
-          git merge-base --is-ancestor f7292d6144eb9d1dac1f0b6d2182e96f41e52e64 "$main"
+          git merge-base --is-ancestor 09b7f9aa79cce860067cf2e5736e70a22ce4b891 "$main"
           branches=(
-            'feat/runtime-response-sink:196e8c47a88a9f2099a9cda8de83d68cbbfb947b'
-            'feat/sdk-protocol-baseline:fbd02c8bb33f8fa2882e616da66e29c5c5dc2f02'
-            'feat/sdk-release-cli:23e8d0e72dbee7dd2a1dd94857107ff186724bce'
-            'feat/unified-firmware-core:b56fd8104eec7d5655a1882ec9d5b19c1796cba9'
-            'feat/unified-transport-protocol:e2293cacaeb2dfec66c38ad8526f52a108376651'
-            'fix/usb-binary-api-compatibility:c987a355a3735afa210e22ca2591191e8da37706'
+            'feat/unified-firmware-core-v2.6:26cb51f2f499d721bfb395a1e6210d142bfa22dd'
+            'feat/performance-foundation-v2.6:0e253e6688e4a7deeb4064a0bf56d0d6326d6e56'
+            'release/v2.5-preview:050fb046cbec86a9df540d34ac4a1af39e7d2e5b'
           )
           leases=()
           deletes=()
