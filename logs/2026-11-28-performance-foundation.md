@@ -54,3 +54,6 @@ Phase 6B follow-up: seven-profile aggregation now validates comparison metadata 
 
 ## V2.6 Phase 8B
 1abcccc: 26/28 jobs passed; original ACNH bundled DLL compile passes; V2.5 and candidate fork ApiCompat and compile fail, same historical gaps (artifacts 15251132858 / 15251167552). Soak artifact 15251013791: 300000/300000, 8.084213 s, zero residual owned bytes/failures, 2 MiB peak. Added optional HID lease core, independent checked HDLS backend, watchdog and typed SDK methods, 144-byte RuntimeMetrics metadata. Tests host/fake USB only; no physical input or release. No changes to app dependency or main. New CI required.
+
+## V2.6 Phase 8C
+b427096 24/28 jobs passed; native HID dispatch test failed because prior injected fail_read remained true; reset fixture state, no bypass. Added bounded binary screenshot with variable length, HID sequence (16 steps/1000 ms, neutral + release), typed SDK and explicit read-only CLI diagnostics. ACNH original bundled passes, both historical replacement modes still fail. New CI required; no physical operation.

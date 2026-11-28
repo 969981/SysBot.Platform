@@ -72,7 +72,7 @@ public sealed class Sbp2TransportTests
         public bool IsOpen{get;private set;}
         public bool FailRead, WrongEpoch, ShortWrite, EnableWrites, DropWriteAck;
         public int WriteOperations;
-        public bool EnableHid,EnableRuntime,DropHidAck;
+        public bool EnableHid,EnableRuntime,DropHidAck,EnableScreenshot;
         public int HidOperations;
         public int Requests;
         public Action? BeforeRead;
@@ -95,11 +95,12 @@ public sealed class Sbp2TransportTests
         {
             var req=pending!.Value;pending=null;Requests++;
             Assert.That(data.Length,Is.EqualTo(req.PayloadLength));
-            if(req.Command==(ushort)Sbp2Command.Hello && (EnableWrites||EnableHid||EnableRuntime))
+            if(req.Command==(ushort)Sbp2Command.Hello && (EnableWrites||EnableHid||EnableRuntime||EnableScreenshot))
             {
                 var negotiated=Respond(req,data);
-                uint offered=(EnableWrites?0x16fu:15u)|(EnableHid?1024u:0u)|(EnableRuntime?512u:0u);
+                uint offered=(EnableWrites?0x16fu:15u)|(EnableHid?3072u:0u)|(EnableRuntime?512u:0u)|(EnableScreenshot?4096u:0u);
                 BinaryPrimitives.WriteUInt32LittleEndian(negotiated.Body,offered & BinaryPrimitives.ReadUInt32LittleEndian(data));
+                if(EnableScreenshot)BinaryPrimitives.WriteUInt32LittleEndian(negotiated.Body.AsSpan(4),2097152);
                 foreach(byte b in Encode(negotiated.Header).Concat(negotiated.Body))response.Enqueue(b);
                 return;
             }
@@ -113,6 +114,17 @@ public sealed class Sbp2TransportTests
                 BinaryPrimitives.WriteUInt32LittleEndian(ack.AsSpan(4),(uint)count);
                 for(int i=0;i<count;i++)BinaryPrimitives.WriteUInt32LittleEndian(ack.AsSpan(8+4*i),verify?2u:1u);
                 foreach(byte b in Encode(req with{Flags=1,PayloadLength=(uint)ack.Length}).Concat(ack))response.Enqueue(b);
+                return;
+            }
+            if(req.Command==(ushort)Sbp2Command.CaptureScreenshot){
+                Assert.That(EnableScreenshot && data.Length==0,Is.True);
+                byte[] shot={4,0,0,0,255,216,255,217};
+                foreach(byte b in Encode(req with{Flags=1,PayloadLength=8}).Concat(shot))response.Enqueue(b);
+                return;
+            }
+            if(req.Command==(ushort)Sbp2Command.HidSequence){
+                Assert.That(EnableHid && Sbp2HidCodec.ValidateSequence(data),Is.True);HidOperations++;
+                foreach(byte b in Encode(req with{Flags=1,PayloadLength=4}).Concat(new byte[4]))response.Enqueue(b);
                 return;
             }
             if(req.Command==(ushort)Sbp2Command.HidControl){
@@ -314,5 +326,18 @@ public sealed class Sbp2TransportTests
         Assert.That(usb.HidOperations,Is.Zero);
         Assert.Throws<ArgumentException>(()=>Sbp2HidCodec.Encode(Sbp2ControllerOperation.SetState,new(Sbp2Buttons.A,-32768)));
         Assert.Throws<ArgumentException>(()=>Sbp2HidCodec.Encode(Sbp2ControllerOperation.Reset,new(Sbp2Buttons.A)));
+    }
+    [Test]
+    public async Task ScreenshotVariableLengthAndBoundedSequence()
+    {
+        var usb=new BinaryUsb{EnableHid=true,EnableScreenshot=true};
+        using var c=new SwitchClient(new Sbp2SwitchTransport(usb,true),allowMutation:true);
+        c.Connect();
+        Assert.That(await c.Screen.CaptureAsync(),Is.EqualTo(new byte[]{255,216,255,217}));
+        Assert.That(await c.Controller.AcquireBinaryAsync(),Is.EqualTo(Sbp2ControllerResult.Applied));
+        Assert.That(await c.Controller.SequenceBinaryAsync(new[]{new Sbp2ControllerStep(50,new(Sbp2Buttons.A)),new Sbp2ControllerStep(50,default)}),Is.EqualTo(Sbp2ControllerResult.Applied));
+        Assert.Throws<InvalidDataException>(()=>Sbp2ScreenshotCodec.Decode(new byte[]{5,0,0,0,255,216,255,217}));
+        Assert.Throws<ArgumentException>(()=>Sbp2HidCodec.EncodeSequence(Enumerable.Repeat(new Sbp2ControllerStep(250,default),5).ToArray()));
+        Assert.That(usb.HidOperations,Is.EqualTo(2));
     }
 }

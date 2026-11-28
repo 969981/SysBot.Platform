@@ -88,6 +88,7 @@ static inline ControllerResult controller_sequence(ControllerSession* s,uint32_t
     controller_expire(s,now,apply,ctx);
     if(s->faulted)return HID_DEVICE_FAULT;
     if(!epoch||s->owner!=epoch)return s->owner?HID_BUSY:HID_NOT_OWNER;
+    s->renewed=now;
     for(uint32_t i=0;i<count;i++){
         if(!apply(ctx,&steps[i].state)||!wait(ctx,steps[i].ms)){
             (void)controller_clear(s,apply,ctx);s->faulted=true;return HID_DEVICE_FAULT;

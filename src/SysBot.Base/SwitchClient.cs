@@ -224,6 +224,12 @@ public sealed class SwitchClient : IDisposable
         public Task<Sbp2ControllerResult> SetBinaryStateAsync(Sbp2ControllerState state,CancellationToken token=default)=>BinaryCommand(Sbp2ControllerOperation.SetState,state,token);
         public Task<Sbp2ControllerResult> ResetBinaryAsync(CancellationToken token=default)=>BinaryCommand(Sbp2ControllerOperation.Reset,default,token);
         public Task<Sbp2ControllerResult> ReleaseBinaryAsync(CancellationToken token=default)=>BinaryCommand(Sbp2ControllerOperation.Release,default,token);
+        /// <summary>Requires an acquired lease; ends neutral and releases ownership.</summary>
+        public Task<Sbp2ControllerResult> SequenceBinaryAsync(IReadOnlyList<Sbp2ControllerStep> steps,CancellationToken token=default)
+        {
+            c.Check();if(!c.allowMutation)throw new InvalidOperationException("This client is read-only.");
+            return (c.Binary??throw new NotSupportedException("Binary profile required.")).ControllerSequenceAsync(steps,token);
+        }
         private Task<Sbp2ControllerResult> BinaryCommand(Sbp2ControllerOperation op,Sbp2ControllerState state,CancellationToken token)
         {
             c.Check();if(!c.allowMutation)throw new InvalidOperationException("This client is read-only.");
@@ -278,7 +284,7 @@ public sealed class SwitchClient : IDisposable
         public async Task<byte[]> CaptureAsync(CancellationToken token = default)
         {
             c.Check();
-            byte[] jpeg = await c.transport.CaptureScreenAsync(token).ConfigureAwait(false);
+            byte[] jpeg = await (c.Binary is not null?c.Binary.CaptureScreenAsync(token):c.transport.CaptureScreenAsync(token)).ConfigureAwait(false);
             if (jpeg.Length < 4 || jpeg[0] != 255 || jpeg[1] != 216 || jpeg[^2] != 255 || jpeg[^1] != 217)
                 throw new InvalidDataException("Response is not a complete JPEG envelope.");
             return jpeg;

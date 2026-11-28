@@ -56,6 +56,21 @@ public sealed class Sbp2ClientSession
         if((Negotiated.Capabilities&cap)==0 || Negotiated.MaxPayload<size)throw new NotSupportedException("Metadata capability not negotiated.");
         return Begin(command,0,size);
     }
+    public Sbp2Header BeginScreenshot()
+    {
+        if(!Active)throw new InvalidOperationException("Handshake required.");
+        if((Negotiated.Capabilities&Sbp2Capability.Screenshot)==0||Negotiated.MaxPayload<Sbp2ScreenshotCodec.MaxPayload)
+            throw new NotSupportedException("Screenshot capability not negotiated.");
+        return Begin(Sbp2Command.CaptureScreenshot,0,0);
+    }
+    public Sbp2Header BeginHidSequence(ReadOnlySpan<byte> payload)
+    {
+        if(!Active)throw new InvalidOperationException("Handshake required.");
+        if((Negotiated.Capabilities&(Sbp2Capability.HidControl|Sbp2Capability.HidSequence))!=(Sbp2Capability.HidControl|Sbp2Capability.HidSequence))
+            throw new NotSupportedException("HID sequence not negotiated.");
+        if(payload.Length>Negotiated.MaxPayload||!Sbp2HidCodec.ValidateSequence(payload))throw new ArgumentException("Invalid HID sequence.");
+        return Begin(Sbp2Command.HidSequence,(uint)payload.Length,4);
+    }
     public Sbp2Header BeginHid(ReadOnlySpan<byte> payload)
     {
         if(!Active)throw new InvalidOperationException("Handshake required.");
@@ -92,7 +107,8 @@ public sealed class Sbp2ClientSession
                 if(req.Command==(ushort)Sbp2Command.Hello || status==Sbp2Status.InvalidSession)Close();
                 return status;
             }
-            if(payload.Length!=expectedBytes)throw new InvalidDataException("Unexpected response payload length.");
+            if(req.Command==(ushort)Sbp2Command.CaptureScreenshot)Sbp2ScreenshotCodec.Validate(payload);
+            else if(payload.Length!=expectedBytes)throw new InvalidDataException("Unexpected response payload length.");
             if(req.Command==(ushort)Sbp2Command.Hello)
             {
                 var value=Sbp2PayloadCodec.DecodeNegotiation(payload);

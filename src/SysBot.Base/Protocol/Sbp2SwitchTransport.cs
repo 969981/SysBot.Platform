@@ -72,7 +72,7 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
                 await tcp.ConnectAsync(ip!,port,deadline.Token).ConfigureAwait(false);stream=tcp.GetStream();
             }
             session=new();
-            var header=session.BeginHello(Sbp2PayloadCodec.ReadCapabilities|Sbp2Capability.DeviceIdentity|Sbp2Capability.Metrics|Sbp2Capability.DualTransport|Sbp2Capability.RuntimeMetrics|(allowWrites?(Sbp2Capability.WriteAck|Sbp2Capability.WriteReadback|Sbp2Capability.HidControl):0),Sbp2FrameCodec.MaxPayload,out var payload);
+            var header=session.BeginHello(Sbp2PayloadCodec.ReadCapabilities|Sbp2Capability.DeviceIdentity|Sbp2Capability.Metrics|Sbp2Capability.DualTransport|Sbp2Capability.RuntimeMetrics|Sbp2Capability.Screenshot|(allowWrites?(Sbp2Capability.WriteAck|Sbp2Capability.WriteReadback|Sbp2Capability.HidControl|Sbp2Capability.HidSequence):0),Sbp2FrameCodec.MaxPayload,out var payload);
             await Exchange(header,payload,deadline.Token).ConfigureAwait(false);
             connected=session.Active;
             if(!connected)throw new IOException("SBP/2 handshake failed.");
@@ -157,6 +157,7 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
     {
         var reply=Sbp2FrameCodec.Decode(header);
         uint limit=session!.Active?session.Negotiated.MaxPayload:16u;
+        if(request.Command==(ushort)Sbp2Command.CaptureScreenshot)limit=Math.Min(limit,(uint)Sbp2ScreenshotCodec.MaxPayload);
         if(!Sbp2FrameCodec.Matches(request,reply) || reply.PayloadLength>limit)
             throw new InvalidDataException("Unmatched or oversized SBP/2 response.");
         return reply;
@@ -216,6 +217,21 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
         }
         finally {admission.Release();}
     }
+    public async Task<byte[]> CaptureScreenAsync(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();var owner=CaptureOwner();
+        if(!admission.Wait(0))throw new InvalidOperationException("SBP/2 local request queue full.");
+        try{return Sbp2ScreenshotCodec.Decode(await ExecuteAsync(new(owner,Sbp2Command.CaptureScreenshot,Array.Empty<byte>(),false),token).ConfigureAwait(false));}
+        finally{admission.Release();}
+    }
+    public async Task<Sbp2ControllerResult> ControllerSequenceAsync(IReadOnlyList<Sbp2ControllerStep> steps,CancellationToken token=default)
+    {
+        if(!allowWrites)throw new InvalidOperationException("Binary mutation is not enabled.");
+        token.ThrowIfCancellationRequested();var owner=CaptureOwner();
+        if(!admission.Wait(0))throw new InvalidOperationException("SBP/2 local request queue full.");
+        try{return Sbp2HidCodec.Decode(await ExecuteAsync(new(owner,Sbp2Command.HidSequence,Sbp2HidCodec.EncodeSequence(steps),false,Hid:true),token).ConfigureAwait(false));}
+        finally{admission.Release();}
+    }
     private async Task<byte[]> ExecuteAsync(RequestContext request,CancellationToken token)
     {
         // The same deadline covers the queue and transfer. Cancellation
@@ -231,7 +247,7 @@ public sealed class Sbp2SwitchTransport : ISwitchTransport
             Sbp2Header header;
             try
             {
-                header=request.Hid?request.Owner.BeginHid(request.Payload):request.Write?request.Owner.BeginWrite(request.Command,request.Payload):request.Metadata?request.Owner.BeginMetadata(request.Command):
+                header=request.Command==Sbp2Command.CaptureScreenshot?request.Owner.BeginScreenshot():request.Command==Sbp2Command.HidSequence?request.Owner.BeginHidSequence(request.Payload):request.Hid?request.Owner.BeginHid(request.Payload):request.Write?request.Owner.BeginWrite(request.Command,request.Payload):request.Metadata?request.Owner.BeginMetadata(request.Command):
                     request.Owner.BeginRead(request.Command,request.Payload);
             }
             catch when(request.Owner.Faulted){CloseCore();throw;}
