@@ -68,6 +68,8 @@ void peek(u64 offset, u64 size);
 void peekInfinite(u64 offset, u64 size);
 void peekMulti(u64* offset, u64* size, u64 count);
 typedef enum { READ_ABSOLUTE, READ_MAIN, READ_HEAP } ReadBase;
+void pokeRelative(ReadBase base,u64 offset,u64 size,u8* val);
+void pokeMainPointer(s64* jumps,size_t count,s64 finalJump,u64 size,u8* val);
 void peekRelative(ReadBase base, u64 offset, u64 size);
 void peekRelativeMulti(ReadBase base, u64* offsets, u64* sizes, u64 count);
 typedef struct { u64 size; size_t count; s64 jumps[64]; s64 finalJump; } PointerReadRequest;

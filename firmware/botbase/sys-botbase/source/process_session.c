@@ -60,3 +60,10 @@ bool process_session_read(void* context,uint64_t address,void* out,size_t length
     if(!s || !s->locked || !s->handle || atomic_load(&runtimeStopping) || !out || !length || length-1>UINT64_MAX-address)return false;
     return R_SUCCEEDED(debug_handle_read(s->handle,out,address,length));
 }
+
+bool process_session_write(void* context,uint64_t address,const uint8_t* data,size_t length)
+{
+    ProcessSession* s=context;
+    if(!data || !length || length-1>UINT64_MAX-address || !process_session_current(s)) return false;
+    return R_SUCCEEDED(debug_handle_write(s->handle,data,address,length));
+}

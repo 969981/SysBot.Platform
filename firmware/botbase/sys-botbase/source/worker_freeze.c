@@ -1,7 +1,13 @@
 #include "runtime.h"
 #include "freeze.h"
+#include "process_session.h"
 #include <stdint.h>
 
+static bool freeze_stop(void* context)
+{
+    (void)context;
+    return atomic_load(&runtimeStopping);
+}
 /* Require a stable observed process after absence/change; never reuse metadata
  * collected before the startup grace interval. */
 void freeze_worker(void* arg)
@@ -20,19 +26,16 @@ void freeze_worker(void* arg)
             if(!pid || !title) { waiting=true; last_pid=last_title=0; delay=1000000000; }
             else if(waiting || pid!=last_pid || title!=last_title) {
                 waiting=false; last_pid=pid; last_title=title; delay=30000000000ULL;
-            } else if(attach()) {
-                u64 current=0;
-                if(R_SUCCEEDED(pmdmntGetApplicationProcessId(&current)) && current==pid) {
-                    u64 heap=getHeapBase(debughandle);
-                    if(heap) for(int i=0;i<FREEZE_DIC_LENGTH && !atomic_load(&runtimeStopping);i++) {
-                        FreezeBlock* b=&freezes[i];
-                        if(b->state && b->titleId==title && b->address<=UINT64_MAX-heap &&
-                           b->size && b->size-1<=UINT64_MAX-(heap+b->address))
-                            writeMem(heap+b->address,b->size,b->vData);
+            } else {
+                ProcessSession process={0};
+                if(process_session_begin_locked(&process)){
+                    if(process.pid==pid){
+                        u64 heap=getHeapBase(process.handle);
+                        if(heap)(void)freeze_apply_cycle(heap,title,process_session_write,freeze_stop,&process);
                     }
+                    process_session_end(&process);
+                    delay=freezeRate*1000000ULL;
                 }
-                detach();
-                delay=freezeRate*1000000ULL;
             }
         } else if(freeze_thr_state==Idle) { waiting=true; last_pid=last_title=0; }
         mutexUnlock(&freezeMutex);

@@ -17,14 +17,6 @@
 
 
 
-void poke(u64 offset, u64 size, u8* val)
-{
-    if (!val || !size || size > BOTBASE_RESPONSE_CAP || size - 1 > UINT64_MAX - offset) return;
-    if (!attach()) return;
-    writeMem(offset, size, val);
-    detach();
-}
-
 void writeMem(u64 offset, u64 size, u8* val)
 {
     if (!debughandle) return;
@@ -49,6 +41,23 @@ static u64 resolve_base(ReadBase base,const ProcessSession* process)
     }
     return 0;
 }
+/* Legacy mutations retain no-ACK semantics. Resolve and write against the
+ * same request-local handle; never reattach to a different process. */
+void pokeRelative(ReadBase base,u64 offset,u64 size,u8* val)
+{
+    if(!val || !size || size>BOTBASE_RESPONSE_CAP || size-1>UINT64_MAX-offset)return;
+    ProcessSession process={0};
+    if(!process_session_begin_locked(&process))return;
+    bool ok=true;
+    if(base!=READ_ABSOLUTE){
+        u64 root=resolve_base(base,&process);
+        if(!root || offset>UINT64_MAX-root || size-1>UINT64_MAX-(root+offset))ok=false;
+        else offset+=root;
+    }
+    if(ok)(void)process_session_write(&process,offset,val,(size_t)size);
+    process_session_end(&process);
+}
+void poke(u64 offset,u64 size,u8* val){pokeRelative(READ_ABSOLUTE,offset,size,val);}
 static void finish_read(u8* out,size_t size,ProcessSession* process,bool ok)
 {
     ok=ok && process_session_current(process);
@@ -137,11 +146,6 @@ Result readMem(u8* out, u64 offset, u64 size)
 /* The binary transport owns output storage. Never bind a global ResponseSink
  * or allocate a second full-size response. Same planner and process checks. */
 static bool write_current(void* context){return process_session_current(context);}
-static bool write_apply(void* context,uint64_t address,const uint8_t* data,size_t n)
-{
-    ProcessSession* process=context;
-    return process_session_current(process)&&R_SUCCEEDED(debug_handle_write(process->handle,data,address,n));
-}
 static bool binary_write(const Sbp2ReadPlan* p,uint8_t* out,size_t length)
 {
     Sbp2WritePlan plan;
@@ -150,7 +154,7 @@ static bool binary_write(const Sbp2ReadPlan* p,uint8_t* out,size_t length)
     if(!process_session_begin(&process)){
         memset(out,0,length);sw_put32(out,WRITE_IDENTITY_REJECTED);sw_put32(out+4,plan.count);return true;
     }
-    bool ok=sbp2_write_execute(&plan,out,length,&process,process_session_identity,write_current,write_apply,process_session_read);
+    bool ok=sbp2_write_execute(&plan,out,length,&process,process_session_identity,write_current,process_session_write,process_session_read);
     process_session_end(&process);return ok;
 }
 bool sbp2_device_read(void* context,const Sbp2ReadPlan* p,uint8_t* out,size_t length)

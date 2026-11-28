@@ -118,17 +118,10 @@ int command_poke(int argc, char** argv)
         if (argc != 3)
             return 0;
 
-        MetaData meta = getMetaData();
-        if (meta.main_nso_base == 0)
-        {
-            /* no ACK on legacy mutation failure */
-            return 0;
-        }
-
         u64 offset = parseStringToInt(argv[1]);
         u64 size = 0;
         u8* data = parseStringToByteBuffer(argv[2], &size);
-        poke(meta.heap_base + offset, size, data);
+        pokeRelative(READ_HEAP,offset,size,data);
         free(data);
     return 0;
 }
@@ -155,17 +148,10 @@ int command_pokeMain(int argc, char** argv)
         if (argc != 3)
             return 0;
 
-        MetaData meta = getMetaData();
-        if (meta.main_nso_base == 0)
-        {
-            /* no ACK on legacy mutation failure */
-            return 0;
-        }
-
         u64 offset = parseStringToInt(argv[1]);
         u64 size = 0;
         u8* data = parseStringToByteBuffer(argv[2], &size);
-        poke(meta.main_nso_base + offset, size, data);
+        pokeRelative(READ_MAIN,offset,size,data);
         free(data);
     return 0;
 }

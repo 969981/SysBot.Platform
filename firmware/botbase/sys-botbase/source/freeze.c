@@ -5,7 +5,6 @@
 #include <sys/errno.h>
 #include <arpa/inet.h>
 #include <unistd.h>
-#include <switch.h>
 #include "freeze.h"
 
 FreezeBlock* freezes;
@@ -21,7 +20,7 @@ void freeFreezes(void)
     freezes = NULL;
 }
 
-int findAddrSlot(u64 addr)
+int findAddrSlot(uint64_t addr)
 {
     for (int i = 0; i < FREEZE_DIC_LENGTH; i++)
     {
@@ -38,7 +37,7 @@ int findNextEmptySlot()
     return -1;
 }
 
-int addToFreezeMap(u64 addr, u8* v_data, u64 v_size, u64 tid)
+int addToFreezeMap(uint64_t addr, uint8_t* v_data, uint64_t v_size, uint64_t tid)
 {
     // update slot if already exists
     int slot = findAddrSlot(addr);
@@ -58,7 +57,7 @@ int addToFreezeMap(u64 addr, u8* v_data, u64 v_size, u64 tid)
     return slot;
 }
 
-int removeFromFreezeMap(u64 addr)
+int removeFromFreezeMap(uint64_t addr)
 {
     int slot = findAddrSlot(addr);
     if (slot == -1)
@@ -87,16 +86,36 @@ int getFreezeCount(bool print)
 }
 
 // returns 0 if there was nothing to clear
-u8 clearFreezes(void)
+uint8_t clearFreezes(void)
 {
-    u8 clearedOne = 0;
+    uint8_t clearedOne = 0;
     for (int i = 0; i < FREEZE_DIC_LENGTH; i++)
     {
         if (freezes[i].state != 0)
         {
-            removeFromFreezeMap(freezes[i].address);
+            FreezeBlock* b=&freezes[i];
+            b->address=0;
+            b->state=0;
+            free(b->vData);
+            b->vData=NULL;
             clearedOne = 1;
         }
     }
     return clearedOne;
+}
+
+FreezeCycleResult freeze_apply_cycle(uint64_t heap,uint64_t title,FreezeWriteFn write,FreezeStopFn stop,void* context)
+{
+    FreezeCycleResult result={0};
+    if(!freezes || !heap || !title || !write)return result;
+    for(int i=0;i<FREEZE_DIC_LENGTH;i++){
+        if(stop && stop(context))break;
+        const FreezeBlock* b=&freezes[i];
+        if(!b->state || b->titleId!=title || !b->vData || !b->size ||
+           b->address>UINT64_MAX-heap || b->size>SIZE_MAX ||
+           b->size-1>UINT64_MAX-(heap+b->address))continue;
+        result.attempted++;
+        if(write(context,heap+b->address,b->vData,(size_t)b->size))result.succeeded++;
+    }
+    return result;
 }

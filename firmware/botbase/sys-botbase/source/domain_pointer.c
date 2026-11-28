@@ -129,7 +129,7 @@ int command_pointerPoke(int argc, char** argv)
 {
     (void)argc; (void)argv;
 
-        if (argc < 4)
+        if (argc < 4 || argc > 67)
             return 0;
 
         s64 finalJump = parseStringToSignedLong(argv[argc - 1]);
@@ -137,12 +137,9 @@ int command_pointerPoke(int argc, char** argv)
         s64 jumps[count];
         for (int i = 2; i < argc - 1; i++)
             jumps[i - 2] = parseStringToSignedLong(argv[i]);
-        u64 solved = followMainPointer(jumps, count);
-        if (!solved || !botbase_add_offset(solved, finalJump, &solved)) return 0;
-
         u64 size;
         u8* data = parseStringToByteBuffer(argv[1], &size);
-        poke(solved, size, data);
+        pokeMainPointer(jumps,count,finalJump,size,data);
         free(data);
     return 0;
 }
