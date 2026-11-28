@@ -76,6 +76,7 @@ public sealed class Sbp2TransportTests
         public int HidOperations;
         public bool EnableFreeze,DropFreezeAck,EnableFreezeV2,DropV2CommitAck;
         public int V2Commits,V2Stages,V2Statuses;
+        public bool V2WorkerVerified;
         private byte[]? v2Manifest;
         private readonly List<byte> v2Data=new();
         private uint v2State;
@@ -128,6 +129,15 @@ public sealed class Sbp2TransportTests
                 return;
             }
             if(EnableAcnhIdentity&&req.Command==(ushort)Sbp2Command.ReadHeap)AcnhReadOperations++;
+            if(req.Command==(ushort)Sbp2Command.GetFreezeMetrics){
+                Assert.That(EnableFreezeV2&&data.Length==0,Is.True);
+                ulong count=(ulong)V2Stages,bytes=(ulong)v2Data.Count;
+                ulong[] metrics={V2WorkerVerified?1ul:0ul,0,V2WorkerVerified?bytes:0,V2WorkerVerified?count:0,V2WorkerVerified?count:0,
+                    0,0,0,bytes,0,bytes,V2WorkerVerified?freezeGeneration:0,freezeGeneration,0,0,count,0,1};
+                byte[] a=new byte[144];for(int i=0;i<metrics.Length;i++)BinaryPrimitives.WriteUInt64LittleEndian(a.AsSpan(i*8),metrics[i]);
+                foreach(byte b in Encode(req with{Flags=1,PayloadLength=144}).Concat(a))response.Enqueue(b);
+                return;
+            }
             if(req.Command==(ushort)Sbp2Command.FreezeMapV2){
                 Assert.That(EnableFreezeV2,Is.True);
                 uint op=BinaryPrimitives.ReadUInt32LittleEndian(data),total=BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(64)),index=BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(72));
@@ -552,6 +562,13 @@ public sealed class Sbp2TransportTests
                 var record=await installer.ReconcileAsync(lease);
                 Assert.That(record.Checkpoint,Is.EqualTo(SysBot.ACNH.Adapter.DeliveryCheckpoint.MutationConfirmed));
                 Assert.That(usb.V2Commits,Is.EqualTo(1));Assert.That(usb.V2Stages,Is.EqualTo(84));Assert.That(usb.V2Statuses,Is.EqualTo(1));
+                var verifier=new SysBot.ACNH.Adapter.FreezeWorkerVerifier(transport);
+                var deviceKey=SysBot.ACNH.Adapter.Sbp2FreezeDeviceKey.Parse(key);
+                Assert.ThrowsAsync<TimeoutException>(async()=>await verifier.WaitForVerifiedGenerationAsync(lease,deviceKey,2,344064,TimeSpan.FromMilliseconds(100)));
+                usb.V2WorkerVerified=true;
+                var m=await verifier.WaitForVerifiedGenerationAsync(lease,deviceKey,2,344064,TimeSpan.FromSeconds(2));
+                Assert.That(m.CurrentGenerationVerified,Is.True);
+                Assert.That(m.VerifyCalls,Is.EqualTo(84));
             }
             transport.Disconnect();
         }finally{if(Directory.Exists(root))Directory.Delete(root,true);}
