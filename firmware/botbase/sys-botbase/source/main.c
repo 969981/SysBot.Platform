@@ -162,6 +162,11 @@ bool isUSB(void)
             mainLoopSleepTime=0; /* explicit mode only; configure can still override */
             return false;
         }
+        if(!strcmp(str,"usb-fast")){
+            legacyUsbFast=true;
+            mainLoopSleepTime=0;
+            return true;
+        }
         if(!strcmp(str,"wifi"))return false;
     }
     return true;

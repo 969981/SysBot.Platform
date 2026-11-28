@@ -19,7 +19,7 @@ class PackageTests(unittest.TestCase):
                 verify_nsp(value)
     def test_all_modes_and_deterministic_zip(self):
         toolbox=json.dumps({"tid":"430000000000000B"}).encode()
-        for kind, modes in [("legacy-tcp",["wifi"]),("legacy-koi",["wifi","usb"]),("platform",["wifi","usb","wifi2","usb2","dual2"]),("platform-fast",["wifi-event-fast"]),("latest-tcp",["wifi"]),("latest-koi",["wifi","usb"])]:
+        for kind, modes in [("legacy-tcp",["wifi"]),("legacy-koi",["wifi","usb"]),("platform",["wifi","usb","wifi2","usb2","dual2"]),("platform-fast",["wifi-event-fast"]),("platform-usb-fast",["usb-fast"]),("latest-tcp",["wifi"]),("latest-koi",["wifi","usb"])]:
             for mode in modes:
                 entries=installation_entries(kind,mode,nsp(),toolbox)
                 self.assertEqual(entries[PREFIX+"flags/boot2.flag"],b"")
@@ -48,6 +48,17 @@ class PackageTests(unittest.TestCase):
                 self.assertEqual(normal[key],fast[key])
         with self.assertRaises(ValueError):
             installation_entries("platform-fast","wifi",nsp(),toolbox)
+    def test_usb_fast_is_opt_in(self):
+        toolbox=b'{"tid":"430000000000000B"}'
+        normal=installation_entries("platform","usb",nsp(),toolbox)
+        fast=installation_entries("platform-usb-fast","usb-fast",nsp(),toolbox)
+        self.assertEqual(set(normal),set(fast))
+        self.assertEqual(fast[PREFIX+"config.cfg"],b"usb-fast\n")
+        for key in normal:
+            if key!=PREFIX+"config.cfg":
+                self.assertEqual(normal[key],fast[key])
+        with self.assertRaises(ValueError):
+            installation_entries("platform","usb-fast",nsp(),toolbox)
     def test_wrong_mode_and_title(self):
         with self.assertRaises(ValueError):
             installation_entries("legacy-tcp","usb",nsp(),b'{"tid":"430000000000000B"}')
