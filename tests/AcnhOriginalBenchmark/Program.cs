@@ -12,14 +12,18 @@ using SysBot.Base;
 if (args.Length != 2) return 2;
 var output = args[0];
 var expectedHash = args[1];
-var sdkHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(typeof(SwitchSocketAsync).Assembly.Location)));
-if (!sdkHash.Equals(expectedHash, StringComparison.OrdinalIgnoreCase))
-    throw new InvalidOperationException("Incorrect SDK binary");
+var sdkPath = typeof(SwitchSocketAsync).Assembly.Location;
+var sdkHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(sdkPath)));
+Console.WriteLine($"SDK path={sdkPath}; actual SHA256={sdkHash}; expected SHA256={JsonSerializer.Serialize(expectedHash)}");
+if (expectedHash.Length != 64 || !expectedHash.All(Uri.IsHexDigit) ||
+    !sdkHash.Equals(expectedHash, StringComparison.OrdinalIgnoreCase))
+    throw new InvalidOperationException("Incorrect SDK binary or malformed expected SHA256; refusing to measure.");
 const int islandBytes = 7 * 6 * 32 * 32 * 8; // original item layer, NOT terrain or acre parameters
 const uint start = 0x1000; // synthetic address, not an ACNH game address
 const int mapChunk = 4096;
 var results = new List<object>();
-var data = Enumerable.Range(0, islandBytes).Select(i => (byte)(i * 31 + 7)).ToArray();
+var data = new byte[islandBytes];
+new Random(421337).NextBytes(data); // deterministic non-repeating fixture
 
 async Task Measure(string name, int bytes, int iterations, Func<SwitchSocketAsync, CancellationToken, Task> action, int expectedReads, int expectedWrites, int expectedFreezes)
 {
@@ -33,9 +37,10 @@ async Task Measure(string name, int bytes, int iterations, Func<SwitchSocketAsyn
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        var memory = (byte[])data.Clone();
+        var memory = expectedWrites > 0 ? data.Select(b => (byte)~b).ToArray() : (byte[])data.Clone();
         var reads = 0;
         var writes = 0;
+        var writtenBytes = 0;
         var freezes = 0;
         var frozenBytes = 0;
         var server = Task.Run(async () =>
@@ -69,12 +74,16 @@ async Task Measure(string name, int bytes, int iterations, Func<SwitchSocketAsyn
                         if (!payload.AsSpan().SequenceEqual(data.AsSpan(offset,payload.Length))) throw new InvalidDataException("Incorrect write or freeze payload");
                         if (parts[0] == "poke")
                         {
+                            if (offset != writtenBytes || payload.Length != mapChunk)
+                                throw new InvalidDataException("Write coverage/order mismatch");
                             payload.CopyTo(memory,offset);
+                            writtenBytes += payload.Length;
                             writes++;
                         }
                         else
                         {
-                            if (offset != frozenBytes) throw new InvalidDataException("Freeze coverage is not contiguous");
+                            if (offset != frozenBytes || payload.Length != islandBytes / 64)
+                                throw new InvalidDataException("Freeze coverage or chunk size mismatch");
                             frozenBytes += payload.Length;
                             freezes++;
                         }
@@ -94,12 +103,13 @@ async Task Measure(string name, int bytes, int iterations, Func<SwitchSocketAsyn
             sdk.Disconnect();
             await server.WaitAsync(token);
             if (reads != expectedReads || writes != expectedWrites || freezes != expectedFreezes ||
-                (expectedFreezes > 0 && frozenBytes != islandBytes))
+                (expectedFreezes > 0 && frozenBytes != islandBytes) ||
+                (expectedWrites > 0 && (writtenBytes != islandBytes || !memory.AsSpan().SequenceEqual(data))))
                 throw new InvalidDataException($"Unexpected command counts: {reads}/{writes}/{freezes}, frozen bytes={frozenBytes}");
             if (run >= 0)
             {
                 times.Add(us);
-                observed.Add(new { reads, writes, freezes, frozenBytes });
+                observed.Add(new { reads, writes, writtenBytes, freezes, frozenBytes });
             }
         }
         catch (Exception ex)
@@ -128,15 +138,15 @@ async Task VerifyRead(SwitchSocketAsync sdk, int length, CancellationToken token
 }
 await Measure("tcp_read_8",8,20,(s,t)=>VerifyRead(s,8,t),1,0,0);
 await Measure("tcp_read_4096",4096,20,(s,t)=>VerifyRead(s,4096,t),1,0,0);
-await Measure("island_item_layer_read",islandBytes,3,(s,t)=>VerifyRead(s,islandBytes,t),islandBytes/mapChunk,0,0);
-await Measure("island_item_layer_write_and_barrier",islandBytes,3,async (s,t)=>
+await Measure("island_item_layer_read",islandBytes,5,(s,t)=>VerifyRead(s,islandBytes,t),islandBytes/mapChunk,0,0);
+await Measure("island_item_layer_write_and_barrier",islandBytes,5,async (s,t)=>
 {
     // No ACK on poke. Readback of the entire layer confirms simulator order and payload.
     for (int i=0;i<islandBytes;i+=mapChunk)
         await s.WriteBytesAsync(data.AsSpan(i,mapChunk).ToArray(),start+(uint)i,t);
     await VerifyRead(s,islandBytes,t);
 },islandBytes/mapChunk,islandBytes/mapChunk,0);
-await Measure("freeze_64_and_barrier",islandBytes,3,async (s,t)=>
+await Measure("freeze_64_and_barrier",islandBytes,20,async (s,t)=>
 {
     int chunk = islandBytes/64;
     for (int i=0;i<64;i++)
@@ -148,5 +158,17 @@ await Measure("freeze_64_and_barrier",islandBytes,3,async (s,t)=>
     }
     await VerifyRead(s,8,t);
 },1,0,64);
-File.WriteAllText(output,JsonSerializer.Serialize(new { schema=1, environment="offline_loopback", hardware_verified=false, sdk_sha256=sdkHash, island_bytes=islandBytes, map_chunk=mapChunk, results },new JsonSerializerOptions{WriteIndented=true}));
-return results.Count == 5 ? 0 : 1;
+// Same exact commands, pre-encoded outside the measured interval, to isolate send/barrier cost.
+var preEncoded = Enumerable.Range(0,64).Select(i =>
+{
+    int chunk = islandBytes / 64;
+    return Encoding.ASCII.GetBytes($"freeze 0x{start+(uint)(i*chunk):X8} 0x{Convert.ToHexString(data.AsSpan(i*chunk,chunk))}\r\n");
+}).ToArray();
+await Measure("freeze_64_preencoded_and_barrier",islandBytes,20,async (s,t)=>
+{
+    foreach (var command in preEncoded)
+        await s.SendRaw(command,t);
+    await VerifyRead(s,8,t);
+},1,0,64);
+File.WriteAllText(output,JsonSerializer.Serialize(new { schema=2, environment="offline_loopback", hardware_verified=false, sdk_sha256=sdkHash, sdk_path=sdkPath, island_bytes=islandBytes, map_chunk=mapChunk, results },new JsonSerializerOptions{WriteIndented=true}));
+return results.Count == 6 ? 0 : 1;

@@ -42,7 +42,15 @@ jobs:
           rm -rf tests/AcnhOriginalBenchmark/obj tests/AcnhOriginalBenchmark/bin
           dotnet build "$project" -c Release -p:BenchmarkSdkDll="$(nativepath "$new")" -p:BenchmarkNLogVersion=5.4.0 -o "$RUNNER_TEMP/bench-candidate"
           cmp "$new" "$RUNNER_TEMP/bench-candidate/SysBot.Base.dll"
-          sha256sum "$old" "$new" > "$RUNNER_TEMP/original-perf/sdk-sha256.txt"
+          # Read stdin, not a Windows filename: GNU sha256sum can escape backslashes
+          # by prefixing the digest with a backslash when printing file names.
+          old_hash=$(sha256sum < "$old" | cut -d ' ' -f1)
+          new_hash=$(sha256sum < "$new" | cut -d ' ' -f1)
+          test "$old_hash" = a76f030516f002e6544079bc6ddcd6d4ac4fa836bf6a27619dec6adb0f1631e5
+          [[ "$new_hash" =~ ^[0-9a-f]{64}$ ]]
+          test "$old_hash" != "$new_hash"
+          printf '%s\n' "$old_hash" > "$RUNNER_TEMP/original-perf/original.sha256"
+          printf '%s\n' "$new_hash" > "$RUNNER_TEMP/original-perf/candidate.sha256"
       - name: ABBA loopback comparison
         shell: bash
         run: |
@@ -51,7 +59,10 @@ jobs:
           for flavor in original candidate candidate original; do
             i=$((i+1))
             dir="$RUNNER_TEMP/bench-$flavor"
-            hash=$(sha256sum "$dir/SysBot.Base.dll" | cut -d ' ' -f1)
+            hash=$(cat "$RUNNER_TEMP/original-perf/$flavor.sha256")
+            [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+            test "$(sha256sum < "$dir/SysBot.Base.dll" | cut -d ' ' -f1)" = "$hash"
+            echo "Round $i: $flavor expected SHA256=$hash"
             dotnet "$dir/AcnhOriginalBenchmark.dll" "$RUNNER_TEMP/original-perf/$(printf '%02d' "$i")-$flavor.json" "$hash"
           done
           python3 scripts/compare_acnh_original_benchmark.py "$RUNNER_TEMP/original-perf"
