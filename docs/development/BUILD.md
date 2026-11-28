@@ -30,3 +30,6 @@ Run `make -C firmware/botbase` with the same pinned devkitA64 environment. Candi
 
 ## Firmware artifacts
 After each successful firmware build, scripts/package_firmware.py validates and creates mode-specific Atmosphere install ZIPs plus debug/source ZIP and checksums. CI uploads per-target artifacts (14 days). See [PACKAGING.md](PACKAGING.md). No automatic formal release.
+
+## SDK packages and CLI
+See [RELEASE.md](RELEASE.md); CI packs SDK/tool from versions.json and verifies a local consumer and installed CLI. No automatic NuGet publication.

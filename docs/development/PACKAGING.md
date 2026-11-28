@@ -51,3 +51,6 @@ Windows PowerShell 可用 Get-FileHash -Algorithm SHA256 比对 SHA256SUMS。脚
 
 ## 发布门禁
 CI Artifacts 不是正式 Release。后续正式发布需独立版本、构建验证、实机验收记录、完整对应源代码和许可证、发布授权。NuGet 和 GitHub Releases 不在本阶段自动执行。
+
+## Preview release
+See [RELEASE.md](RELEASE.md) for the manual exact-SHA CI artifact staging and optional draft release. Stable hardware certification remains open.

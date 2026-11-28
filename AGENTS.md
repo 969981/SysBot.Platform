@@ -108,3 +108,6 @@ Keep both upstream snapshots immutable. Candidate lives in firmware/botbase, bas
 
 ## 14. Firmware artifact packaging
 Use scripts/package_firmware.py after clean successful firmware builds. Preserve source and license, SHA256SUMS and manifest. Upload three independent Actions artifacts, never combine same-title installation ZIPs. CI artifacts are hardware-unverified; do not publish Releases without authorization. See docs/development/PACKAGING.md.
+
+## 15. SDK and preview release
+Use independent versions.json, preserve SysBot.Base assembly, CLI read-only with explicit profile. All package smoke tests and seven CI jobs must pass before preview staging. Draft creation requires manual dispatch on main and exact successful CI SHA. No automatic public Release/NuGet push; provenance and hardware checks remain mandatory.
