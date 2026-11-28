@@ -148,7 +148,13 @@ Result readMem(u8* out, u64 offset, u64 size)
 bool sbp2_device_read(void* context,const Sbp2ReadPlan* p,uint8_t* out,size_t length)
 {
     (void)context;
-    if(!p || !out || length!=p->bytes || !p->count || p->count>SBP2_MAX_BATCH) return false;
+    if(!p || !out || length!=p->bytes) return false;
+    if(p->command==SBP2_CMD_GET_PERFORMANCE_METRICS)return perf_binary(out,length);
+    if(p->command==SBP2_CMD_GET_DEVICE_IDENTITY) {
+        extern bool sbp2_device_identity(uint8_t*,size_t);
+        return sbp2_device_identity(out,length);
+    }
+    if(!p->count || p->count>SBP2_MAX_BATCH) return false;
     mutexLock(&freezeMutex);
     u64 pid=0;
     bool attached=!atomic_load(&runtimeStopping) && attachReadProcess(&pid);

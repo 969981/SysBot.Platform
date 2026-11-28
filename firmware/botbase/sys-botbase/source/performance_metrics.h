@@ -7,4 +7,5 @@ typedef enum { PERF_DISPATCH, PERF_ATTACH, PERF_DETACH, PERF_READ, PERF_POINTER,
 uint64_t perf_now(void);
 void perf_record(PerfStage stage, uint64_t start, bool failed);
 bool perf_format(char* out, size_t capacity);
+bool perf_binary(uint8_t* out,size_t size);
 #endif

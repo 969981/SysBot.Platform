@@ -48,3 +48,18 @@ bool perf_format(char* out, size_t cap)
     return snprintf(out+pos,cap-pos,"%016" PRIx64,
         atomic_load_explicit(&failures,memory_order_relaxed))==16;
 }
+
+static void perf_put64(uint8_t* out,uint64_t n)
+{
+    for(unsigned i=0;i<8;i++)out[i]=(uint8_t)(n>>(8*i));
+}
+bool perf_binary(uint8_t* out,size_t size)
+{
+    if(!out || size!=120)return false;
+    for(unsigned i=0;i<PERF_COUNT;i++) {
+        perf_put64(out+16*i,atomic_load_explicit(&counts[i],memory_order_relaxed));
+        perf_put64(out+16*i+8,atomic_load_explicit(&elapsed[i],memory_order_relaxed));
+    }
+    perf_put64(out+112,atomic_load_explicit(&failures,memory_order_relaxed));
+    return true;
+}

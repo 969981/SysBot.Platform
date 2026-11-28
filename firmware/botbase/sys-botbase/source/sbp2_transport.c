@@ -45,7 +45,7 @@ static bool serve(Channel c)
 {
     if(epoch_counter==UINT32_MAX)return false;
     Sbp2Session session;
-    if(!sbp2_session_init(&session,++epoch_counter,SBP2_READ_CAPS,SBP2_MAX_PAYLOAD))return false;
+    if(!sbp2_session_init(&session,++epoch_counter,SBP2_READ_CAPS|SBP2_META_CAPS,SBP2_MAX_PAYLOAD))return false;
     while(!atomic_load(&runtimeStopping)) {
         uint8_t header[SBP2_HEADER_SIZE];
         if(!c.usb) {
@@ -65,6 +65,8 @@ static bool serve(Channel c)
         if(!sbp2_decode(header,sizeof(header),&req) || req.flags || req.payload_length>sizeof(request_body))break;
         if(!exact(c,request_body,req.payload_length,false))break;
         size_t capacity=16;
+        if(req.command==SBP2_CMD_GET_DEVICE_IDENTITY)capacity=SBP2_IDENTITY_SIZE;
+        if(req.command==SBP2_CMD_GET_PERFORMANCE_METRICS)capacity=SBP2_METRICS_SIZE;
         Sbp2ReadPlan plan;
         if(session.active && req.session_epoch==session.epoch &&
            sbp2_read_plan(req.command,request_body,req.payload_length,session.max_payload,&plan))
@@ -75,7 +77,7 @@ static bool serve(Channel c)
         if(!leased){out=fallback;capacity=sizeof(fallback);}
         uint64_t start=perf_now();
         bool ok=sbp2_dispatch(&session,&req,request_body,req.payload_length,&res,out,capacity,sbp2_device_read,NULL);
-        perf_record(PERF_DISPATCH,start,!ok || res.status!=0);
+        if(req.command!=SBP2_CMD_GET_PERFORMANCE_METRICS)perf_record(PERF_DISPATCH,start,!ok || res.status!=0);
         if(ok) {
             start=perf_now();
             ok=sbp2_encode(&res,header,sizeof(header)) && exact(c,header,sizeof(header),true)

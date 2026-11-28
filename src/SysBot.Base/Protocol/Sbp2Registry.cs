@@ -48,4 +48,5 @@ public enum Sbp2Capability : uint
     WriteAck = 32,
     WriteReadback = 64,
     DualTransport = 128,
+    DeviceIdentity = 256,
 }

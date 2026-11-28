@@ -4,7 +4,7 @@ static uint32_t u32(const uint8_t* p) { return (uint32_t)p[0]|((uint32_t)p[1]<<8
 static uint64_t u64(const uint8_t* p) { return (uint64_t)u32(p)|((uint64_t)u32(p+4)<<32); }
 static void put32(uint8_t* p,uint32_t n) { for(unsigned i=0;i<4;i++)p[i]=(uint8_t)(n>>(8*i)); }
 static uint32_t caps(uint32_t value) {
-    value &= SBP2_READ_CAPS;
+    value &= SBP2_READ_CAPS|SBP2_META_CAPS;
     if(!(value&SBP2_CAP_READ_POINTER)) value &= ~SBP2_CAP_POINTER_PREFIX_REUSE;
     return value;
 }
@@ -89,6 +89,8 @@ bool sbp2_dispatch(Sbp2Session* s,const Sbp2Header* r,const uint8_t* payload,siz
         if(!out || capacity<16) { response->status=SBP2_STATUS_INTERNAL_ERROR; sbp2_session_close(s); return true; }
         s->capabilities=backend?caps(u32(payload)&s->supported):0;
         s->max_payload=u32(payload+4)<s->server_limit?u32(payload+4):s->server_limit;
+        if(s->max_payload<SBP2_IDENTITY_SIZE) s->capabilities&=~SBP2_CAP_DEVICE_IDENTITY;
+        if(s->max_payload<SBP2_METRICS_SIZE) s->capabilities&=~SBP2_CAP_METRICS;
         s->last_request=r->request_id; s->active=true;
         response->session_epoch=s->epoch; response->payload_length=16;
         capability_body(out,s->capabilities,s->max_payload); return true;
@@ -102,6 +104,19 @@ bool sbp2_dispatch(Sbp2Session* s,const Sbp2Header* r,const uint8_t* payload,siz
         if(len) response->status=SBP2_STATUS_INVALID_ARGUMENT;
         else if(!out || capacity<16) response->status=SBP2_STATUS_INTERNAL_ERROR;
         else { capability_body(out,s->capabilities,s->max_payload); response->payload_length=16; }
+        return true;
+    }
+    if(r->command==SBP2_CMD_GET_DEVICE_IDENTITY || r->command==SBP2_CMD_GET_PERFORMANCE_METRICS) {
+        uint32_t cap=r->command==SBP2_CMD_GET_DEVICE_IDENTITY?SBP2_CAP_DEVICE_IDENTITY:SBP2_CAP_METRICS;
+        uint32_t bytes=r->command==SBP2_CMD_GET_DEVICE_IDENTITY?SBP2_IDENTITY_SIZE:SBP2_METRICS_SIZE;
+        if(!(s->capabilities&cap) || !backend) response->status=SBP2_STATUS_UNSUPPORTED_COMMAND;
+        else if(len) response->status=SBP2_STATUS_INVALID_ARGUMENT;
+        else if(!out || capacity<bytes) response->status=SBP2_STATUS_INTERNAL_ERROR;
+        else {
+            Sbp2ReadPlan meta={.command=r->command,.bytes=bytes};
+            if(backend(context,&meta,out,bytes))response->payload_length=bytes;
+            else {memset(out,0,bytes);response->status=SBP2_STATUS_READ_FAILED;}
+        }
         return true;
     }
     uint32_t required=0;
