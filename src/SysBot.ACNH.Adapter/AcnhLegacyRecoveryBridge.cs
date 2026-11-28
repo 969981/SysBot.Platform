@@ -30,7 +30,7 @@ public sealed class AcnhLegacyRecoveryBridge(OrderCheckpointStore store,FreezePa
             var inFlight=store.Advance(owned.OrderId,owned.DeviceIdentity,owned.Revision,DeliveryCheckpoint.MutationInFlight,"Airport movement intent");
             var result=await transition(ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();device.RequireOrder(inFlight.OrderId);
-            if(result.Outcome!=AirportMonitorOutcome.Completed||result.Snapshot.Phase!=AirportTransitionPhase.Completed||
+            if(result.Outcome!=AirportMonitorOutcome.Completed||result.Snapshot.Direction!=AirportDirection.Enter||result.Snapshot.Phase!=AirportTransitionPhase.Completed||
                 !result.Snapshot.SawTransition||result.Snapshot.ConsecutiveStable<2||
                 result.Snapshot.Destination!=DestinationEvidence.Match||result.Snapshot.LastScene!=AcnhSceneState.Overworld)
                 return new(inFlight,result,false);
