@@ -164,14 +164,14 @@ public sealed class SwitchTransport : ISwitchTransport
             return connection switch
             {
                 SwitchSocketAsync tcp => tcp.QueryBoundedLineAsync(command, max, token),
-                SwitchUSBAsync usb => usb.ReadRawOwned(command, token),
+                SwitchUSBAsync usb => usb.QueryBoundedAsync(command, max, token),
                 _ => throw new NotSupportedException()
             };
         }
         return connection switch
         {
             SwitchSocketAsync tcp => tcp.QueryBoundedLineAsync(command, 256, token),
-            SwitchUSBAsync usb => usb.ReadRawOwned(command, token),
+            SwitchUSBAsync usb => usb.QueryBoundedAsync(command, 256, token),
             _ => throw new NotSupportedException()
         };
     }

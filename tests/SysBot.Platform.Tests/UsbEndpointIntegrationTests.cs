@@ -288,6 +288,81 @@ public sealed class UsbEndpointIntegrationTests
     }
 
     [Test]
+    public async Task QueuedCancellationDoesNotWaitForActiveUsbRead()
+    {
+        var endpoint = Device();
+        var usb = new SwitchUSBAsync(1, endpoint);
+        using var watchdog = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var cancel = new CancellationTokenSource();
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        endpoint.OnRead = () => { entered.Set(); release.Wait(watchdog.Token); };
+        usb.Connect();
+        try
+        {
+            var active = usb.GetTitleID(watchdog.Token);
+            Assert.That(entered.Wait(TimeSpan.FromSeconds(5)), Is.True);
+            var queued = usb.GetBotbaseVersion(cancel.Token);
+            cancel.Cancel();
+            var completed = await Task.WhenAny(queued, Task.Delay(TimeSpan.FromSeconds(3), watchdog.Token));
+            Assert.That(completed, Is.SameAs(queued));
+            Assert.CatchAsync<OperationCanceledException>(async () => await queued);
+            Assert.That(active.IsCompleted, Is.False);
+            release.Set();
+            await active;
+            Assert.That(endpoint.Commands, Is.EqualTo(new[]{"getTitleID"}));
+            Assert.That(usb.Connected, Is.True);
+        }
+        finally { release.Set(); usb.Disconnect(); }
+    }
+
+    [Test]
+    public void CancellationAfterHeaderDiscardsSessionBeforePayload()
+    {
+        var endpoint = Device();
+        using var cts = new CancellationTokenSource();
+        endpoint.OnWrite = () => cts.Cancel();
+        var usb = new SwitchUSBAsync(1, endpoint);
+        usb.Connect();
+        Assert.CatchAsync<OperationCanceledException>(async () => await usb.GetTitleID(cts.Token));
+        Assert.That(endpoint.Commands, Is.Empty);
+        Assert.That(usb.Connected, Is.False);
+        Assert.That(endpoint.IsOpen, Is.False);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void OversizeHeaderRejectedBeforeReadingPayload(bool fixedRead)
+    {
+        var endpoint = Device();
+        endpoint.Respond = _ => new byte[1024];
+        endpoint.ReadFragment = 4;
+        int reads = 0;
+        endpoint.OnRead = () => reads++;
+        var usb = new SwitchUSBAsync(1, endpoint);
+        var transport = new SwitchTransport(usb);
+        usb.Connect();
+        Assert.ThrowsAsync<InvalidDataException>(async () =>
+        {
+            if (fixedRead) await usb.ReadBytesMainAsync(0x10, 2, default);
+            else await transport.QueryAsync("getVersion"u8.ToArray(), false, default);
+        });
+        Assert.That(reads, Is.EqualTo(1), "Only the header should be consumed.");
+        Assert.That(usb.Connected, Is.False);
+    }
+
+    [Test]
+    public async Task LegacyRawLengthRemainsHint()
+    {
+        var endpoint = Device();
+        endpoint.Respond = _ => new byte[1024];
+        var usb = new SwitchUSBAsync(1, endpoint);
+        usb.Connect();
+        try { Assert.That((await usb.ReadRaw("getVersion"u8.ToArray(), 1, default)).Length, Is.EqualTo(1024)); }
+        finally { usb.Disconnect(); }
+    }
+
+    [Test]
     public void SyncFacadeAndFailedOpenUseSameEngine()
     {
         var endpoint = Device();

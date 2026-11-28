@@ -162,8 +162,11 @@ public sealed class SwitchUSBAsync : SwitchUSB, ISwitchConnectionAsync
         return ReadRawOwned((byte[])command.Clone(), token);
     }
 
+    // Legacy public ReadRaw length remains a hint. Typed adapter has a separate bound.
     internal Task<byte[]> ReadRawOwned(byte[] command, CancellationToken token)
         => RunSession(() => Exchange(command, token), token);
+    internal Task<byte[]> QueryBoundedAsync(byte[] command, int maxBytes, CancellationToken token)
+        => RunSession(() => ExchangeBounded(command, token, maxBytes), token);
 
     public ValueTask<int> SendAsync(byte[] data, CancellationToken token)
     {
