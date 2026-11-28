@@ -48,3 +48,11 @@ Airport verified → AtOrville → Dialogue observed → travel/online choice ve
 | 022 | Actual game captures, real USB/TCP, controlled island | Physical verification remains mandatory |
 
 No new HID or game memory mutation in this audit. No main merge, no release, no original source modifications.
+
+## Implemented host candidate (not a live dialogue driver)
+
+`OrvilleNormalDialogue` persists the fixed plan fingerprint and per-input receipts. Inputs are restricted to one A/B/Up/Down action; a downstream verified plan and live observation provider are mandatory. The symbolic first/last boundaries `ui.orville` / `ui.gate-active` and test `ui.fixture-menu` are not decoded game identifiers. No original wait/acceleration sequence or real HID binding is supplied.
+
+Order must already be independently reconciled to MutationConfirmed, with clean freeze. The candidate pins the current order revision; separate journal cannot authorize a transition or delivery commit. Pending steps must be reconciled read-only using fresh matching post-state; even a repeated pre-state cannot authorize replay. Local file locking/flush/rename are cooperative, not distributed or power-loss exactly-once guarantees. Recovery after order revision change is deliberately blocked; operator/downstream reconciliation is required. A caller-provided capture ID, online-route flag and device identity are evidence assertions, not independently authenticated evidence. Actual game classifier and lifecycle ownership across the downstream CrossBot path remain mandatory. Do not deploy this host candidate in automatic orders.
+
+Acceptance baseline: 2e28f65 16/16 queried workflows; 223 tests on both OS, native wire artifact [15268877977](https://github.com/969981/SysBot.Platform/actions/runs/46159185830/artifacts/15268877977). New journal tests pending exact-head CI.
