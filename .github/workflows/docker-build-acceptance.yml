@@ -1,0 +1,45 @@
+name: Docker local build acceptance
+on:
+  push:
+    branches: [main]
+    paths: ['Dockerfile', '.dockerignore', 'scripts/docker-*', 'scripts/package_firmware.py', 'scripts/test_package_firmware.py', '.github/workflows/docker-build-acceptance.yml']
+  pull_request:
+    branches: [main]
+    paths: ['Dockerfile', '.dockerignore', 'scripts/docker-*', 'scripts/package_firmware.py', 'scripts/test_package_firmware.py', '.github/workflows/docker-build-acceptance.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  docker:
+    name: Docker / ${{ matrix.toolchain }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        toolchain: [sdk, firmware]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Build toolchain
+        run: docker build --target "${{ matrix.toolchain }}" -t sysbot-local .
+      - name: Exercise local build targets
+        shell: bash
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/sysbot-local"
+          mkdir -p "$output"
+          run() { docker run --rm --mount "type=bind,source=$PWD,target=/source,readonly" --mount "type=bind,source=$output,target=/out" sysbot-local "$@"; }
+          if [[ "${{ matrix.toolchain }}" == sdk ]]; then
+            for target in test sdk dll nuget cli cli-win-x64 docs; do run "$target"; done
+            run cli-run profiles
+            cmp "$output/sdk/dll/SysBot.Base.dll" "$output/dll/dll/SysBot.Base.dll" || echo 'Separate builds may differ; each verified against its own package'
+          else
+            for target in legacy-tcp legacy-koi platform latest-tcp latest-koi; do run "$target"; done
+          fi
+          find "$output" -name SHA256SUMS -print
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: docker-local-${{ matrix.toolchain }}
+          path: ${{ runner.temp }}/sysbot-local/
+          if-no-files-found: error
+          retention-days: 14

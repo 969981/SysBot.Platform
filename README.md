@@ -31,3 +31,5 @@
 - [固件打包与实机验收指南](docs/development/PACKAGING.md)
 
 - [SDK、CLI 与预览发布指南](docs/development/RELEASE.md)
+
+- [Docker 本地构建、发布与文档生成](docs/development/DOCKER.md)

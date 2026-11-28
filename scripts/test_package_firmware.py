@@ -19,12 +19,12 @@ class PackageTests(unittest.TestCase):
                 verify_nsp(value)
     def test_all_modes_and_deterministic_zip(self):
         toolbox=json.dumps({"tid":"430000000000000B"}).encode()
-        for kind, modes in [("legacy-tcp",["wifi"]),("legacy-koi",["wifi","usb"]),("platform",["wifi","usb"])]:
+        for kind, modes in [("legacy-tcp",["wifi"]),("legacy-koi",["wifi","usb"]),("platform",["wifi","usb"]),("latest-tcp",["wifi"]),("latest-koi",["wifi","usb"])]:
             for mode in modes:
                 entries=installation_entries(kind,mode,nsp(),toolbox)
                 self.assertEqual(entries[PREFIX+"flags/boot2.flag"],b"")
                 self.assertEqual(entries[PREFIX+"exefs.nsp"],nsp())
-                if kind=="legacy-tcp":
+                if kind in ("legacy-tcp","latest-tcp"):
                     self.assertNotIn(PREFIX+"config.cfg",entries)
                 else:
                     self.assertEqual(entries[PREFIX+"config.cfg"],(mode+"\n").encode())

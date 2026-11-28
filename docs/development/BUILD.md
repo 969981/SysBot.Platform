@@ -33,3 +33,6 @@ After each successful firmware build, scripts/package_firmware.py validates and 
 
 ## SDK packages and CLI
 See [RELEASE.md](RELEASE.md); CI packs SDK/tool from versions.json and verifies a local consumer and installed CLI. No automatic NuGet publication.
+
+## Docker 本地构建
+参见 [DOCKER.md](DOCKER.md)：Windows PowerShell 7 或 Docker CLI 可选择固件、DLL、NuGet、CLI、文档及测试，输出到本地，不自动公开发布。

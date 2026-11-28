@@ -17,6 +17,8 @@ TARGETS = {
     "legacy-tcp": ("firmware/upstream/sys-botbase", ("wifi",)),
     "legacy-koi": ("firmware/upstream/usb-botbase", ("wifi", "usb")),
     "platform": ("firmware/botbase", ("wifi", "usb")),
+    "latest-tcp": ("firmware/upstream-latest/sys-botbase", ("wifi",)),
+    "latest-koi": ("firmware/upstream-latest/usb-botbase", ("wifi", "usb")),
 }
 
 def sha(data):
@@ -70,7 +72,7 @@ def installation_entries(kind, mode, nsp, toolbox):
         raise ValueError("Toolbox title mismatch")
     entries = {PREFIX+"exefs.nsp": nsp, PREFIX+"flags/boot2.flag": b"",
                PREFIX+"toolbox.json": toolbox}
-    if kind != "legacy-tcp":
+    if kind not in ("legacy-tcp", "latest-tcp"):
         entries[PREFIX+"config.cfg"] = (mode+"\n").encode("ascii")
     return entries
 
@@ -130,6 +132,10 @@ def package(kind, out, commit, run_id):
     metadata = {"schema":1,"target":kind,"commit":commit,"actions_run":run_id,"program_id":TITLE,
                 "toolchain_image":IMAGE,"hardware_verified":False,"release":False,
                 "nsp_entries":contents,"nsp_sha256":sha(payloads["nsp"]),"installations":installs}
+    if kind in ("latest-tcp", "latest-koi"):
+        upstream = json.loads((ROOT/"firmware/upstream-latest/manifest.json").read_text())
+        name = "sys-botbase" if kind == "latest-tcp" else "usb-botbase"
+        metadata["upstream_source"] = upstream["sources"][name]
     (out/"manifest.json").write_text(json.dumps(metadata,indent=2)+"\n",encoding="utf-8")
     (out/"SHA256SUMS").write_text("".join(f"{sha(p.read_bytes())}  {p.name}\n" for p in sorted(out.iterdir()) if p.is_file() and p.name!="SHA256SUMS"),encoding="utf-8")
     print(f"Verified {len(installs)} install ZIP(s) for {kind}; source/debug and SHA256SUMS included")

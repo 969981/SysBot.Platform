@@ -11,3 +11,5 @@
 *.log
 .vs/
 artifacts/
+
+/dist/
