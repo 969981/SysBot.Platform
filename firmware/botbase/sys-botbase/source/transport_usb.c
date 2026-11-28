@@ -27,6 +27,12 @@ void sendUsbResponse(USBResponse response)
         faulted = true;
 }
 
+void botbase_usb_reply_bytes(const void* data, size_t size)
+{
+    USBResponse response = { .size = size, .data = (void*)data };
+    sendUsbResponse(response);
+}
+
 void usbMainLoop(void)
 {
     flashLed();

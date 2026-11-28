@@ -36,6 +36,11 @@ int main(void)
     char line[] = "peek  0x10 2\r\n";
     assert(parseArgs(line, check_tokens) == 7);
     assert(strcmp(line, "peek  0x10 2\r\n") == 0);
-    puts("wire and tokenizer checks passed");
+    uint64_t result;
+    assert(botbase_add_offset(100, -8, &result) && result == 92);
+    assert(!botbase_add_offset(0, -1, &result));
+    assert(!botbase_add_offset(UINT64_MAX, 1, &result));
+    assert(botbase_add_offset(UINT64_C(1) << 63, INT64_MIN, &result) && result == 0);
+    puts("wire, tokenizer and offset checks passed");
     return 0;
 }

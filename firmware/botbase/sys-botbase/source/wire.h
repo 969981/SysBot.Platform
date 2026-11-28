@@ -11,4 +11,5 @@ bool botbase_usb_request_size(const uint8_t header[4], size_t* payload);
 bool botbase_response_header(uint64_t length, uint8_t header[4]);
 bool botbase_valid_payload(const char* payload, size_t length);
 bool botbase_expects_reply(const char* line);
+bool botbase_add_offset(uint64_t base, int64_t offset, uint64_t* result);
 #endif

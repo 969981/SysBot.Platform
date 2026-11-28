@@ -41,3 +41,6 @@ PR #1 已合并。TRANSPORT-001/004/005/006/007/008：已实现首版；002/003/
 
 ## Phase 3 — Unified firmware candidate
 PR #2 merged at 07b45e05758a41074c0d593b6d6f08b33dc8a59a. FIRMWARE-001–009/011–014 first implementation: candidate snapshot, shared dispatcher entry, TCP/USB modules, portable wire codec, three USB response fixes, bounded framing, explicit extension discovery and portable tests. FIRMWARE-005/010/013 remain partial: common response abstraction and generic errors are not fully migrated, hardware compatibility not verified. FIRMWARE-015 remains open. CI has six jobs; no release or hardware claim.
+
+## Phase 3 continuation — 公共 C 模块
+首版拆分已实现：55 命令注册表、9 domain、4 backend、统一响应及宿主机分派测试。保留 main.c 运行时及业务线程，后续继续 worker 生命周期、错误协议和实机验收。CI 以最新提交为准。

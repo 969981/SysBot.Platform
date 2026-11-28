@@ -41,3 +41,6 @@ config.cfg 沿用原版 wifi / usb 启动选择，默认 USB；不是同时运�
 
 ## 验收
 宿主机 wire_tests.c 覆盖 USB header、最大长度、空响应、命令分类和 tokenizer；SDK PlatformFirmwareProfileTests 覆盖显式 profile、三项修复的模拟 USB 响应及扩展查询。CI 增加候选固件 Job，必须通过宿主机测试、devkitA64 编译、非空 NSP 检查。结果只证明构建和模拟通过；实机 TCP/USB 需独立记录系统版本、驱动、读取及授权测试结果。
+
+## Phase 2 模块拆分
+见 [FIRMWARE_MODULES.md](FIRMWARE_MODULES.md)。55 条命令改由单一注册表分派，9 个 domain、4 个 backend 及公共 response 层；完整 worker/transport sink 和实机验收待完成。
