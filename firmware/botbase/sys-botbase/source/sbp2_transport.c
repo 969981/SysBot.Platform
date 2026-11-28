@@ -7,11 +7,14 @@
 #include <string.h>
 #include <stdlib.h>
 #include "runtime.h"
+#include "transport.h"
 #include "util.h"
 #include "request_scheduler.h"
+#include "freeze2_profile.h"
 #include "sbp2_write.h"
 #include "controller_session.h"
 #include "sbp2_screen.h"
+#include "freeze_dispatch.h"
 #include <fcntl.h>
 #include <arpa/inet.h>
 #include <netinet/tcp.h>
@@ -26,7 +29,7 @@ static atomic_uint_least32_t epoch_counter;
 static RequestScheduler scheduler;
 static Mutex scheduler_mutex;
 static CondVar scheduler_changed;
-static bool dual_enabled,write_enabled,hid_enabled;
+static bool dual_enabled,write_enabled,hid_enabled,freeze_enabled,freeze2_enabled,freeze2_screen_enabled,freeze2_rearm_enabled;
 static Mutex controller_mutex;
 static ControllerSession controller;
 static uint64_t active_sessions,total_sessions,controller_start_tick;
@@ -57,7 +60,18 @@ static bool runtime_backend(void* context,const Sbp2ReadPlan* plan,uint8_t* out,
             for(unsigned j=0;j<8;j++)out[8*i+j]=(uint8_t)(values[i]>>(8*j));
         return true;
     }
+    if(plan->command==SBP2_CMD_GET_FREEZE_METRICS){
+        if(!freeze2_enabled)return false;
+        mutexLock(&freezeMutex);bool ok=runtime_freeze_metrics_locked(out,n);mutexUnlock(&freezeMutex);return ok;
+    }
     if(plan->command==SBP2_CMD_CAPTURE_SCREENSHOT)return sbp2_capture_jpeg(out,n);
+    if(freeze_command_size(plan->command)){
+        if(!freeze_enabled||!device||n!=freeze_command_size(plan->command)||
+           (plan->command==SBP2_CMD_FREEZE_MAP_V2&&!freeze2_enabled))return false;
+        mutexLock(&freezeMutex);
+        bool ok=runtime_freeze_dispatch_locked(plan->command,plan->payload,plan->payload_length,out,n);
+        mutexUnlock(&freezeMutex);return ok;
+    }
     if(plan->command==SBP2_CMD_HID_SEQUENCE){
         ControllerStep steps[HID_SEQUENCE_MAX];uint32_t count;
         if(!hid_enabled||!device||n!=4||!controller_sequence_parse(plan->payload,plan->payload_length,steps,&count))return false;
@@ -102,7 +116,7 @@ static bool serve(Channel c)
     uint32_t epoch;
     DeviceSession device;
     if(!device_epoch_next(&epoch_counter,&epoch) ||
-       !device_session_open(&device,c.usb?DEVICE_USB:DEVICE_TCP,epoch,SBP2_READ_CAPS|SBP2_META_CAPS|(dual_enabled?SBP2_CAP_DUAL_TRANSPORT:0)|(write_enabled?SBP2_WRITE_CAPS:0)|SBP2_CAP_RUNTIME_METRICS|SBP2_CAP_SCREENSHOT|(hid_enabled?(SBP2_CAP_HID_CONTROL|SBP2_CAP_HID_SEQUENCE):0),SBP2_MAX_PAYLOAD))return false;
+       !device_session_open(&device,c.usb?DEVICE_USB:DEVICE_TCP,epoch,SBP2_READ_CAPS|SBP2_META_CAPS|(dual_enabled?SBP2_CAP_DUAL_TRANSPORT:0)|(write_enabled?SBP2_WRITE_CAPS:0)|SBP2_CAP_RUNTIME_METRICS|SBP2_CAP_SCREENSHOT|(freeze_enabled?SBP2_CAP_FREEZE_OWNERSHIP:0)|(freeze2_enabled?SBP2_CAP_FREEZE_MAP_V2:0)|(hid_enabled?(SBP2_CAP_HID_CONTROL|SBP2_CAP_HID_SEQUENCE):0),freeze2_enabled?(freeze2_screen_enabled?F2_SCREEN_RESPONSE_LIMIT:F2_RESPONSE_LIMIT):SBP2_MAX_PAYLOAD))return false;
     mutexLock(&scheduler_mutex);active_sessions++;total_sessions++;mutexUnlock(&scheduler_mutex);
     while(!atomic_load(&runtimeStopping)) {
         uint8_t header[SBP2_HEADER_SIZE];
@@ -201,12 +215,20 @@ static void tcp_worker(void* ignored)
 static void usb_worker(void* ignored)
 {
     (void)ignored;
-    serve((Channel){true,-1});
-    /* Fault is isolated to USB until sysmodule restart. TCP remains available. */
+    unsigned attempts=0;
+    do{
+        serve((Channel){true,-1});
+        /* Never loop on the same byte stream. Fully release the previous
+         * request, scheduler ticket and HID owner before endpoint teardown.
+         * New serve allocates a fresh epoch and requires Hello. */
+        if(!f2_rearm_next(&attempts,freeze2_rearm_enabled,atomic_load(&runtimeStopping)))break;
+        if(!botbase_usb_rearm())break;
+    }while(!atomic_load(&runtimeStopping));
 }
-void sbp2MainLoop(bool usb_mode,bool dual_mode,bool writes,bool hid)
+void sbp2MainLoop(bool usb_mode,bool dual_mode,bool writes,bool hid,bool freeze,bool freeze2,bool freeze2_screen,bool freeze2_rearm)
 {
-    dual_enabled=dual_mode;write_enabled=writes;hid_enabled=hid;
+    dual_enabled=dual_mode;write_enabled=writes;hid_enabled=hid;freeze_enabled=writes&&freeze;freeze2_enabled=freeze_enabled&&freeze2&&!dual_mode;
+    freeze2_screen_enabled=freeze2_enabled&&freeze2_screen;freeze2_rearm_enabled=freeze2_enabled&&usb_mode&&freeze2_rearm;
     mutexInit(&controller_mutex);controller_start_tick=armGetSystemTick();
     mutexInit(&scheduler_mutex);condvarInit(&scheduler_changed);
     if(!usb_mode || dual_mode){
@@ -215,7 +237,7 @@ void sbp2MainLoop(bool usb_mode,bool dual_mode,bool writes,bool hid)
     }
     Thread workers[3];
     bool created[3]={0},started[3]={0};
-    size_t count=dual_mode?3:usb_mode?1:2;
+    size_t count=dual_mode?3:(usb_mode||freeze2_enabled)?1:2;
     bool ok=true;
     for(size_t i=0;i<count;i++){
         bool use_usb=usb_mode && (!dual_mode || i==2);

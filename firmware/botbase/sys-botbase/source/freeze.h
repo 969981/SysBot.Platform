@@ -1,13 +1,5 @@
 #include <switch.h>
-#define FREEZE_DIC_LENGTH 255
-
-typedef struct {
-    char state;
-    u64 address;
-    u8* vData;
-    u64 size;
-    u64 titleId;
-} FreezeBlock;
+#include "freeze_table.h"
 
 extern FreezeBlock* freezes;
 

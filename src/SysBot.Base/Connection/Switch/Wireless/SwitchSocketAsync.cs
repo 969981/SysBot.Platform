@@ -665,11 +665,11 @@ public class SwitchSocketAsync : SwitchSocket, ISwitchConnectionAsync
                         received = frameLength;
                         completeFrameConsumed = true;
                         if (frameLength != size)
-                            throw new InvalidDataException(
+                            throw LegacyReadFailure.CreateShortFrame(commandName,size,frameLength,new InvalidDataException(
                                 $"sys-botbase returned a complete but short response frame: " +
                                 $"command={commandName}; expectedBytes={size}; receivedBytes={frameLength}; " +
                                 $"prefixHex={ResponsePrefixHex(buffer.AsSpan(0, received))}. " +
-                                "The LF boundary was consumed; the TCP stream remains synchronized.");
+                                "The LF boundary was consumed; the TCP stream remains synchronized."));
 
                         // The complete LF frame was consumed. DecodeHex validates every nibble;
                         // avoid a second full payload traversal.

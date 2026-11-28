@@ -50,6 +50,10 @@ bool sbp2_known_command(uint16_t command)
         case SBP2_CMD_HID_CONTROL:
         case SBP2_CMD_HID_SEQUENCE:
         case SBP2_CMD_CAPTURE_SCREENSHOT:
+        case SBP2_CMD_FREEZE_IDENTITY:
+        case SBP2_CMD_FREEZE_OWNERSHIP:
+        case SBP2_CMD_FREEZE_MAP:
+        case SBP2_CMD_FREEZE_SNAPSHOT:
         case SBP2_CMD_READ_MAIN:
         case SBP2_CMD_READ_HEAP:
         case SBP2_CMD_READ_ABSOLUTE:

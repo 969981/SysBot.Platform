@@ -36,6 +36,7 @@ bool runtime_start(void)
     atomic_store(&touchToken,0); atomic_store(&clickToken,0);
     mutexInit(&freezeMutex); mutexInit(&touchMutex); mutexInit(&keyMutex); mutexInit(&clickMutex);
     freeze_thr_state = Idle;
+    runtime_freeze_reset();
     initFreezes();
     if (!freezes) return false;
     initialized = true;
@@ -65,6 +66,7 @@ void runtime_stop(void)
     free(currentKeyEvent.states); memset(&currentKeyEvent,0,sizeof(currentKeyEvent));
     free(currentClick); currentClick=NULL;
     detach();
+    runtime_freeze_reset();
     clearFreezes(); freeFreezes();
     initialized=false;
 }
@@ -73,6 +75,7 @@ void botbase_dispatch_line(char* line)
 {
     mutexLock(&freezeMutex);
     if(!atomic_load(&runtimeStopping)) parseArgs(line,&argmain);
-    if(getFreezeCount(false)==0) freeze_thr_state=Idle;
+    if(!runtime_freeze_fenced_locked()&&getFreezeCount(false)==0) freeze_thr_state=Idle;
+    runtime_freeze_sync_locked();
     mutexUnlock(&freezeMutex);
 }

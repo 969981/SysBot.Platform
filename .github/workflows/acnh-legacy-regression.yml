@@ -1,0 +1,128 @@
+name: ACNH legacy read failure regression
+on:
+  push:
+    branches: [research/acnh-legacy-read-failure]
+  pull_request:
+    branches: [feat/performance-foundation-v2.6]
+    paths:
+      - 'benchmarks/AcnhLegacyRegression/**'
+      - '.github/workflows/acnh-legacy-regression.yml'
+      - 'src/SysBot.ACNH.Adapter/**'
+      - 'src/SysBot.Base/**'
+      - 'firmware/botbase/**'
+      - 'protocol/**'
+      - 'tests/SysBot.Platform.Tests/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  regression:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: rc2-build-sdk
+          path: frozen-sdk
+          run-id: 46121588932
+          github-token: ${{ github.token }}
+      - name: Verify frozen SDK and exact original DLLs
+        shell: bash
+        run: |
+          set -euxo pipefail
+          d="$PWD/.acnh-regression"
+          mkdir -p "$d"/{old2021,old2026,dependencies} artifacts/acnh-regression
+          (cd frozen-sdk && sha256sum -c SHA256SUMS)
+          echo "25b47ae357c85a907475ac636cfe3aeffb4c1d4a27533400e884a1f53a497a00  frozen-sdk/dll/SysBot.Base.dll" | sha256sum -c -
+          git clone --no-checkout https://github.com/969981/SysBot.ACNHOrders.git "$d/acnh"
+          git -C "$d/acnh" show 32468ad93a0802aa760245b4dc7dae4eefe70c5c:deps/SysBot.Base.dll > "$d/old2021/SysBot.Base.dll"
+          git -C "$d/acnh" show 11b61e8868752ba8fbd990837f90dd72104d1045:deps/SysBot.Base.dll > "$d/old2026/SysBot.Base.dll"
+          test "$(git hash-object "$d/old2021/SysBot.Base.dll")" = 0a246cdf4f9ab0a24a9998e7884fa45198b58ddb
+          test "$(git hash-object "$d/old2026/SysBot.Base.dll")" = f8847c1a0d7f343fb03b427f6b0520401a1dbb7c
+          printf '%s\n' '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework><CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies></PropertyGroup><ItemGroup><PackageReference Include="NLog" Version="4.7.6" /><PackageReference Include="LibUsbDotNet" Version="2.2.29" /><PackageReference Include="SixLabors.ImageSharp" Version="2.1.12" /></ItemGroup></Project>' > "$d/dependencies/OldDependencies.csproj"
+          dotnet build "$d/dependencies/OldDependencies.csproj" -c Release -o "$d/dependency-out"
+          for v in old2021 old2026; do
+            cp "$d/dependency-out/"*.dll "$d/$v/"
+            rm "$d/$v/OldDependencies.dll"
+          done
+          git rev-parse HEAD > artifacts/acnh-regression/commit.txt
+      - name: Replay controlled firmware response failures through actual DLLs
+        shell: bash
+        run: |
+          d="$PWD/.acnh-regression"
+          dotnet run --project benchmarks/AcnhLegacyRegression -c Release -- "$d/old2021/SysBot.Base.dll" "$d/old2026/SysBot.Base.dll" frozen-sdk/dll/SysBot.Base.dll artifacts/acnh-regression/results.json
+      - name: Candidate scene reader and structured SBP2 failure tests
+        if: always()
+        shell: bash
+        run: dotnet test tests/SysBot.Platform.Tests/SysBot.Platform.Tests.csproj -c Release --filter "FullyQualifiedName~UsbFragmentsReadErrorsAndFaultIsolation|FullyQualifiedName~SceneStateReader|FullyQualifiedName~AirportTransitionTests|FullyQualifiedName~DodoRestoreRecoveryPolicyTests|FullyQualifiedName~AirportAnchorVerifierTests|FullyQualifiedName~OrderCheckpointStoreTests|FullyQualifiedName~FreezePauseLeaseTests|FullyQualifiedName~DodoSessionVerifierTests|FullyQualifiedName~OrderRecoveryCoordinatorTests|FullyQualifiedName~Sbp2FreezeOwnershipCodecTests|FullyQualifiedName~Sbp2FreezeMapCodecTests|FullyQualifiedName~Sbp2FreezeTransportCodecTests|FullyQualifiedName~FreezeTransportExplicitOptInAndLostAckReconciliation|FullyQualifiedName~FreezeBackendPersistentOrderLostAcksAndRestartIdentity|FullyQualifiedName~DeviceLifecycleCoordinatorTests|FullyQualifiedName~AcnhLegacyRecoveryBridgeTests|FullyQualifiedName~NativeFreezeMapPlanTests|FullyQualifiedName~Sbp2FreezeMapV2CodecTests|FullyQualifiedName~AcnhReadSessionRejectsIdentityChangeBeforeReadAndNeverReconnects|FullyQualifiedName~FreezeMapV2CommitJournalTests|FullyQualifiedName~FreezeV2FullMapCommitAckLostReconcilesWithoutReplay|FullyQualifiedName~FreezeV2RequiresSeparateOptInAndCapability|FullyQualifiedName~Sbp2FreezeWorkerMetricsTests|FullyQualifiedName~AcnhNativeTransport|FullyQualifiedName~NativeHidSequenceTests" --logger "trx;LogFileName=sbp2-read-failure.trx" --results-directory artifacts/acnh-regression
+      - name: Independent device lifecycle process contention
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet build benchmarks/DeviceLifecycleProbe -c Release
+          python scripts/test_device_lifecycle.py
+      - name: Native freeze ownership candidate fault tests
+        if: always() && runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/acnh-regression
+          cc -std=c11 -Wall -Wextra -Werror -pedantic firmware/botbase/tests/freeze_ownership_tests.c -o /tmp/freeze-ownership-tests
+          /tmp/freeze-ownership-tests | tee artifacts/acnh-regression/freeze-ownership-native.txt
+          cc -std=c11 -Wall -Wextra -Werror -pedantic firmware/botbase/tests/freeze_runtime_tests.c -o /tmp/freeze-runtime-tests
+          /tmp/freeze-runtime-tests | tee artifacts/acnh-regression/freeze-runtime-native.txt
+          python3 scripts/generate_sbp2_registry.py --check
+          cc -std=c11 -Wall -Wextra -Werror -pedantic firmware/botbase/tests/freeze_map_protocol_tests.c -o /tmp/freeze-map-tests
+          /tmp/freeze-map-tests | tee artifacts/acnh-regression/freeze-map-native.txt
+          cc -std=c11 -Wall -Wextra -Werror -pedantic -I firmware/botbase/sys-botbase/source firmware/botbase/tests/freeze_dispatch_tests.c firmware/botbase/sys-botbase/source/{sbp2_session,sbp2_frame}.c -o /tmp/freeze-dispatch-tests
+          /tmp/freeze-dispatch-tests | tee artifacts/acnh-regression/freeze-dispatch-native.txt
+          cc -std=c11 -Wall -Wextra -Werror -pedantic firmware/botbase/tests/freeze_map_v2_tests.c firmware/botbase/sys-botbase/source/freeze_map_v2.c -o /tmp/freeze-map-v2-tests
+          /tmp/freeze-map-v2-tests | tee artifacts/acnh-regression/freeze-map-v2-native.txt
+          cc -std=c11 -Wall -Wextra -Werror -pedantic firmware/botbase/tests/freeze_map_v2_dispatch_tests.c firmware/botbase/sys-botbase/source/{freeze_map_v2,freeze_map_v2_dispatch}.c -o /tmp/freeze-map-v2-dispatch-tests
+          /tmp/freeze-map-v2-dispatch-tests | tee artifacts/acnh-regression/freeze-map-v2-dispatch-native.txt
+          cc -std=c11 -Wall -Wextra -Werror -pedantic firmware/botbase/tests/freeze_worker_metrics_tests.c firmware/botbase/sys-botbase/source/freeze_worker_metrics.c -o /tmp/freeze-worker-metrics-tests
+          /tmp/freeze-worker-metrics-tests | tee artifacts/acnh-regression/freeze-worker-metrics-native.txt
+          cc -std=c11 -Wall -Wextra -Werror -pedantic firmware/botbase/tests/freeze2_profile_tests.c -o /tmp/freeze2-profile-tests
+          /tmp/freeze2-profile-tests | tee artifacts/acnh-regression/freeze2-profile-native.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: acnh-legacy-regression-${{ matrix.os }}
+          path: artifacts/acnh-regression/
+          if-no-files-found: error
+  candidate-firmware:
+    name: Candidate Switch firmware compile (not release)
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Compile candidate using pinned firmware toolchain
+        shell: bash
+        run: |
+          set -euxo pipefail
+          docker build --target firmware -t acnh-freeze-candidate .
+          mkdir -p "$RUNNER_TEMP/acnh-freeze"
+          docker run --rm -v "$PWD:/source:ro" -v "$RUNNER_TEMP/acnh-freeze:/out" acnh-freeze-candidate platform
+          (cd "$RUNNER_TEMP/acnh-freeze/platform" && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: acnh-freeze-candidate-firmware-review-only
+          path: ${{ runner.temp }}/acnh-freeze/platform/
+          if-no-files-found: error
+          retention-days: 7

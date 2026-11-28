@@ -18,6 +18,7 @@
 #include <time.h>
 #include "ntp.h"
 #include "transport.h"
+#include "freeze2_profile.h"
 
 #define TITLE_ID 0x430000000000000B
 #define HEAP_SIZE 0x00480000
@@ -29,7 +30,7 @@ void handle_disconnect(void);
 bool usb = false;
 static bool binary_v2 = false;
 static bool dual_v2 = false;
-static bool binary_writes=false,binary_hid=false;
+static bool binary_writes=false,binary_hid=false,binary_freeze=false,binary_freeze2=false,binary_freeze2_screen=false,binary_freeze2_rearm=false;
 static bool usb_initialized=false, socket_initialized=false;
 static Result transport_init_result;
 int fd_count = 0;
@@ -128,7 +129,7 @@ void __appExit(void)
 int main(void)
 {
     if (!runtime_start()) return 1;
-    if (binary_v2) sbp2MainLoop(usb,dual_v2,binary_writes,binary_hid);
+    if (binary_v2) sbp2MainLoop(usb,dual_v2,binary_writes,binary_hid,binary_freeze,binary_freeze2,binary_freeze2_screen,binary_freeze2_rearm);
     else if (usb) usbMainLoop();
     else wifiMainLoop();
     runtime_stop();
@@ -139,7 +140,7 @@ void botbase_send_text(const char* text) { response_text(text); }
 
 bool isUSB(void)
 {
-    char str[32] = {0};
+    char str[64] = {0};
     FILE* config = fopen("sdmc:/atmosphere/contents/430000000000000B/config.cfg", "r");
     if (config)
     {
@@ -149,8 +150,9 @@ bool isUSB(void)
         const char* suffix=NULL;
         if(!strncmp(str,"wifi2",5)||!strncmp(str,"dual2",5))suffix=str+5;
         else if(!strncmp(str,"usb2",4))suffix=str+4;
-        if(suffix && (!*suffix||!strcmp(suffix,"-write")||!strcmp(suffix,"-hid")||!strcmp(suffix,"-write-hid"))){
-            binary_v2=true;binary_writes=strstr(suffix,"-write")!=NULL;binary_hid=strstr(suffix,"-hid")!=NULL;
+        Freeze2Profile f2=f2_profile(suffix,!strncmp(str,"usb2",4),!strncmp(str,"dual2",5));
+        if(suffix && (!*suffix||!strcmp(suffix,"-write")||!strcmp(suffix,"-hid")||!strcmp(suffix,"-write-hid")||!strcmp(suffix,"-write-freeze")||!strcmp(suffix,"-write-hid-freeze")||f2.enabled)){
+            binary_v2=true;binary_writes=strstr(suffix,"-write")!=NULL;binary_hid=strstr(suffix,"-hid")!=NULL;binary_freeze=strstr(suffix,"-freeze")!=NULL;binary_freeze2=f2.enabled;binary_freeze2_screen=f2.screen;binary_freeze2_rearm=f2.rearm;
             dual_v2=!strncmp(str,"dual2",5);
             return strncmp(str,"wifi2",5)!=0;
         }
@@ -174,6 +176,21 @@ bool handle_connection()
     fsdevUnmountAll();
     if(!ok){transport_init_result=rc;handle_disconnect();}
     return ok;
+}
+
+/* Only called by the sole USB transport worker after serve() fully unwinds.
+ * libnx closes/disables interfaces and cancels endpoint transfers during exit.
+ * This is experimental: physical reenumeration and cancellation results must
+ * still be measured; never reuse an old SBP/2 epoch or replay a request. */
+bool botbase_usb_rearm(void)
+{
+    if(!usb_initialized||!binary_freeze2_rearm||dual_v2||atomic_load(&runtimeStopping))return false;
+    usbCommsExit();usb_initialized=false;
+    runtime_sleep(1000000000ULL);
+    if(atomic_load(&runtimeStopping))return false;
+    Result rc=usbCommsInitialize();
+    usb_initialized=R_SUCCEEDED(rc);
+    return usb_initialized;
 }
 
 void handle_disconnect()

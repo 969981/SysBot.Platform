@@ -15,6 +15,7 @@
 int command_freeze(int argc, char** argv)
 {
     (void)argc; (void)argv;
+    if(!runtime_freeze_legacy_begin_locked())return 0;
 
         if (argc != 3)
             return 0;
@@ -37,6 +38,7 @@ int command_freeze(int argc, char** argv)
 int command_unFreeze(int argc, char** argv)
 {
     (void)argc; (void)argv;
+    if(!runtime_freeze_legacy_begin_locked())return 0;
 
         if (argc != 2)
             return 0;
@@ -58,6 +60,7 @@ int command_freezeCount(int argc, char** argv)
 int command_freezeClear(int argc, char** argv)
 {
     (void)argc; (void)argv;
+    if(!runtime_freeze_legacy_begin_locked())return 0;
 
         clearFreezes();
         freeze_thr_state = Idle;
@@ -67,6 +70,7 @@ int command_freezeClear(int argc, char** argv)
 int command_freezePause(int argc, char** argv)
 {
     (void)argc; (void)argv;
+    if(!runtime_freeze_legacy_begin_locked())return 0;
 freeze_thr_state = Pause;
     return 0;
 }
@@ -74,6 +78,7 @@ freeze_thr_state = Pause;
 int command_freezeUnpause(int argc, char** argv)
 {
     (void)argc; (void)argv;
+    if(!runtime_freeze_legacy_begin_locked())return 0;
 freeze_thr_state = Active;
     return 0;
 }
