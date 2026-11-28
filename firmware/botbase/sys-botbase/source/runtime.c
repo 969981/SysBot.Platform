@@ -3,6 +3,7 @@
 #include "dispatcher.h"
 #include "args.h"
 #include "transport.h"
+#include "response.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -79,10 +80,14 @@ void botbase_dispatch_line(char* line)
     mutexLock(&freezeMutex);
     uint64_t acquired=token?armGetSystemTick():0;
     if(!atomic_load(&runtimeStopping)){
+        response_defer_begin();
         parseArgs(line,&argmain);
         if(getFreezeCount(false)==0) freeze_thr_state=Idle;
         if(token)freeze_profile_dispatch_record(token,line,armTicksToNs(acquired-start),
             armTicksToNs(armGetSystemTick()-acquired));
     }else if(getFreezeCount(false)==0) freeze_thr_state=Idle;
     mutexUnlock(&freezeMutex);
+    /* Legacy transport still owns the single bound sink until unbind.
+     * Only an immutable, completed read buffer may survive this lock. */
+    response_defer_flush();
 }

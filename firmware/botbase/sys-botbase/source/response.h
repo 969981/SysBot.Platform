@@ -14,6 +14,13 @@ bool response_failed(void);
 bool response_echo(const void* data, size_t size);
 void response_empty(void);
 void response_bytes(const void* data, size_t size, bool lower_hex);
+/* Single serialized Legacy dispatcher only. Transfer ownership of an already
+ * validated read snapshot, flush synchronously after unlocking; never replay. */
+typedef void (*ResponseRelease)(void*,size_t);
+void response_read_unlock_configure(bool enabled);
+void response_defer_begin(void);
+bool response_defer_owned(void* data,size_t size,bool lower_hex,ResponseRelease release);
+void response_defer_flush(void);
 void response_hex64(uint64_t value);
 void response_i32(int32_t value);
 void response_u32(uint32_t value);

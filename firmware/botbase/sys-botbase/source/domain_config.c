@@ -75,6 +75,11 @@ int command_configure(int argc, char** argv)
             freeze_worker_profile_log();
         }
 
+        if (!strcmp(argv[1], "readUnlockExperimental") &&
+            (!strcmp(argv[2],"0") || !strcmp(argv[2],"1"))) {
+            response_read_unlock_configure(!strcmp(argv[2],"1"));
+        }
+
         if (!strcmp(argv[1], "controllerType")) {
             detachController();
             u8 fControllerType = (u8)parseStringToInt(argv[2]);

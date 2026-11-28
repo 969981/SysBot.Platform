@@ -7,9 +7,18 @@
 
 static ResponseSink sink;
 static bool emitted, failed, tcp_coalesce;
+static bool read_unlock_enabled, defer_active;
+static struct {void* data;size_t size;bool lower;ResponseRelease release;} deferred;
+static void discard_deferred(void)
+{
+    if(deferred.release)deferred.release(deferred.data,deferred.size);
+    deferred.data=NULL;deferred.size=0;deferred.release=NULL;defer_active=false;
+}
+void response_read_unlock_configure(bool enabled){read_unlock_enabled=enabled;}
+void response_defer_begin(void){defer_active=read_unlock_enabled && sink.write && !deferred.release;}
 void response_set_tcp_coalesce(bool enabled){tcp_coalesce=enabled;}
-void response_bind(ResponseSink value) { sink = value; emitted = failed = false; }
-bool response_unbind(void) { bool ok = !failed; sink = (ResponseSink){0}; return ok; }
+void response_bind(ResponseSink value) { discard_deferred(); sink = value; emitted = failed = false; }
+bool response_unbind(void) { bool ok = !failed && !deferred.release; discard_deferred(); sink = (ResponseSink){0}; return ok; }
 bool response_failed(void) { return failed; }
 void response_begin(void) { emitted = false; }
 bool response_emitted(void) { return emitted; }
@@ -52,9 +61,8 @@ bool response_echo(const void* data, size_t size)
     return !failed;
 }
 void response_empty(void) { if (!start()) return; if (sink.binary) write_part(NULL, 0); else line("", 0); }
-void response_bytes(const void* data, size_t size, bool lower_hex)
+static void encode_bytes(const void* data, size_t size, bool lower_hex)
 {
-    if (!start()) return;
     if (sink.binary) { write_part(data, size); return; }
     const uint8_t* bytes = data;
     char chunk[8193]; /* 4 KiB raw plus optional final LF. */
@@ -72,6 +80,23 @@ void response_bytes(const void* data, size_t size, bool lower_hex)
         write_part(chunk,n*2);
     }
     write_part("\n", 1);
+}
+void response_bytes(const void* data,size_t size,bool lower_hex)
+{
+    if(start())encode_bytes(data,size,lower_hex);
+}
+bool response_defer_owned(void* data,size_t size,bool lower_hex,ResponseRelease release)
+{
+    if(!defer_active || !data || !size || !release || deferred.release || emitted || failed)return false;
+    if(!start())return false;
+    deferred.data=data;deferred.size=size;deferred.lower=lower_hex;deferred.release=release;
+    return true;
+}
+void response_defer_flush(void)
+{
+    defer_active=false;
+    if(deferred.release && !failed)encode_bytes(deferred.data,deferred.size,deferred.lower);
+    discard_deferred();
 }
 void response_hex64(uint64_t value) { char s[32]; snprintf(s,sizeof(s),"%016" PRIX64,value); number(value,8,s); }
 void response_i32(int32_t value) { char s[32]; snprintf(s,sizeof(s),"%" PRId32,value); number((uint32_t)value,4,s); }

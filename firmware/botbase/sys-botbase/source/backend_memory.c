@@ -62,7 +62,10 @@ static void finish_read(u8* out,size_t size,ProcessSession* process,bool ok)
 {
     ok=ok && process_session_current(process);
     process_session_end(process);
-    if(ok) response_bytes(out,size,false); else response_empty();
+    if(ok){
+        if(response_defer_owned(out,size,false,memory_buffer_release))return;
+        response_bytes(out,size,false);
+    }else response_empty();
     memory_buffer_release(out,size);
 }
 static void peek_impl(ReadBase base,u64 offset,u64 size,bool split)

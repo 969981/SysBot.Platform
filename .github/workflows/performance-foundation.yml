@@ -44,6 +44,13 @@ jobs:
           timeout 120 /tmp/runtime-benchmark 10000 > artifacts/performance/native-runtime.json
           python3 scripts/test_native_benchmark.py artifacts/performance/native-runtime.json
           cat artifacts/performance/native-runtime.json
+      - name: Freeze response ownership and host contention experiment
+        if: runner.os == 'Linux'
+        run: |
+          s=firmware/botbase/sys-botbase/source
+          cc -O2 -std=c11 -Wall -Wextra -Werror -pthread -I "$s" firmware/botbase/tests/freeze_response_unlock_tests.c "$s/response.c" "$s/memory_plan.c" "$s/wire.c" "$s/performance_metrics.c" "$s/freeze.c" -o /tmp/freeze-response-unlock-tests
+          timeout 30 /tmp/freeze-response-unlock-tests > artifacts/performance/freeze-response-unlock.json
+          cat artifacts/performance/freeze-response-unlock.json
       - name: Actual C Legacy TCP reader and pacing benchmark
         if: runner.os == 'Linux'
         run: |
