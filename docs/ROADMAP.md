@@ -50,3 +50,6 @@ PR #3 已合并 main 17658a2；新分支 feat/runtime-response-sink 实现 Runti
 
 ## Phase 5 — Candidate packaging
 PR #4 Runtime baseline 6/6 in both CI runs. Added three firmware artifact bundles with five selectable install ZIPs, corresponding sources/debug symbols, SHA256 and manifest, and package tests. Latest packaging CI still needs acceptance. Hardware, full HID races, formal Release and NuGet pending.
+
+## Phase 6 — SDK and preview release
+PR #4 merged. Added SDK/CLI package metadata, independent version manifest, read-only diagnostic tool, package consumer/loopback tests, and manual preview draft workflow. CI and release workflow require separate acceptance; stable release, hardware and redistribution review pending.

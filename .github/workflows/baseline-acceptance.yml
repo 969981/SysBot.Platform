@@ -72,6 +72,7 @@ jobs:
       - run: python3 scripts/validate_protocol.py
       - run: python3 scripts/generate_protocol_docs.py --check
       - run: python3 -m unittest discover -s scripts -p test_package_firmware.py -v
+      - run: python3 -m unittest discover -s scripts -p test_release_gate.py -v
   unified-firmware:
     name: Firmware / platform candidate
     runs-on: ubuntu-latest
@@ -103,3 +104,47 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
+
+  sdk-package:
+    name: SDK and CLI package acceptance
+    needs: [sdk, protocol]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Pack SDK and CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk=$(python3 -c 'import json; print(json.load(open("versions.json"))["sdk"])')
+          cli=$(python3 -c 'import json; print(json.load(open("versions.json"))["cli"])')
+          commit=$(git rev-parse HEAD)
+          mkdir -p dist/sdk
+          dotnet pack src/SysBot.Base/SysBot.Base.csproj -c Release -o dist/sdk -p:PackageVersion="$sdk" -p:RepositoryCommit="$commit" -p:ContinuousIntegrationBuild=true
+          dotnet pack src/SysBot.Cli/SysBot.Cli.csproj -c Release -o dist/sdk -p:PackageVersion="$cli" -p:RepositoryCommit="$commit" -p:ContinuousIntegrationBuild=true
+          git archive --format=zip --output=dist/sdk/sdk-source.zip HEAD src tests LICENSE README.md versions.json SysBot.Platform.slnx scripts/test_cli_smoke.py
+          cp LICENSE versions.json dist/sdk/
+          cp docs/development/RELEASE.md dist/sdk/
+          printf '%s\n' "$commit" > dist/sdk/COMMIT
+      - name: Verify local SDK consumer and installed CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk=$(python3 -c 'import json; print(json.load(open("versions.json"))["sdk"])')
+          cli=$(python3 -c 'import json; print(json.load(open("versions.json"))["cli"])')
+          dotnet new console -o "$RUNNER_TEMP/sdk-consumer" --framework net10.0
+          dotnet add "$RUNNER_TEMP/sdk-consumer" package SysBot.Platform.Sdk --version "$sdk" --source "$PWD/dist/sdk"
+          printf '%s\n' 'using SysBot.Base; Console.WriteLine(new BotbaseCapabilities(BotbaseProfile.PlatformTcp1).IsPlatform);' > "$RUNNER_TEMP/sdk-consumer/Program.cs"
+          dotnet run --project "$RUNNER_TEMP/sdk-consumer" --no-restore
+          dotnet tool install SysBot.Platform.Cli --tool-path "$RUNNER_TEMP/sysbot-tools" --version "$cli" --add-source "$PWD/dist/sdk"
+          python3 scripts/test_cli_smoke.py "$RUNNER_TEMP/sysbot-tools/sysbot"
+          (cd dist/sdk && sha256sum * > SHA256SUMS && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sdk-cli-${{ github.sha }}
+          path: dist/sdk/
+          if-no-files-found: error
+          retention-days: 14
