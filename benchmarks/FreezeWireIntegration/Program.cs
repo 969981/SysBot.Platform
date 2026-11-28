@@ -166,7 +166,7 @@ sealed class NativeUsb:IUsbEndpointChannel{
     }
     private void Complete(byte[] body){
         byte[] packet=new byte[32+body.Length];header!.CopyTo(packet,0);body.CopyTo(packet,32);header=null;
-        byte[] output=new byte[128];int n=Native.Exchange(packet,(nuint)packet.Length,output,(nuint)output.Length);
+        byte[] output=new byte[32+Sbp2ScreenshotCodec.MaxPayload];int n=Native.Exchange(packet,(nuint)packet.Length,output,(nuint)output.Length);
         if(n<0)throw new IOException("native USB dispatch failed");
         reply=output[..n];pos=0;
     }
@@ -176,6 +176,7 @@ sealed class NativeUsb:IUsbEndpointChannel{
 }
 static class Native{
     const string Lib="freeze_wire_bridge";
+    [DllImport(Lib,EntryPoint="bridge_jpegs")] public static extern void Jpegs(byte[] normal,nuint normalSize,byte[] loading,nuint loadingSize);
     [DllImport(Lib,EntryPoint="bridge_airport")] public static extern void Airport(uint scenario);
     [DllImport(Lib,EntryPoint="bridge_init")] public static extern int Init();
     [DllImport(Lib,EntryPoint="bridge_open")] public static extern int Open(int channel);

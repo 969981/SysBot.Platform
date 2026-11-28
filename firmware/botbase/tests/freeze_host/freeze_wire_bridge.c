@@ -37,6 +37,8 @@ static uint8_t image[MAP_BYTES+32u];
 static uint64_t pid=1,title=7;
 static unsigned airport_case,scene_reads,screens,anchors,motions,hid_applies;
 static ControllerSession controller;
+static uint8_t jpeg_loading[SBP2_JPEG_CAP],jpeg_normal[SBP2_JPEG_CAP];
+static size_t jpeg_loading_size,jpeg_normal_size;
 static bool neutral=true,inside=false,loading=false;
 static bool apply_controller(void* ctx,const ControllerState* state){
     (void)ctx;hid_applies++;
@@ -68,8 +70,10 @@ static bool airport_backend(const Sbp2ReadPlan* p,uint8_t* out,size_t n){
         }
         case SBP2_CMD_CAPTURE_SCREENSHOT:{
             assert(n==SBP2_SCREEN_CAP);screens++;
-            /* Marker envelope only, not a decodable JPEG; classifier is fixture-only. */
-            fo_put32(out,5);out[4]=255;out[5]=216;out[6]=loading?1:0;out[7]=255;out[8]=217;
+            const uint8_t* jpeg=loading?jpeg_loading:jpeg_normal;
+            size_t size=loading?jpeg_loading_size:jpeg_normal_size;
+            assert(sbp2_jpeg_valid(jpeg,size)&&size<=n-4);
+            fo_put32(out,(uint32_t)size);memcpy(out+4,jpeg,size);
             if(loading){inside=true;loading=false;}
             return true;
         }
@@ -132,6 +136,7 @@ int bridge_init(void){
     freeze_thr_state=Idle;atomic_store(&runtimeStopping,false);
     memset(image,0,sizeof(image));writes=reads=attaches=detaches=commits=acquires=releases=dropped=backend_calls=0;
     scheduler=(RequestScheduler){0};epoch=drop_command=drop_op=0;corrupt=false;opened=false;pid=1;title=7;
+    jpeg_loading_size=jpeg_normal_size=0;
     airport_case=scene_reads=screens=anchors=motions=hid_applies=0;controller=(ControllerSession){0};neutral=true;inside=loading=false;
     initFreezes();assert(freezes);freeze_worker_reset();
     assert(!pthread_create(&worker,NULL,run_worker,NULL));started=true;return 1;
@@ -139,6 +144,13 @@ int bridge_init(void){
 void bridge_airport(unsigned scenario){
     mutexLock(&freezeMutex);assert(started&&!opened&&scenario>=1&&scenario<=3);
     airport_case=scenario;title=UINT64_C(0x01006F8002326000);mutexUnlock(&freezeMutex);
+}
+void bridge_jpegs(const uint8_t* normal,size_t normal_n,const uint8_t* loading_bytes,size_t loading_n){
+    mutexLock(&freezeMutex);
+    assert(started&&!opened&&airport_case&&sbp2_jpeg_valid(normal,normal_n)&&sbp2_jpeg_valid(loading_bytes,loading_n));
+    memcpy(jpeg_normal,normal,normal_n);jpeg_normal_size=normal_n;
+    memcpy(jpeg_loading,loading_bytes,loading_n);jpeg_loading_size=loading_n;
+    mutexUnlock(&freezeMutex);
 }
 int bridge_open(int channel){
     if(!started||opened||(channel!=DEVICE_TCP&&channel!=DEVICE_USB)||epoch==UINT32_MAX)return 0;

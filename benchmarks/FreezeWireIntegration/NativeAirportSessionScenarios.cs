@@ -1,4 +1,7 @@
 using SysBot.Base.Protocol;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.PixelFormats;
+using SixLabors.ImageSharp.Formats.Jpeg;
 using SysBot.ACNH.Adapter;
 
 static class NativeAirportSessionScenarios
@@ -12,6 +15,14 @@ static class NativeAirportSessionScenarios
     }
     static async Task<object> Run(uint mode){
         Check(Native.Init()==1,"init");Native.Airport(mode);
+        static byte[] Frame(byte value){
+            using var img=new Image<Rgb24>(1280,720,new Rgb24(value,value,value));
+            using var stream=new MemoryStream();img.Save(stream,new JpegEncoder{Quality=95});return stream.ToArray();
+        }
+        var classifier=new AcnhLoadingScreenClassifier(1280,720);
+        byte[] normal=Frame(180),loading=Frame(2);
+        Check(!classifier.IsLoading(normal)&&classifier.IsLoading(loading),"JPEG classifier fixture");
+        Native.Jpegs(normal,(nuint)normal.Length,loading,(nuint)loading.Length);
         string root=Path.Combine(Path.GetTempPath(),"native-airport-"+Guid.NewGuid().ToString("N"));
         using var budget=new CancellationTokenSource(TimeSpan.FromSeconds(75));
         var ct=budget.Token;
@@ -42,7 +53,7 @@ static class NativeAirportSessionScenarios
                 try{
                     var result=await session.EnterAirportAsync(record,new long[]{256,0},new[]{inside},new[]{outside},
                         new Sbp2ControllerStep[]{new(10,new(Sbp2Buttons.None,LeftY:1000))},
-                        jpeg=>{Check(jpeg.Length==5&&jpeg[2]<=1,"fixture screenshot marker");return jpeg[2]==1;},344064,ct);
+                        classifier.IsLoading,344064,ct);
                     ready=result.ReadyForReconciliation;
                     if(mode==2)Check(result.Transition?.Outcome==AirportMonitorOutcome.ObservationLimit,"mismatch limit");
                 }catch(Sbp2HidOutcomeUnknownException) when(mode==3){unknown=true;}
@@ -56,7 +67,7 @@ static class NativeAirportSessionScenarios
             Check(Native.Stat(2)==Native.Stat(3),"handles");
             return new{scenario=mode==1?"success":mode==2?"wrong-anchor":"hid-ack-loss",ready,unknown,
                 scene_reads=Native.Stat(12),screenshots=Native.Stat(13),anchor_reads=Native.Stat(14),motion_count=Native.Stat(15),
-                hid_applies=Native.Stat(16),neutral=true,commit_count=Native.Stat(4),acquire_count=Native.Stat(5),release_count=Native.Stat(6),
+                hid_applies=Native.Stat(16),jpeg_decoded=true,neutral=true,commit_count=Native.Stat(4),acquire_count=Native.Stat(5),release_count=Native.Stat(6),
                 checkpoint=saved.Checkpoint.ToString(),freeze_state=saved.Freeze.State.ToString(),verified=true};
         }finally{t.Disconnect();Native.Finish();if(Directory.Exists(root))Directory.Delete(root,true);}
     }

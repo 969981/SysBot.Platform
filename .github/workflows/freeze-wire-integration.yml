@@ -51,7 +51,7 @@ jobs:
           assert r['schema']==3 and len(r['airport_session_rows'])==3
           expected={'success':(True,False,1,'Released'),'wrong-anchor':(False,False,0,'OwnedPaused'),'hid-ack-loss':(False,True,0,'OwnedPaused')}
           for x in r['airport_session_rows']:
-              assert x['verified'] and x['neutral'] and x['commit_count']==x['acquire_count']==x['motion_count']==1
+              assert x['verified'] and x['jpeg_decoded'] and x['neutral'] and x['commit_count']==x['acquire_count']==x['motion_count']==1
               assert x['checkpoint']=='MutationInFlight'
               assert (x['ready'],x['unknown'],x['release_count'],x['freeze_state'])==expected.pop(x['scenario'])
           assert not expected
