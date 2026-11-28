@@ -18,3 +18,5 @@ Optional per-stage sample storage is caller-owned (1024 samples/stage max, 48 Ki
 
 ## Phase C candidate
 Phase B accepted in run 46128518134 (host and cross-compile). Dedicated fixture and research runner sysmodules added; see [device instructions](../../benchmarks/native/debug_lifecycle/DEVICE_README.md). Separate program IDs, one-shot SD arm, fresh nonce and fixture PID verification, immutable fixture, no remote endpoint. C candidate includes userspace memcpy control and single/two-core shared handle SVC ABBA test. Report is raw ticks with clock frequency. Builds use narrowed research NPDM and do not touch production. Physical service permissions, launch, thread affinity, cleanup and data are unverified. CI builds only, no kernel profiling or M2 protocol changes.
+
+Phase C build evidence: run 46129296752 compiled and linked both fixture and runner NSPs, host and ARM64 adapter passed; packaging failed because Docker-created package directory was root-owned (README copy Permission denied). Fix restores output ownership to runner before packaging; no changes to device code or gates. No hardware tests.

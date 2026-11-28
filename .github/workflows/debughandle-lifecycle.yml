@@ -48,6 +48,7 @@ jobs:
         run: |
           set -euxo pipefail
           docker run --rm -v "$PWD:/workspace" -w /workspace devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282 python3 benchmarks/native/debug_lifecycle/build_device.py
+          sudo chown -R "$(id -u):$(id -g)" artifacts/debug-lifecycle-device
           test -s artifacts/debug-lifecycle-device/package/atmosphere/contents/430000000000D110/exefs.nsp
           test -s artifacts/debug-lifecycle-device/package/atmosphere/contents/430000000000D111/exefs.nsp
           cp benchmarks/native/debug_lifecycle/DEVICE_README.md artifacts/debug-lifecycle-device/package/README.md
