@@ -12,3 +12,6 @@ Added initial device benchmark CLI with explicit profile and expected fixture ha
 
 ## V2.6 Phase 2A
 1f2b816 passed all 18 push/PR jobs. Consolidated release scope per maintainer. Implemented larger HEX output buffer, bounded reusable read lease, read-only process context, contiguous multi-read planner, single-context pointer read/batch, opt-in portable prefix resolver and one-pass SDK HEX validation. Host test coverage added; legacy prefix reuse disabled. CI and hardware measurements pending.
+
+## V2.6 Phase 3A (prepared increment)
+Added independent SBP/2 32-byte framing, generated shared command/status/capability registry, request/response correlation rules, 26 C/C# shared golden vectors and framing specification. Legacy behavior unchanged; no transport advertised or mutation semantics implemented. CI required before advancing.

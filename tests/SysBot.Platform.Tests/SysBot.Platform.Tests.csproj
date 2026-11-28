@@ -13,4 +13,7 @@
     <PackageReference Include="NUnit.Analyzers" Version="3.9.0" />
     <ProjectReference Include="../../src/SysBot.Base/SysBot.Base.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <None Include="../../protocol/sbp2-header-vectors.tsv" Link="sbp2-header-vectors.tsv" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

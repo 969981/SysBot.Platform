@@ -70,6 +70,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - run: python3 scripts/validate_protocol.py
+      - run: python3 scripts/generate_sbp2_registry.py --check
       - run: python3 scripts/generate_protocol_docs.py --check
       - run: python3 -m unittest discover -s scripts -p test_package_firmware.py -v
       - run: python3 -m unittest discover -s scripts -p test_release_gate.py -v
@@ -87,6 +88,8 @@ jobs:
           /tmp/botbase-dispatch-tests
           cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/memory_plan_tests.c firmware/botbase/sys-botbase/source/memory_plan.c firmware/botbase/sys-botbase/source/wire.c -o /tmp/botbase-memory-tests
           /tmp/botbase-memory-tests
+          cc -std=c11 -Wall -Wextra -Werror -I firmware/botbase/sys-botbase/source firmware/botbase/tests/sbp2_frame_tests.c firmware/botbase/sys-botbase/source/sbp2_frame.c -o /tmp/sbp2-frame-tests
+          /tmp/sbp2-frame-tests protocol/sbp2-header-vectors.tsv
       - name: Build platform firmware
         run: |
           docker pull devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282
@@ -127,7 +130,7 @@ jobs:
           mkdir -p dist/sdk
           dotnet pack src/SysBot.Base/SysBot.Base.csproj -c Release -o dist/sdk -p:PackageVersion="$sdk" -p:RepositoryCommit="$commit" -p:ContinuousIntegrationBuild=true
           dotnet pack src/SysBot.Cli/SysBot.Cli.csproj -c Release -o dist/sdk -p:PackageVersion="$cli" -p:RepositoryCommit="$commit" -p:ContinuousIntegrationBuild=true
-          git archive --format=zip --output=dist/sdk/sdk-source.zip HEAD src tests LICENSE README.md versions.json SysBot.Platform.slnx scripts/test_cli_smoke.py
+          git archive --format=zip --output=dist/sdk/sdk-source.zip HEAD src tests protocol/sbp2-header-vectors.tsv LICENSE README.md versions.json SysBot.Platform.slnx scripts/test_cli_smoke.py
           cp LICENSE versions.json dist/sdk/
           cp docs/development/RELEASE.md dist/sdk/
           printf '%s\n' "$commit" > dist/sdk/COMMIT
