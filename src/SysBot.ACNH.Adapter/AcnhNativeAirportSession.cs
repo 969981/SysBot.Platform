@@ -174,6 +174,40 @@ public sealed class AcnhNativeAirportSession : IAsyncDisposable
         Guid recipientId,DodoPublicationAction queryReceipt,CancellationToken ct=default)
         =>Run(async t=>{var c=await PrepareOrville(journalDirectory,profile,t).ConfigureAwait(false);
             return await c.Dialogue.ReconcilePublicationAsync(c.Observe,c.Verifier,recipientId,queryReceipt,t).ConfigureAwait(false);},ct);
+    /// <summary>Read-only, build-provisioned visitor occupancy candidate. No names or
+    /// identifiers returned; no order or game state mutation. Caller owns downstream
+    /// visitor identity, actual delivery evidence and polling/deadline policy.</summary>
+    public Task<VisitorRosterEvidence> ObserveVisitorRosterAsync(string buildId,IEnumerable<long> sceneJumps,
+        IEnumerable<long> rosterJumps,int rosterStride,uint onlineOffset,uint codeOffset,string expectedCode,string hostName,
+        CancellationToken ct=default)
+    {
+        if(!string.Equals(buildId,expected.BuildId,StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Exact game build required.");
+        if(onlineOffset==0||codeOffset==0||codeOffset>uint.MaxValue-4||
+            ((ulong)onlineOffset>=codeOffset&&(ulong)onlineOffset<(ulong)codeOffset+5))
+            throw new ArgumentException("Explicit valid Dodo offsets required.");
+        var sceneChain=SafePointerResolver.Snapshot(sceneJumps);
+        var rosterChain=SafePointerResolver.Snapshot(rosterJumps);
+        int length=VisitorRosterVerifier.ReadLength(rosterStride);
+        return Run(async t=>{
+            var order=store.Load(device.OrderId)??throw new InvalidOperationException("Order missing.");
+            if(order.DeviceIdentity!=key.ToString()||order.Checkpoint!=DeliveryCheckpoint.DeliveryInProgress||
+                order.Freeze.State is not (FreezeLeaseState.None or FreezeLeaseState.Released))
+                throw new InvalidOperationException("Explicit delivery stage and resolved freeze required.");
+            var before=await Check(t).ConfigureAwait(false);
+            async Task<string?> Identity(CancellationToken token)=>(await Check(token).ConfigureAwait(false))==before?key.ToString():null;
+            var client=new SwitchClient(transport,false);
+            var scene=new SceneStateReader(client,sceneChain);
+            Task<byte[]> Heap(uint offset,uint n,CancellationToken token)=>transport.ReadAsync(Sbp2Command.ReadHeap,Sbp2PayloadCodec.EncodeRead(Sbp2MemoryBase.Heap,new(offset,n)),token);
+            var verifier=new DodoSessionVerifier(Identity,token=>Heap(onlineOffset,1,token),token=>Heap(codeOffset,5,token));
+            var reader=new VisitorRosterVerifier(rosterStride,async token=>(await scene.ReadAsync(token).ConfigureAwait(false)).State,
+                token=>client.Pointer.ReadAsync(rosterChain,length,token),verifier);
+            var result=await reader.ObserveAsync(key.ToString(),expectedCode,hostName,t).ConfigureAwait(false);
+            if(store.Load(device.OrderId)!=order||await Identity(t).ConfigureAwait(false)!=key.ToString())
+                throw new IOException("Order or device changed during visitor observation.");
+            return result;
+        },ct);
+    }
     public async ValueTask DisposeAsync(){
         await gate.WaitAsync().ConfigureAwait(false);
         try{if(!closed){closed=true;transport.Disconnect();}}finally{gate.Release();}

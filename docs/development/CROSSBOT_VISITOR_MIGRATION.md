@@ -1,0 +1,21 @@
+# CrossBot downstream visitor and delivery audit (FREEZE-021F1/F2/F3)
+
+Pinned upstream 969981/SysBot.ACNHOrders at 11b61e8868752ba8fbd990837f90dd72104d1045. Source paths: Bot/CrossBot.cs (FetchDodoAndAwaitOrder 700–922, IsArriverNew 1158–1178), Bot/Helpers/VisitorListHelper.cs, Bot/Helpers/Static/JoiningVillagerHelper.cs, Bot/ACNHMobileSpawner/OffsetHelper.cs, Bot/IACNHOrderNotifier.cs. No upstream source copied or modified; source-derived observations, not actual game verification.
+
+- OrderReady occurs before clearing the previous arrival, two anchor writes, walking out, two drop-zone anchor writes; a second notification sends the Dodo again. Ignore-injection path bypasses order notification and waiting. Treat publication, player movement and arrival memory writes as separate effects; do not migrate as one transaction.
+- IsArriverNew compares nonempty name with LastArrival; optionally clears the arrival struct. Name equality is not guest identity or fresh arrival proof. Original arrival struct reads 20-byte UTF-16 names and 4-byte IDs for player and island, with island name shift 0x1C; separate 8-byte network ID pointer. ClearVillager performs four writes; not a read-only operation. These identifiers are not proof of a current roster occupant or of a verified downstream recipient. Do not log names/NID.
+- VisitorListHelper scans eight slots of stride 0x1C, each name 0x14 bytes. Its pointer-zero path can retain stale names, and name-based differences cannot disambiguate duplicate names. New candidate requires exact build-provisioned chain, two matching snapshots, exact unique host, no duplicate names, stable scene and matching Dodo session on both sides. Returns only guest count and state. Reading a contiguous extent of 216 bytes is a candidate optimization, not physical-layout verification.
+- Original waits for arrival, polls scene and presses A, sets CurrentUserId, runs DropLoop plus B, then regards first UserArriveLeaving as completion and calls OrderFinished before the animation ends. That flag is direction-ambiguous; a second visitor can trigger it. Completion notification cannot stand for confirmed departure or item collection. Timeout/crash paths cancel or restart; preserve unresolved side effects rather than restarting automatically.
+- IACNHOrderNotifier uses void OrderReady/OrderCancelled/OrderFinished/SendNotification; it does not expose durable acknowledged receipt or idempotency lookup. A true downstream adapter needs an independently persisted operation ledger, recipient mapping, confirmed notification receipt, delivery evidence and explicit reconciliation. Do not wrap void callbacks as verified receipts.
+
+## Candidate boundaries
+
+VisitorRosterVerifier is opt-in read-only host evidence. AcnhNativeAirportSession.ObserveVisitorRosterAsync uses current exact build, explicitly provisioned pointer chains/stride/offsets, existing delivery stage and clean freeze; read-only native pointer/heap operations; checks order/device before and after. No names/raw IDs, default offsets, game writes or order changes. VisitorLifecycleMonitor is in-memory advisory only: host-only baseline -> arrival transition -> stable one guest overworld -> departure transition -> stable host-only overworld. Unknown, missed transition, duplicate names or multiple guests requires reconciliation; not a complete visitor identity proof, does not handle arbitrary multi-visitor or missed transitions, no persistent lifecycle ledger yet. A stable single-guest departure does not demonstrate item pickup or recipient identity. No order commit or notifications from it. Downstream owns actual business policy and physical captures.
+
+## Next acceptance
+
+- 021F1: durable downstream notifier (real receipt lookup, no generic void ACK), destination binding and per-effect ledger.
+- 021F2: actual captured roster layout, arrival identity association, stale records and direction evidence, native host wire scenario, bounded polling/deadline and persistence.
+- 021F3: independent delivery evidence, completion and cancellation receipts, no replay after unknown outcome, full CrossBot integration in downstream repo only with authorization.
+- 021D2: actual Orville menu classifier remains blocked on verified captures or ELF/UI evidence. No source-derived real menu IDs.
+- 022: physical Switch test required. hardware_verified=false.
