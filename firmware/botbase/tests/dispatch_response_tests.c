@@ -110,6 +110,22 @@ int main(void)
             assert(output[2*i+1]==(uint8_t)lower[data[i+1]&15]);
         }
     }
+    /* Fixed legacy wire fixtures. The C sink tests encoding/framing only;
+     * original DLL against physical hardware remains a separate gate. */
+    response_bind((ResponseSink){false,capture,NULL}); output_size=0; writes=0;
+    response_text("2.5"); response_begin();
+    response_hex64(UINT64_C(0x123456789ABCDEF0)); response_begin();
+    response_hex64(0); response_begin();
+    const uint8_t fixture[]={0x00,0xAB,0xFF};
+    response_bytes(fixture,sizeof(fixture),false); response_begin();
+    response_empty();
+    const char* wire_fixture="2.5\n123456789ABCDEF0\n0000000000000000\n00ABFF\n\n";
+    assert(response_unbind() && output_size==strlen(wire_fixture) && !memcmp(output,wire_fixture,output_size));
+    response_bind((ResponseSink){true,capture,NULL}); output_size=0; writes=0;
+    response_hex64(UINT64_C(0x123456789ABCDEF0)); response_begin();
+    response_bytes(fixture,sizeof(fixture),false);
+    const uint8_t usb_fixture[]={0xF0,0xDE,0xBC,0x9A,0x78,0x56,0x34,0x12,0x00,0xAB,0xFF};
+    assert(response_unbind() && output_size==sizeof(usb_fixture) && !memcmp(output,usb_fixture,output_size));
     char metrics[243];
     perf_record(PERF_READ,perf_now(),true);
     assert(!perf_format(metrics,242));

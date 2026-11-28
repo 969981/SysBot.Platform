@@ -22,9 +22,7 @@ static bool attachCore(void)
     u64 pid = 0;
     Result rc = pmdmntGetApplicationProcessId(&pid);
     if (R_FAILED(rc) || !pid) return false;
-    rc = svcDebugActiveProcess(&debughandle, pid);
-    if (R_FAILED(rc)) { debughandle = 0; return false; }
-    return debughandle != 0;
+    return debug_handle_open(&debughandle,pid);
 }
 
 bool attach(void)
@@ -48,12 +46,8 @@ bool attachReadProcess(u64* pid)
     detach();
     bool ok=false;
     if(pid && R_SUCCEEDED(pmdmntGetApplicationProcessId(pid)) && *pid) {
-        Result rc=svcDebugActiveProcess(&debughandle,*pid);
-        if(R_SUCCEEDED(rc) && debughandle && readProcessCurrent(*pid)) ok=true;
-        else {
-            if(R_FAILED(rc)) debughandle=0;
-            detach();
-        }
+        if(debug_handle_open(&debughandle,*pid) && readProcessCurrent(*pid)) ok=true;
+        else detach();
     }
     perf_record(PERF_ATTACH,start,!ok);
     return ok;
@@ -61,9 +55,7 @@ bool attachReadProcess(u64* pid)
 void detach(void)
 {
     uint64_t start=perf_now();
-    Handle old = debughandle;
-    debughandle = 0;
-    if (old) svcCloseHandle(old);
+    debug_handle_close(&debughandle);
     perf_record(PERF_DETACH,start,false);
 }
 

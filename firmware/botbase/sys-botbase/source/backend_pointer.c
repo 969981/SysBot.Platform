@@ -1,4 +1,5 @@
 #include "performance_metrics.h"
+#include "memory_plan.h"
 #include <switch.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -25,6 +26,11 @@ void reverseArray(u8* arr, int start, int end)
     }
 }
 
+static bool legacy_pointer_read(void* context,uint64_t address,void* output,size_t size)
+{
+    (void)context;
+    return R_SUCCEEDED(readMem(output,address,size));
+}
 static u64 followMainPointerCore(s64* jumps, size_t count)
 {
     if (!jumps || !count || count > 64) return 0;
@@ -32,17 +38,11 @@ static u64 followMainPointerCore(s64* jumps, size_t count)
     uint64_t offset = meta.main_nso_base;
     if (!offset) return 0;
     if (!attach()) return 0;
-    for (size_t i = 0; i < count; ++i)
-    {
-        uint64_t address;
-        if (!botbase_add_offset(offset, jumps[i], &address) ||
-            !address || address > UINT64_MAX - 7 ||
-            R_FAILED(readMem((u8*)&offset, address, sizeof(offset))) || !offset)
-        {
-            offset = 0;
-            break;
-        }
-    }
+    PointerPrefix prefix={0};
+    uint64_t result=0;
+    if(!memory_pointer_resolve(&prefix,false,offset,jumps,count,legacy_pointer_read,NULL,&result))
+        result=0;
+    offset=result;
     detach();
     return offset;
 }

@@ -1,6 +1,12 @@
 #ifndef BOTBASE_PROCESS_SESSION_H
 #define BOTBASE_PROCESS_SESSION_H
 #include <switch.h>
+/* Common handle primitives: callers retain their original lock, PID policy,
+ * metrics boundaries (attach/detach) and error response semantics. */
+bool debug_handle_open(Handle* handle,u64 pid);
+void debug_handle_close(Handle* handle);
+Result debug_handle_read(Handle handle,void* output,u64 address,u64 size);
+Result debug_handle_write(Handle handle,const void* data,u64 address,u64 size);
 /* Binary request-local handle, never the Legacy global debughandle.
  * Caller owns the context until end; no copying or retention across requests. */
 typedef struct {

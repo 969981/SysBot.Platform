@@ -77,7 +77,15 @@ int main(void)
     assert(memory_pointer_resolve(&prefix,true,0x1000,chain1,3,read_pointer,&r,&v1) && r.calls==3);
     assert(memory_pointer_resolve(&prefix,true,0x1000,chain2,3,read_pointer,&r,&v2) && r.calls==4);
     assert(memory_pointer_resolve(&prefix,false,0x1000,chain2,3,read_pointer,&r,&v3) && r.calls==7 && v2==v3 && v2!=v1);
+    /* Legacy pointer commands must never reuse an earlier chain, even with a
+     * populated prefix. A non-reuse request performs every dereference. */
+    r=(Reader){0};
+    assert(memory_pointer_resolve(&prefix,false,0x1000,chain2,3,read_pointer,&r,&v3) && r.calls==3 && v3==v2);
     r.fail=true; assert(!memory_pointer_resolve(&prefix,false,0x1000,chain2,3,read_pointer,&r,&v3) && !prefix.count);
+    r=(Reader){0}; int64_t bad[]={-1}, overflow[]={8};
+    assert(!memory_pointer_resolve(&prefix,false,1,bad,1,read_pointer,&r,&v3) && r.calls==0);
+    assert(!memory_pointer_resolve(&prefix,false,UINT64_MAX-1,overflow,1,read_pointer,&r,&v3) && r.calls==0);
+    assert(!memory_pointer_resolve(&prefix,false,0x1000,chain1,0,read_pointer,&r,&v3) && r.calls==0);
     puts("Memory plan, pool, read failure and request-local pointer prefix tests passed");
     return 0;
 }

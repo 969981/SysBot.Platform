@@ -28,7 +28,7 @@ void poke(u64 offset, u64 size, u8* val)
 void writeMem(u64 offset, u64 size, u8* val)
 {
     if (!debughandle) return;
-    Result rc = svcWriteDebugProcessMemory(debughandle, val, offset, size);
+    Result rc = debug_handle_write(debughandle,val,offset,size);
     if (R_FAILED(rc) && debugResultCodes)
         printf("svcWriteDebugProcessMemory: %d\n", rc);
 }
@@ -127,9 +127,7 @@ void peekPointerBatch(const PointerReadRequest* requests,size_t count,bool reuse
 
 Result readMem(u8* out, u64 offset, u64 size)
 {
-    uint64_t start = perf_now();
-    Result rc = svcReadDebugProcessMemory(out, debughandle, offset, size);
-    perf_record(PERF_READ, start, R_FAILED(rc));
+    Result rc = debug_handle_read(debughandle,out,offset,size);
     if (R_FAILED(rc) && debugResultCodes)
         printf("svcReadDebugProcessMemory: %d\n", rc);
     return rc;
@@ -142,7 +140,7 @@ static bool write_current(void* context){return process_session_current(context)
 static bool write_apply(void* context,uint64_t address,const uint8_t* data,size_t n)
 {
     ProcessSession* process=context;
-    return process_session_current(process)&&R_SUCCEEDED(svcWriteDebugProcessMemory(process->handle,data,address,n));
+    return process_session_current(process)&&R_SUCCEEDED(debug_handle_write(process->handle,data,address,n));
 }
 static bool binary_write(const Sbp2ReadPlan* p,uint8_t* out,size_t length)
 {
