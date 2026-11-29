@@ -32,6 +32,20 @@ jobs:
             /derived/3.0.3/ghidra12.2/c/3a/02673a50.c
             /derived/3.0.3/ghidra12.2/c/3d/02673de0.c
             /derived/3.0.3/ghidra12.2/c/44/02674420.c
+            /derived/3.0.3/ghidra12.2/c/2a/02582a24.c
+            /derived/3.0.3/ghidra12.2/c/30/025830c0.c
+            /derived/3.0.3/ghidra12.2/c/9d/02669de0.c
+            /derived/3.0.3/ghidra12.2/c/9c/02669cc0.c
+            /derived/3.0.3/ghidra12.2/c/ec/026eec4c.c
+            /derived/3.0.3/ghidra12.2/c/2f/02582fe0.c
+            /derived/3.0.3/ghidra12.2/c/b3/0250b360.c
+            /derived/3.0.3/ghidra12.2/c/da/0277da10.c
+            /derived/3.0.3/ghidra12.2/c/9b/02649bf0.c
+            /derived/3.0.3/ghidra12.2/c/5a/012e5af4.c
+            /derived/3.0.3/ghidra12.2/c/5e/012e5e20.c
+            /derived/3.0.3/ghidra12.2/c/52/012e5290.c
+            /derived/3.0.3/ghidra12.2/c/58/012e5870.c
+            /derived/3.0.3/ghidra12.2/c/61/012e6150.c
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -46,7 +60,11 @@ jobs:
           import hashlib
           report = json.loads(Path('artifacts/acnh303-pickup/pickup_xrefs.json').read_text())
           refs = {row['va']: row for row in report['decompiler_refs']}
-          required = {'0x02582D8C', '0x02583354', '0x02673A50', '0x02673DE0', '0x02674420'}
+          required = {'0x02582D8C', '0x02583354', '0x02673A50', '0x02673DE0', '0x02674420', '0x02582A24', '0x025830C0', '0x02669DE0', '0x02669CC0', '0x026EEC4C', '0x02582FE0', '0x0250B360', '0x0277DA10', '0x02649BF0', '0x012E5AF4', '0x012E5E20', '0x012E5290', '0x012E5870', '0x012E6150'}
+          assert report['schema'] == 'acnh303-pickup-xrefs-v2'
+          assert len(report['targets']) == 35 and len(report['focus']) == 21
+          assert report['known_direct_edges_verified'] == 5
+          assert report['cache_page']['cache_invalidation_proven'] is False
           if not required <= refs.keys():
               raise SystemExit(f'Missing decompiler anchors: {required - refs.keys()}')
           for va in sorted(required):
