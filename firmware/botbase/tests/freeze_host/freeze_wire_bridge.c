@@ -39,6 +39,7 @@ static unsigned airport_case,scene_reads,screens,anchors,motions,hid_applies;
 static unsigned dodo_case,online_reads,code_reads,orville_case;
 static unsigned visitor_case,visitor_phase,visitor_reads;
 static unsigned snapshot_case,snapshot_phase,field_reads,inventory_reads;
+static unsigned fixture_changes;
 static unsigned arrival_case,arrival_reads,nid_reads;
 static void arrival_name(uint8_t* out,const char* name){
     size_t n=strlen(name);assert(n<=10);
@@ -66,6 +67,9 @@ static bool airport_backend(const Sbp2ReadPlan* p,uint8_t* out,size_t n){
         case SBP2_CMD_READ_HEAP:{
             Sbp2Range q;if(!dodo_case||!sbp2_plan_range(p,0,&q)||q.length!=n)return false;
             /* Synthetic drop region offsets; never actual game reads. */
+            if(snapshot_case>=4&&q.offset==MAP_OFFSET&&n==MAP_BYTES){
+                field_reads++;memcpy(out,image+MAP_OFFSET,n);return true;
+            }
             if(snapshot_case&&q.offset==UINT64_C(0x100000)&&n==MAP_BYTES){
                 field_reads++;memset(out,0,n);
                 if(snapshot_phase==1){out[8]=42;out[16]=3;}
@@ -196,7 +200,7 @@ int bridge_init(void){
     scheduler=(RequestScheduler){0};epoch=drop_command=drop_op=0;corrupt=false;opened=false;pid=1;title=7;
     jpeg_loading_size=jpeg_normal_size=0;dodo_case=online_reads=code_reads=orville_case=0;
     visitor_case=visitor_phase=visitor_reads=0;
-    snapshot_case=snapshot_phase=field_reads=inventory_reads=0;
+    snapshot_case=snapshot_phase=field_reads=inventory_reads=fixture_changes=0;
     arrival_case=arrival_reads=nid_reads=0;
     airport_case=scene_reads=screens=anchors=motions=hid_applies=0;controller=(ControllerSession){0};neutral=true;inside=loading=false;
     initFreezes();assert(freezes);freeze_worker_reset();
@@ -210,7 +214,16 @@ void bridge_arrival(unsigned scenario){
     mutexLock(&freezeMutex);assert(started&&!opened&&airport_case&&scenario>=1&&scenario<=3);arrival_case=scenario;mutexUnlock(&freezeMutex);
 }
 void bridge_snapshot(unsigned scenario){
-    mutexLock(&freezeMutex);assert(started&&!opened&&airport_case&&scenario>=1&&scenario<=3);snapshot_case=scenario;mutexUnlock(&freezeMutex);
+    mutexLock(&freezeMutex);assert(started&&!opened&&airport_case&&scenario>=1&&scenario<=5);snapshot_case=scenario;mutexUnlock(&freezeMutex);
+}
+/* Simulated game action only: modifies host fixture, not via game or SDK.
+ * Worker must restore these exact bytes through its normal native write path. */
+void bridge_fixture_drop(void){
+    mutexLock(&freezeMutex);
+    assert(started&&snapshot_case>=4&&getFreezeCount(false)==84&&fixture_changes==0);
+    assert(image[MAP_OFFSET+8]==0&&image[MAP_OFFSET+16]==0);
+    image[MAP_OFFSET+8]=42;image[MAP_OFFSET+16]=3;fixture_changes++;
+    mutexUnlock(&freezeMutex);
 }
 void bridge_snapshot_phase(unsigned phase){
     mutexLock(&freezeMutex);assert(started&&snapshot_case&&phase<=2);snapshot_phase=phase;mutexUnlock(&freezeMutex);
@@ -277,6 +290,8 @@ uint64_t bridge_stat(int field){
         case 8:v=backend_calls;break;case 9:v=freeze_thr_state;break;case 10:v=getFreezeCount(false);break;
         case 11:v=1;for(size_t i=0;i<sizeof(image);i++){uint8_t expected=i>=MAP_OFFSET&&i<MAP_OFFSET+MAP_BYTES?(uint8_t)((i-MAP_OFFSET)*13u+7u):0;if(image[i]!=expected){v=0;break;}}break;
         case 12:v=scene_reads;break;case 13:v=screens;break;case 14:v=anchors;break;case 15:v=motions;break;case 16:v=hid_applies;break;case 17:v=neutral&&!controller.owner;break;case 18:v=online_reads;break;case 19:v=code_reads;break;case 20:v=visitor_reads;break;case 21:v=field_reads;break;case 22:v=inventory_reads;break;case 23:v=arrival_reads;break;case 24:v=nid_reads;break;
+        case 25:v=1;for(size_t i=0;i<MAP_BYTES;i++)if(image[MAP_OFFSET+i]!=0){v=0;break;}break;
+        case 26:v=fixture_changes;break;
         default:assert(!"bad stat");v=0;
     }
     mutexUnlock(&freezeMutex);return v;

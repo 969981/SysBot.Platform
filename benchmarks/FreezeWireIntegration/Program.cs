@@ -122,7 +122,8 @@ var visitorRows=await VisitorWireScenarios.RunAsync();
 var trackedRows=await TrackedVisitorWireScenarios.RunAsync();
 var dropSnapshotRows=await DropSnapshotWireScenarios.RunAsync();
 var arrivalRows=await VisitorArrivalWireScenarios.RunAsync();
-var report=new{schema=10,arrival_rows=arrivalRows,drop_snapshot_rows=dropSnapshotRows,tracked_visitor_rows=trackedRows,visitor_rows=visitorRows,orville_rows=orvilleRows,dodo_rows=dodoRows,airport_rows=airportRows,airport_session_rows=sessionRows,environment="real_modern_sdk_native_worker_host_tcp_proxy_usb_endpoint",hardware_verified=false,
+var interferenceRows=await FreezeInterferenceWireScenarios.RunAsync();
+var report=new{schema=11,freeze_interference_rows=interferenceRows,arrival_rows=arrivalRows,drop_snapshot_rows=dropSnapshotRows,tracked_visitor_rows=trackedRows,visitor_rows=visitorRows,orville_rows=orvilleRows,dodo_rows=dodoRows,airport_rows=airportRows,airport_session_rows=sessionRows,environment="real_modern_sdk_native_worker_host_tcp_proxy_usb_endpoint",hardware_verified=false,
     production_transport_loop_verified=false,assembly_sha256=Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(typeof(Sbp2SwitchTransport).Assembly.Location))),rows};
 string json=JsonSerializer.Serialize(report,new JsonSerializerOptions{WriteIndented=true});
 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(args[0]))!);File.WriteAllText(args[0],json);Console.WriteLine(json);
@@ -183,6 +184,7 @@ sealed class NativeUsb:IUsbEndpointChannel{
 static class Native{
     const string Lib="freeze_wire_bridge";
     [DllImport(Lib,EntryPoint="bridge_arrival")] public static extern void Arrival(uint scenario);
+    [DllImport(Lib,EntryPoint="bridge_fixture_drop")] public static extern void FixtureDrop();
     [DllImport(Lib,EntryPoint="bridge_snapshot")] public static extern void Snapshot(uint scenario);
     [DllImport(Lib,EntryPoint="bridge_snapshot_phase")] public static extern void SnapshotPhase(uint phase);
     [DllImport(Lib,EntryPoint="bridge_visitor")] public static extern void Visitor(uint scenario);

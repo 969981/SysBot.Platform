@@ -88,6 +88,15 @@ public sealed class DropNativeSnapshot
         return new(bytes,DropFreezeAttributionPolicy.Assess(baseline.FreezeBefore,baseline.FreezeAfter,
             placement.FreezeBefore,placement.FreezeAfter,current.FreezeBefore,current.FreezeAfter));
     }
+    /// <summary>Separate placement bytes from sampled freeze interference risk.
+    /// Even an exact placement does not authorize a collection receipt.</summary>
+    public static DropAttributionEvidence AssessPlacementAttribution(DropNativeSnapshot baseline,DropNativeSnapshot placement,
+        IEnumerable<FieldSlotExpectation> expected)
+    {
+        var bytes=AssessPlacement(baseline,placement,expected);
+        return new(bytes,DropFreezeAttributionPolicy.Assess(baseline.FreezeBefore,baseline.FreezeAfter,
+            placement.FreezeBefore,placement.FreezeAfter));
+    }
     /// <summary>Placement-only byte evidence before accepting a downstream receipt.</summary>
     public static DropSnapshotEvidence AssessPlacement(DropNativeSnapshot baseline,DropNativeSnapshot placement,
         IEnumerable<FieldSlotExpectation> expected)

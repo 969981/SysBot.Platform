@@ -48,7 +48,7 @@ jobs:
               assert (x['ready'],x['motion'],x['release_count'],x['persisted_state'])==expected.pop(x['scenario'])
               assert x['resumed_proofs']==int(x['ready'])
           assert not expected
-          assert r['schema']==10 and len(r['airport_session_rows'])==3
+          assert r['schema']==11 and len(r['airport_session_rows'])==3
           expected={'success':(True,False,1,'Released'),'wrong-anchor':(False,False,0,'OwnedPaused'),'hid-ack-loss':(False,True,0,'OwnedPaused')}
           for x in r['airport_session_rows']:
               assert x['verified'] and x['jpeg_decoded'] and x['neutral'] and x['commit_count']==x['acquire_count']==x['motion_count']==1
@@ -95,6 +95,15 @@ jobs:
               assert x['verified'] and x['order_unchanged'] and x['memory_writes']==x['hid_sequences']==0
               assert x['arrival_reads']==x['network_reads']==4 and x['roster_reads']==10
               assert x['association']==expected.pop(x['scenario'])
+          assert not expected
+          assert len(r['freeze_interference_rows'])==2
+          expected={4:('Active','Unknown',0,0),5:('Other','ExactPlannedPlacement',1,1)}
+          for x in r['freeze_interference_rows']:
+              assert x['verified'] and x['worker_restored'] and x['completion_blocked'] and x['reopen_blocked']
+              assert not x['collection_proven'] and x['freeze_attribution']=='FreezeMayAffectField'
+              assert x['fixture_changes']==1 and x['worker_writes_after_change']>0 and x['hid_sequences']==0
+              assert x['field_reads']==x['inventory_reads']==4 and x['drop_phase']=='DropPending' and x['visitor_phase']=='ReconciliationRequired'
+              assert (x['freeze_before'],x['placement_evidence'],x['acquires'],x['releases'])==expected.pop(x['scenario'])
           assert not expected
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
