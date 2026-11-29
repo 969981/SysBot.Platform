@@ -66,13 +66,15 @@ TARGETS = {
     0x02393130: "action_context_copy_entry_candidate",
     0x02372704: "actor_action_context_set",
     0x02372864: "actor_action_context_set_if_changed",
+    0x03EBB160: "action_state_transition",
+    0x03EBAF40: "action_label_registration",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x02582D8C, 0x02583354, 0x012E5870, 0x022C0670,
          0x02582A24, 0x025830C0, 0x02669DE0, 0x02669CC0, 0x026EEC4C, 0x02582FE0,
          0x0250B360, 0x0277DA10, 0x02649BF0, 0x012E5AF4, 0x012E5E20,
          0x011F3520, 0x01A50CB0, 0x011F3880, 0x022C1A90, 0x022C04E0, 0x022C0370, 0x0122A4E0, 0x02328B10,
-         0x022C2B40, 0x022C2CD0, 0x022C6780, 0x022C6A80, 0x022AB010, 0x022C5084, 0x022C5210, 0x022C4210, 0x0239324C, 0x02393130, 0x02372704, 0x02372864)
+         0x022C2B40, 0x022C2CD0, 0x022C6780, 0x022C6A80, 0x022AB010, 0x022C5084, 0x022C5210, 0x022C4210, 0x0239324C, 0x02393130, 0x02372704, 0x02372864, 0x03EBB160, 0x03EBAF40)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -87,6 +89,35 @@ EXPECTED_EDGES = ((0x012E54C4, 0x012E5870), (0x012E5FF8, 0x012E5870),
 FIELD_DISPATCH_SITES = (0x022C5810, 0x022C66F0, 0x022C8054, 0x022C8714, 0x022C8E24, 0x022C8FC8, 0x022C90A8, 0x022C90DC)
 EXPECTED_EDGES += tuple((site, 0x022C04E0) for site in FIELD_DISPATCH_SITES)
 EXPECTED_EDGES += ((0x022C8FD0, 0x022C2B40), (0x022C90B0, 0x022C2B40))
+SETTER_CALLS = (
+    (0x0231C7BC, 0x02372704, "0x0f", "null"),
+    (0x02325430, 0x02372704, "0xda", "null"),
+    (0x02325580, 0x02372704, "0x106", "null"),
+    (0x0235BFD4, 0x02372704, "0x00", "null"),
+    (0x02373B8C, 0x02372704, "dynamic", "null"),
+    (0x02419FB0, 0x02372704, "0x0d", "null"),
+    (0x0243E204, 0x02372704, "dynamic", "null"),
+    (0x02467EE0, 0x02372704, "0xf9", "null"),
+    (0x024E2598, 0x02372704, "0x104", "null"),
+    (0x0236DEC0, 0x02372864, "0xc9", "null"),
+    (0x02373B68, 0x02372864, "dynamic", "null"),
+    (0x0248B5C0, 0x02372864, "unresolved", "actor-relative"),
+    (0x024C9F84, 0x02372864, "0xa0", "null"),
+    (0x024D50F4, 0x02372864, "0x122", "register"),
+    (0x0255126C, 0x02372864, "0x14", "null"),
+    (0x0255CC58, 0x02372864, "0x11", "null"),
+)
+EXPECTED_EDGES += tuple((site, dest) for site, dest, _, _ in SETTER_CALLS)
+REGISTRATION_ANCHORS = {
+    0x02387E44: "6a970510", 0x02387E54: "097d01a9",
+    0x02387E60: "154d00a9", 0x02387E64: "0a7d03a9",
+    0x02387E68: "097d02a9", 0x02387EA8: "0aa20510",
+    0x02387EB4: "c99a0510", 0x02387EB8: "097d01a9",
+    0x02387EC0: "699c0510", 0x02387EC4: "154d00a9",
+    0x02387EC8: "0a7d03a9", 0x02387ECC: "097d02a9",
+    0x02387ED8: "683a40f9", 0x02387EDC: "00e10991",
+    0x02387EE4: "17cc6c94",
+}
 ACTOR_INSTRUCTION_ANCHORS = {0x023931C0: '68424cf9', 0x023931C4: '68820cf9',
                              0x023932C8: '1f01096b', 0x023932CC: '81000054',
                              0x023932D0: '68065cb9', 0x023932D4: '08050011',
@@ -162,7 +193,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 55 and len(FOCUS) == 41 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 57 and len(FOCUS) == 43 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -256,7 +287,7 @@ def run(root, out):
         raise ValueError("known actor copy stores missing")
     if not any(r["address_va"] == "0x0547B494" for r in state_address_refs):
         raise ValueError("known state-table address pair missing")
-    for address, expected in {**STATE_WRITER_ANCHORS, **ACTOR_SOURCE_ANCHORS}.items():
+    for address, expected in {**STATE_WRITER_ANCHORS, **ACTOR_SOURCE_ANCHORS, **REGISTRATION_ANCHORS}.items():
         off = address - BASE - start
         if code[off:off+4].hex() != expected:
             raise ValueError(f"state/actor anchor mismatch {address:#x}")
@@ -271,6 +302,34 @@ def run(root, out):
             for target, kind in ((word, "RVA32"), (slot+signed, "SLOT_REL32")):
                 if target in indirect_rvas:
                     raw_value_refs.append({"slot_va": va(slot), "target_va": va(target), "kind": kind})
+    # Retain exact callsite sets and instruction windows for argument classification.
+    setter_evidence = []
+    for dest in (0x02372704, 0x02372864):
+        actual = {int(e["site_va"], 16) for e in inbound[dest-BASE]}
+        expected = {site for site, target, _, _ in SETTER_CALLS if target == dest}
+        if actual != expected:
+            raise ValueError(f"setter direct site set changed: {dest:#x}")
+    for site, dest, action, argument in SETTER_CALLS:
+        rows = window(site-BASE, 0x30, 4)
+        arg_rows = [i for i in rows if i["operands_rva"].startswith("x2, ")]
+        expected_operand = {"null": "x2, xzr", "actor-relative": "x2, x19, x10",
+                            "register": "x2, x22"}[argument]
+        if not arg_rows or arg_rows[-1]["operands_rva"] != expected_operand:
+            raise ValueError(f"setter argument anchor mismatch: {site:#x}")
+        setter_evidence.append({"site_va": va(site-BASE), "target_va": va(dest-BASE),
+                                "action_id_candidate": action, "argument_kind": argument,
+                                "instructions": rows})
+    registration_windows = [
+        {"anchor_va": va(site-BASE), "instructions": window(site-BASE, 0x100, 0x180),
+         "function_boundary_proven": False}
+        for site in (0x02387E44, 0x02387EC0)
+    ]
+    for row in raw_value_refs:
+        slot = int(row["slot_va"], 16)-BASE
+        try:
+            row["surrounding_bytes"] = raw(slot-16, 36).hex()
+        except ValueError:
+            row["surrounding_bytes"] = None
     # MOD0 RELA/RELR from original NSO, not raw integer matches.
     relative_refs = {va(target-BASE): [] for target in INDIRECT_TARGETS}
     for slot, row in sorted(rel.items()):
@@ -331,7 +390,7 @@ def run(root, out):
             source_refs.append({"va": va(address-BASE), "path": str(p.relative_to(root)),
                                 "sha256": sha(data), "bytes": len(data)})
     report = {
-        "schema": "acnh303-pickup-xrefs-v7", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v8", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -353,6 +412,10 @@ def run(root, out):
                         "complete_writers_proven": False},
         "relative_pointer_candidates": relative_refs,
         "function_address_candidates": function_address_refs,
+        "setter_call_evidence": setter_evidence,
+        "registration_windows": registration_windows,
+        "registration_anchors_verified": len(REGISTRATION_ANCHORS),
+        "registration_address_store_proven": True,
         "raw_value_candidates": raw_value_refs,
         "state_writer_anchors_verified": len(STATE_WRITER_ANCHORS),
         "actor_source_anchors_verified": len(ACTOR_SOURCE_ANCHORS),
@@ -381,6 +444,10 @@ def run(root, out):
                "state_address_candidates": len(state_address_refs),
                "relative_pointer_counts": {k: len(v) for k, v in relative_refs.items()},
                "function_address_candidates": len(function_address_refs),
+               "setter_call_sites_verified": len(setter_evidence),
+               "setter_argument_counts": dict(collections.Counter(x["argument_kind"] for x in setter_evidence)),
+               "registration_anchors_verified": len(REGISTRATION_ANCHORS),
+               "registration_address_store_proven": True,
                "raw_value_candidates": len(raw_value_refs),
                "state_writer_anchors_verified": len(STATE_WRITER_ANCHORS),
                "actor_source_anchors_verified": len(ACTOR_SOURCE_ANCHORS),

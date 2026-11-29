@@ -95,3 +95,28 @@ Expand to 35 target entries, 21 bounded windows, 19 required C anchors; assert f
 - State table writers: 011CA544..568 and 012549BC..9DC derive row stride 0x28 then OR player bit into first mask +20; 022C51B0..1D4 performs BIC first mask / OR second mask and STP to row +20/+24. 022C8F10..34 and 022C8F68..90 write player-indexed 32-bit field in first 0x20 bytes. 022C91C0..1D0 passes table address, zero, size 0x230 to known memset candidate (same target used by reset); 022C91D8 clears adjacent global +468. 022CBEC4 also prepares address/zero/size but bounded window does not include its eventual call. Seven exact instruction anchors added. No complete writer set or acknowledgement semantics asserted.
 - Pinned C 02372704 and 02372864 establish two action context setters. Action ID must be <0x149; second also rejects same current action ID (object+70 -> +280). Non-null third arg copies 15 qwords plus final u16 (0x7A bytes) into +1860..+18D9: input +20 -> actor+1880, input +28 -> +1888, etc. Null path copies current context then zeros pending regions, including +1880 (so a reverse copy does not equal new event). Both dispatch 03EBB160 at object+70+278 (or null fallback). Confirmed generic setter, not pickup-only or producer of the third argument. V7 adds both to inbound scan and five exact source-store anchors, no actor ABI/runtime claim.
 - V7 adds ADR and immediate adjacent ADRP+ADD address construction candidates for four indirect targets, and separate aligned non-text raw RVA32 / slot-relative signed word matches. Raw matches are not verified pointers. V7 55 targets, 41 focus windows, 42 required C anchors, 26 prior direct checks, seven state and five actor source anchors; all new scan results pending CI. Next recover setter callers and source argument construction, validate table owners before interpreting any raw references. No production modifications; field_record_producer_proven, recipient_identity_proven, field_removal_proven, indirect_dispatch_proven, collection_proven and hardware_verified remain false.
+
+## FREEZE-021F3B4D1D — V7 acceptance, callback registration and action transition (2026-11-29)
+- [V7 run 46223191161](https://github.com/969981/SysBot.Platform/actions/runs/46223191161) passed. [Artifact 15294886728](https://github.com/969981/SysBot.Platform/actions/runs/46223191161/artifacts/15294886728), local ZIP SHA256 eca34841de9ef0a8ce6abb3d62e4e4bbeeb390f4e2c9c3d579c7dd0a3be47a54 exactly matches GitHub digest. 55 targets, 41 windows, 42 C anchors, 1007 store candidates, 43 state address pairs, 7 state and 5 actor source instruction anchors. Two ADR function-address matches; four raw SLOT_REL32 matches, not classified as dispatch pointers (could be metadata/unwind or unrelated numeric matches).
+- All direct setter sites and argument windows:
+  - 0231C7BC -> 02372704: action 0x0f, X2 null
+  - 02325430 -> 02372704: action 0xda, X2 null
+  - 02325580 -> 02372704: action 0x106, X2 null
+  - 0235BFD4 -> 02372704: action 0x00, X2 null
+  - 02373B8C -> 02372704: action dynamic, X2 null
+  - 02419FB0 -> 02372704: action 0x0d, X2 null
+  - 0243E204 -> 02372704: action dynamic, X2 null
+  - 02467EE0 -> 02372704: action 0xf9, X2 null
+  - 024E2598 -> 02372704: action 0x104, X2 null
+  - 0236DEC0 -> 02372864: action 0xc9, X2 null
+  - 02373B68 -> 02372864: action dynamic, X2 null
+  - 0248B5C0 -> 02372864: action unresolved, X2 actor-relative
+  - 024C9F84 -> 02372864: action 0xa0, X2 null
+  - 024D50F4 -> 02372864: action 0x122, X2 register
+  - 0255126C -> 02372864: action 0x14, X2 null
+  - 0255CC58 -> 02372864: action 0x11, X2 null
+- 14 null, one actor-relative argument at 0248B5B4 (X19+X10, W10=1960 at B5A8), one X22 at 024D50EC. These are direct callsite classifications, not proof of pickup arguments; no claim of complete indirect callers.
+- Registration evidence: 02387E44 ADR X10 -> 02393130, E64 STP X10,XZR,[X8,#30]. 02387EC0 ADR X9 -> 0239324C, ECC STP X9,XZR,[X8,#20]. Other callback addresses: 02393054, 02393094, 0239320C, 023932E8. E64/E68 and EC8/ECC show distinct callback positions in related 0x40-like entries. EC D8 loads actor+70, EDC forms +278; EE4 calls 03EBAF40 (name registration via C). This proves code address materialization and stores, NOT actual indirect invocation or full action-ID mapping. No C export found for registration enclosing function.
+- Pinned 03EBB160: state controller current ID +8, +C counter/state value, previous ID +10 and previous counter +14, fallback ID +18, transition flag +21, table count +28, table pointer +30, entry stride 0x40. If current ID is FFFFFFFF, may initialize fallback and call entry callback; invokes previous entry handler via indirect call from first pointer +10, updates current/previous fields then invokes next entry first callback. Exact meanings of counter and callback object type still unproven. 03EBAF40 strips namespace before last :: then registers name via virtual call using table +40 and count +38 (stride 0x10); not a state transition. Need identify consumer of callback entry +20 and +30 specifically; 03EBB160 alone does not prove pickup invocation.
+- Four raw matches: 045E8CD0->022AB010, 045E98D0->022C04E0, 045F2578->02393130, 045F25B8->0239324C; report neighboring bytes in V8 for classification.
+- V8 expands to 57 targets, 43 windows, 44 C anchors, 42 BL edges (26 prior + 16 setters), 15 registration byte anchors, argument verification and registration-centered windows. Pending CI. No production changes or runtime receipt claims. Keep indirect_dispatch_proven=false, recipient_identity_proven=false, field_record_producer_proven=false, field_removal_proven=false, collection_proven=false, hardware_verified=false.
