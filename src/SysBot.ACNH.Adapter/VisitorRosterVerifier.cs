@@ -112,6 +112,5 @@ public sealed class VisitorLifecycleMonitor
             VisitorLifecyclePhase.DepartureTransition when !guest=>VisitorLifecyclePhase.DepartureObserved,
             _=>VisitorLifecyclePhase.ReconciliationRequired
         };
-        return Phase;
     }
 }

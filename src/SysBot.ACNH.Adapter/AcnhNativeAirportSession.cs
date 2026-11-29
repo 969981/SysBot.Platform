@@ -16,6 +16,9 @@ public sealed class AcnhNativeAirportSession : IAsyncDisposable
     private readonly SemaphoreSlim gate=new(1,1);
     private bool closed;
     private readonly Guid visitorSessionId=Guid.NewGuid();
+    private Sbp2FreezeIdentity? visitorIdentity;
+    // Secrets remain ephemeral. Do not serialize or log these fields.
+    private string? visitorExpectedCode,visitorHostName,visitorProfileHash;
     private AcnhNativeAirportSession(Sbp2SwitchTransport transport,DeviceLifecycleCoordinator.DeviceLifecycleLease device,
         OrderCheckpointStore store,Sbp2DeviceIdentity expected,Sbp2FreezeDeviceKey key)
     {this.transport=transport;this.device=device;this.store=store;this.expected=expected;this.key=key;}
@@ -199,8 +202,18 @@ public sealed class AcnhNativeAirportSession : IAsyncDisposable
             if(order.DeviceIdentity!=key.ToString()||order.Checkpoint!=DeliveryCheckpoint.DeliveryInProgress||
                 order.Freeze.State is not (FreezeLeaseState.None or FreezeLeaseState.Released))
                 throw new InvalidOperationException("Explicit delivery stage and resolved freeze required.");
-            if(tracked)order=store.ReserveVisitorObservation(order,visitorSessionId);
             var before=await Check(t).ConfigureAwait(false);
+            if(tracked){
+                if(visitorIdentity is null||before!=visitorIdentity)
+                    throw new IOException("Tracked visitor device or generation changed.");
+                var profileHash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                    System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new{sceneChain,rosterChain,rosterStride,onlineOffset,codeOffset})));
+                if(visitorProfileHash is null){
+                    visitorProfileHash=profileHash;visitorExpectedCode=expectedCode;visitorHostName=hostName;
+                }else if(visitorProfileHash!=profileHash||visitorExpectedCode!=expectedCode||visitorHostName!=hostName)
+                    throw new InvalidOperationException("Tracked visitor profile changed; reconcile.");
+                order=store.ReserveVisitorObservation(order,visitorSessionId);
+            }
             async Task<string?> Identity(CancellationToken token)=>(await Check(token).ConfigureAwait(false))==before?key.ToString():null;
             var client=new SwitchClient(transport,false);
             var scene=new SceneStateReader(client,sceneChain);
@@ -216,11 +229,13 @@ public sealed class AcnhNativeAirportSession : IAsyncDisposable
             return result;
     }
     public Task<OrderCheckpointRecord> BeginTrackedDeliveryAsync(Guid recipientId,CancellationToken ct=default)
-        =>Run(t=>{
+        =>Run(async t=>{
             t.ThrowIfCancellationRequested();
             var order=store.Load(device.OrderId)??throw new InvalidOperationException("Order missing.");
             if(order.DeviceIdentity!=key.ToString())throw new IOException("Order identity changed.");
-            return Task.FromResult(store.BeginTrackedDelivery(order,recipientId,visitorSessionId));
+            var identity=await Check(t).ConfigureAwait(false);
+            var result=store.BeginTrackedDelivery(order,recipientId,visitorSessionId);
+            visitorIdentity=identity;return result;
         },ct);
     /// <summary>One native observation, persisted before and after I/O. Reopened
     /// sessions cannot continue the old journal; explicitly quarantine on loss.</summary>
@@ -239,11 +254,12 @@ public sealed class AcnhNativeAirportSession : IAsyncDisposable
         return Run(t=>ObserveVisitorCore(sceneChain,rosterChain,rosterStride,length,onlineOffset,codeOffset,expectedCode,hostName,true,t),ct);
     }
     public Task<OrderCheckpointRecord> CommitTrackedDeliveryAsync(VisitorCompletionReceipt receipt,CancellationToken ct=default)
-        =>Run(t=>{
+        =>Run(async t=>{
             t.ThrowIfCancellationRequested();
             var order=store.Load(device.OrderId)??throw new InvalidOperationException("Order missing.");
-            if(order.DeviceIdentity!=key.ToString())throw new IOException("Order identity changed.");
-            return Task.FromResult(store.CommitTrackedDelivery(order,visitorSessionId,receipt));
+            if(order.DeviceIdentity!=key.ToString()||visitorIdentity is null||await Check(t).ConfigureAwait(false)!=visitorIdentity)
+                throw new IOException("Tracked visitor device or generation changed.");
+            return store.CommitTrackedDelivery(order,visitorSessionId,receipt);
         },ct);
     public async ValueTask DisposeAsync(){
         await gate.WaitAsync().ConfigureAwait(false);
