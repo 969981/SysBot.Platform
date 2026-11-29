@@ -111,6 +111,32 @@ def adrp_page(word, pc):
         imm -= 0x200000
     return (pc & ~0xfff) + (imm << 12)
 
+# Exact immediate decoding; no claim of register provenance or executed path.
+ACTOR_OFFSETS = (0x1880, 0x1900)
+STATE_PAGE = 0x0547B000
+STATE_FIELDS = (0x0547B48C, 0x0547B490, 0x0547B494, 0x0547B6E0)
+COPY_SITES = (0x023931C4, 0x0239337C, 0x02393534, 0x023936EC)
+INDIRECT_TARGETS = (0x02393130, 0x0239324C, 0x022C04E0, 0x022AB010)
+
+def scalar_unsigned_store(word):
+    if word & 0x3fc00000 != 0x39000000:
+        return None
+    size = 1 << (word >> 30)
+    return ((word >> 10) & 0xfff) * size, size, (word >> 5) & 31
+
+def adjacent_address(word, following, pc):
+    page = adrp_page(word, pc)
+    if page is None or following & 0xffc00000 != 0x91000000:
+        return None
+    if (following >> 5) & 31 != word & 31 or word & 31 == 31:
+        return None
+    return page + ((following >> 10) & 0xfff)
+
+def relative_target(row):
+    if row["symbol"] == 0 and row["type"] in (1027, "RELR"):
+        return row["addend"]
+    return None
+
 def selftest():
     assert direct(0x94000003, 0x100) == 0x10c
     assert direct(0x17ffffff, 0x100) == 0xfc
@@ -122,6 +148,14 @@ def selftest():
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
     assert adrp_page(0xf0ffffe0, 0x1234) == 0
     assert adrp_page(0x94000000, 0x1234) is None
+    assert scalar_unsigned_store(0xf90c8268) == (0x1900, 8, 19)
+    assert scalar_unsigned_store(0xf94c4268) is None
+    assert scalar_unsigned_store(0x39000000) == (0, 1, 0)
+    assert adjacent_address(0x90000008, 0x91125108, 0x1234) == 0x1494
+    assert adjacent_address(0x90000008, 0x91125128, 0x1234) is None
+    assert relative_target({"symbol": 0, "type": 1027, "addend": 123}) == 123
+    assert relative_target({"symbol": 1, "type": 1027, "addend": 123}) is None
+    assert relative_target({"symbol": 0, "type": "RELR", "addend": None}) is None
     print("pickup decoder synthetic selftest passed")
 
 def run(root, out):
@@ -155,9 +189,25 @@ def run(root, out):
         raise ValueError("target outside executable segment")
     inbound = collections.defaultdict(list)
     cache_page_refs = []
+    actor_store_refs = []
+    state_page_refs = []
+    state_address_refs = []
     for idx, (w,) in enumerate(struct.iter_unpack("<I", code)):
         pc = start + idx*4
         dest = direct(w, pc)
+        if w & 0x3fc00000 == 0x39000000:
+            offset, size, rn = scalar_unsigned_store(w)
+            if offset in ACTOR_OFFSETS:
+                actor_store_refs.append({"site_va": va(pc), "offset": hex(offset), "size": size,
+                                         "base_register": rn, "context": window(pc)})
+        if (w & 0x9f000000 == 0x90000000 and adrp_page(w, pc) == STATE_PAGE - BASE):
+            state_page_refs.append({"site_va": va(pc), "context": window(pc, 16, 64)})
+            if pc+8 <= end:
+                following = struct.unpack_from("<I", code, idx*4+4)[0]
+                address = adjacent_address(w, following, pc)
+                if address is not None and address+BASE in STATE_FIELDS:
+                    state_address_refs.append({"site_va": va(pc), "address_va": va(address),
+                                               "context": window(pc, 8, 48)})
         if (w & 0x9f000000 == 0x90000000 and
                 adrp_page(w, pc) == CACHE_PAGE_VA - BASE):
             cache_page_refs.append({"site_va": va(pc), "page_va": va(CACHE_PAGE_VA - BASE),
@@ -166,6 +216,18 @@ def run(root, out):
             inbound[dest].append({"site_va": va(pc), "target_va": va(dest),
                                  "kind": "BL" if w & 0x80000000 else "B",
                                  "context": window(pc)})
+    if not set(COPY_SITES) <= {int(r["site_va"], 16) for r in actor_store_refs if r["offset"] == "0x1900"}:
+        raise ValueError("known actor copy stores missing")
+    if not any(r["address_va"] == "0x0547B494" for r in state_address_refs):
+        raise ValueError("known state-table address pair missing")
+    # MOD0 RELA/RELR from original NSO, not raw integer matches.
+    relative_refs = {va(target-BASE): [] for target in INDIRECT_TARGETS}
+    for slot, row in sorted(rel.items()):
+        target = relative_target(row)
+        if target is not None and target+BASE in INDIRECT_TARGETS:
+            relative_refs[va(target)].append({"slot_va": va(slot), "slot_rva": hex(slot),
+                                             "target_va": va(target), "table": row["table"],
+                                             "type": row["type"]})
     for site, dest in EXPECTED_EDGES:
         if not any(e["site_va"] == va(site-BASE) and e["kind"] == "BL"
                    for e in inbound[dest-BASE]):
@@ -218,7 +280,7 @@ def run(root, out):
             source_refs.append({"va": va(address-BASE), "path": str(p.relative_to(root)),
                                 "sha256": sha(data), "bytes": len(data)})
     report = {
-        "schema": "acnh303-pickup-xrefs-v5", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v6", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -234,6 +296,12 @@ def run(root, out):
         "field_dispatch_sites_verified": len(actual_dispatch_sites),
         "actor_instruction_anchors_verified": len(ACTOR_INSTRUCTION_ANCHORS),
         "field_record_producer_proven": False,
+        "actor_store_candidates": actor_store_refs,
+        "actor_copy_sites_verified": len(COPY_SITES),
+        "state_table": {"page_refs": state_page_refs, "adjacent_address_refs": state_address_refs,
+                        "complete_writers_proven": False},
+        "relative_pointer_candidates": relative_refs,
+        "indirect_dispatch_proven": False,
         "recipient_identity_proven": False, "field_removal_proven": False,
         "collection_proven": False,
         "limitations": "Direct B/BL only; bounded linear windows may cross functions; stores and calls do not prove reachability, actor identity, mutation ownership, synchronization or persistence."
@@ -252,6 +320,12 @@ def run(root, out):
                "field_dispatch_sites_verified": len(actual_dispatch_sites),
                "actor_instruction_anchors_verified": len(ACTOR_INSTRUCTION_ANCHORS),
                "field_record_producer_proven": False,
+               "actor_store_candidates": len(actor_store_refs),
+               "actor_copy_sites_verified": len(COPY_SITES),
+               "state_page_candidates": len(state_page_refs),
+               "state_address_candidates": len(state_address_refs),
+               "relative_pointer_counts": {k: len(v) for k, v in relative_refs.items()},
+               "indirect_dispatch_proven": False,
                "runtime_verified": False, "collection_proven": False}
     (out/"pickup_summary.json").write_text(json.dumps(summary, indent=2)+"\n", encoding="utf-8")
     print(json.dumps(summary, indent=2))

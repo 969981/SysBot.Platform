@@ -82,7 +82,7 @@ jobs:
           report = json.loads(Path('artifacts/acnh303-pickup/pickup_xrefs.json').read_text())
           refs = {row['va']: row for row in report['decompiler_refs']}
           required = {'0x02582D8C', '0x02583354', '0x02673A50', '0x02673DE0', '0x02674420', '0x02582A24', '0x025830C0', '0x02669DE0', '0x02669CC0', '0x026EEC4C', '0x02582FE0', '0x0250B360', '0x0277DA10', '0x02649BF0', '0x012E5AF4', '0x012E5E20', '0x012E5290', '0x012E5870', '0x012E6150', '0x011F3520', '0x01A50CB0', '0x011F3880', '0x022C1A90', '0x022C0670', '0x0242E2CC', '0x01A50970', '0x022C04E0', '0x022C0370', '0x0122A4E0', '0x02328B10', '0x02546F34', '0x02374E74', '0x022C2B40', '0x022C2CD0', '0x022C6780', '0x022C6A80', '0x022AB010', '0x022C5084', '0x022C5210', '0x022C4210'}
-          assert report['schema'] == 'acnh303-pickup-xrefs-v5'
+          assert report['schema'] == 'acnh303-pickup-xrefs-v6'
           assert len(report['targets']) == 53 and len(report['focus']) == 39
           assert report['known_direct_edges_verified'] == 26
           assert report['pickup_post_call_branch_verified'] is True
@@ -90,6 +90,10 @@ jobs:
           assert report['field_dispatch_sites_verified'] == 8
           assert report['actor_instruction_anchors_verified'] == 7
           assert report['field_record_producer_proven'] is False
+          assert report['actor_copy_sites_verified'] == 4
+          assert report['state_table']['complete_writers_proven'] is False
+          assert report['indirect_dispatch_proven'] is False
+          assert len(report['relative_pointer_candidates']) == 4
           assert report['cache_page']['cache_invalidation_proven'] is False
           if not required <= refs.keys():
               raise SystemExit(f'Missing decompiler anchors: {required - refs.keys()}')
