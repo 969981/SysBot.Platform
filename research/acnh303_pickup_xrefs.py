@@ -153,6 +153,9 @@ TARGETS = {
     0x01D7574C: "fixed_extension_owner_destroy_free",
     0x01D75684: "fixed_extension_owner_destroy",
     0x008A2FC8: "extension_payload_callback_candidate",
+    0x01D4BAB8: "third_registry_static_prefix",
+    0x020D85D4: "third_registry_owner_prefix",
+    0x01D7FFB0: "third_registry_global_initializer",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x02582D8C, 0x02583354, 0x012E5870, 0x022C0670,
@@ -168,7 +171,8 @@ FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x01DD6AB0, 0x01DE7320, 0x0255F070, 0x0255F270, 0x0255F470, 0x0255FF38, 0x02560138, 0x01D4B980, 0x01C939D8, 0x01C93BA0, 0x01C94580,
          0x01E2F188, 0x02068208, 0x0218818C, 0x02A2D67C, 0x006F91CC, 0x009C2A9C, 0x01CA4B40, 0x01C950BC, 0x00AD8904, 0x01189040, 0x018DA87C, 0x013D6CD0, 0x02935420, 0x013D8A60, 0x013D6300, 0x02971A60, 0x029377C0, 0x01D75860, 0x01DBC4E8,
          0x01D73FA0, 0x01D7462C, 0x01D72444, 0x008A2AB8, 0x01D75C4C, 0x014B26A4, 0x01D74708, 0x01D7251C, 0x008A2B90,
-         0x01DBCAF0, 0x01DAF8E0, 0x01D7574C, 0x01D75684, 0x008A2FC8)
+         0x01DBCAF0, 0x01DAF8E0, 0x01D7574C, 0x01D75684, 0x008A2FC8,
+         0x01D4BAB8, 0x020D85D4, 0x01D7FFB0)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -346,7 +350,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 140 and len(FOCUS) == 126 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 143 and len(FOCUS) == 129 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -1098,6 +1102,64 @@ def run(root, out):
         "expression": "*(owner+0x38)", "capacity_limited_append_max": 1, "body_bytes_verified": len(other_single)}
     fixed_list_evidence["other_registry_large_window"] = other_large
     fixed_list_evidence["lifecycle_nontrivial_window"] = other_cleanup
+    # Third registry: complete 508-byte large-owner registration body.
+    third_large_body = bytes.fromhex("282440291f01096b4a0300542a0440f9087d409309202391497928f828244029087d409308050091280000b91f01096b6b0200541f01096b4b0300541f01096b2b0400541f01096b0b0500541f01096beb0500541f01096bcb0600541f01096bab0700541f01096b8b080054c0035fd61f01096bcaffff54400000142a0440f9093a82520900098b497928f82824402908050011280000b91f01096b0afdff542a0440f9095b83520900098b49d928f82824402908050011280000b91f01096b2afcff542a0440f9097c84520900098b49d928f82824402908050011280000b91f01096b4afbff542a0440f9099d85520900098b49d928f82824402908050011280000b91f01096b6afaff542a0440f909be86520900098b49d928f82824402908050011280000b91f01096b8af9ff542a0440f909df87520900098b49d928f82824402908050011280000b91f01096baaf8ff542a0440f9090089520900098b49d928f82824402908050011280000b91f01096bcaf7ff54290440f93fd928f828244029087d409308050091280000b91f01096bcb0000541f01096b6b0100541f01096b4af6ff540f000014290440f93f7928f82824402908050011280000b91f01096beafeff54290440f93fd928f82824402908050011280000b91f01096b6af4ff54290440f93fd928f8280040b908050011280000b9c0035fd6")
+    if len(third_large_body) != 508 or raw(0x01D74A28-BASE, 508) != third_large_body:
+        raise ValueError("third registry large body mismatch")
+    init_third = pinned_source(0x01D7FFB0)
+    if "_DAT_05372688 = 0x3000000000;" not in init_third or "DAT_05372690 = &DAT_05372698;" not in init_third:
+        raise ValueError("third registry initialization mismatch")
+    third_static = pinned_source(0x01D4BAB8)
+    third_owner = pinned_source(0x020D85D4)
+    static_objects = [0x0536D3B0 + i*0x68 for i in range(16)]
+    owner_offsets = [0x13230 + i*0x13298 for i in range(8)]
+    import re as third_re
+    if set(int(x,16) for x in third_re.findall(r'= &DAT_([0-9a-f]+);', third_static)) != set(static_objects):
+        raise ValueError("third static prefix object set mismatch")
+    if set(int(x,16) for x in third_re.findall(r'= param_1 \+ 0x([0-9a-f]+);', third_owner)) != set(owner_offsets):
+        raise ValueError("third owner prefix object set mismatch")
+    if len(third_re.findall(r'\* 8\) = 0;', third_static)) != 4 or len(third_re.findall(r'\* 8\) = 0;', third_owner)) != 4:
+        raise ValueError("third prefix null count mismatch")
+    third_coord = pinned_source(0x01DAF8E0)
+    third_rx = pinned_source(0x01DB1BD0)
+    third_copy = pinned_source(0x01D7F8F4)
+    if not all(x in third_coord for x in ("FUN_01d4bab8(&DAT_05372688)", "FUN_020d85d4(*(undefined8 *)PTR_DAT_04bb6c70,&DAT_05372688)", "puVar3 = PTR_DAT_04bc1408;", "(*plVar11 + 0x20)", "*(int *)(lVar6 + 0x3c)")):
+        raise ValueError("third registry coordinator mismatch")
+    if not all(x in third_rx for x in ("puVar8 = PTR_DAT_04bc1408;", "local_6c == 0xc", "(*plVar13 + 0x30)", "FUN_01d7f8f4(", "+ 0x41")):
+        raise ValueError("channel two receiver mismatch")
+    if not all(x in third_copy for x in ("memcpy(", "(*param_1 + 0x38)", "param_1[4]", "param_1 + 5", "param_1 + 6", "+ 0x2c", "+ 0x41")):
+        raise ValueError("channel two accumulation mismatch")
+    third_prefix = []
+    for group, expressions in (
+        ("01D4BAB8", [f"&DAT_{a:08x}" for a in static_objects[:8]] + [None]*4 + [f"&DAT_{a:08x}" for a in static_objects[8:]]),
+        ("020D85D4", [f"*PTR_DAT_04bb6c70+{a:#x}" for a in owner_offsets] + [None]*4)):
+        for expr in expressions:
+            third_prefix.append({"candidate_index": len(third_prefix), "group": group, "object_expression": expr,
+                "absolute_id_proven": False, "runtime_verified": False})
+    third_extension = []
+    layout_rows = []
+    large_init = pinned_source(0x01D74708)
+    for i in range(8):
+        offset = 0x8c8 + i*0x908
+        buffer_offset = offset - 0x8a8
+        q = offset//8
+        if not all(x in large_init for x in (f"param_1[{q:#x}] = &PTR_LAB_04a5a268;",
+             f"param_1[{q+4:#x}] = param_1 + {buffer_offset//8:#x};" if i else "param_1[0x11d] = param_1 + 4;",
+             f"*(undefined4 *)(param_1 + {q+5:#x}) = 0x8a8;")):
+            raise ValueError("third registry object layout mismatch")
+        third_extension.append({"group": "01D74A28", "relative_index": i, "object_expression": f"owner+{offset:#x}", "absolute_id": None, "runtime_verified": False})
+        layout_rows.append({"relative_index": i, "object_offset": offset, "buffer_offset": buffer_offset,
+            "buffer_bytes": 0x8a8, "object_stride": 0x908, "primary_vptr_va": "0x04A5A268"})
+    for i in range(8,12):
+        third_extension.append({"group": "01D74A28", "relative_index": i, "object_expression": None, "absolute_id": None, "runtime_verified": False})
+    third_extension.append({"group": "01D730F0", "relative_index": 0, "object_expression": "*(owner+0x38)", "absolute_id": None, "runtime_verified": False})
+    third_evidence = {"initial_capacity": 48, "initial_count": 0, "prefix_rows": third_prefix,
+        "extension_rows": third_extension, "known_seed_append_max": len(third_extension),
+        "large_body_bytes_verified": len(third_large_body), "large_owner_layout_rows": layout_rows,
+        "registry_global_pointer": resolve_slot(0x04BC1408),
+        "large_owner_begin_slot": resolve_slot(0x04A5A268+0x30),
+        "large_owner_complete_slot": resolve_slot(0x04A5A268+0x38),
+        "source_channel_two_link_proven": True, "runtime_registry_count_proven": False}
     if len(handler_rows) != 7:
         raise ValueError("handler descriptor count mismatch")
     if len(extension_append_rows) != 7:
@@ -1119,6 +1181,7 @@ def run(root, out):
         "registered_handler_descriptors": handler_rows,
         "registered_handler_secondary_rows": secondary_rows,
         "registered_handler_member_adapter_rows": adapter_rows,
+        "third_registry_evidence": third_evidence,
         "member_adapter_unique_bytes_verified": len(set(adapter_targets))*len(adapter_bytes),
         "receive_unique_body_bytes_verified": sum(len(bytes.fromhex(v[0])) for v in receive_bodies.values()),
         "fixed_extension_list_evidence": fixed_list_evidence,
@@ -1146,7 +1209,7 @@ def run(root, out):
             raise ValueError("pending alias candidate mismatch")
         pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v21", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v22", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -1253,6 +1316,14 @@ def run(root, out):
         writer = csv.DictWriter(f, fieldnames=list(adapter_rows[0]))
         writer.writeheader()
         writer.writerows(adapter_rows)
+    with (out/"message_registry_third_prefix.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(third_prefix[0]))
+        writer.writeheader()
+        writer.writerows(third_prefix)
+    with (out/"message_registry_third_extension.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(third_extension[0]))
+        writer.writeheader()
+        writer.writerows(third_extension)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     summary = {"matched_text_bytes": len(code), "targets": len(targets),
                "direct_branch_candidates": sum(map(len, inbound.values())),
@@ -1323,6 +1394,13 @@ def run(root, out):
                "known_seed_fixed_append_max": 0,
                "shared_list_no_op_slots": sum(r["classification"] == "no_op" for r in shared_behavior_rows),
                "other_registry_single_append_max": 1,
+               "third_registry_capacity": 48,
+               "third_registry_prefix_slots": len(third_prefix),
+               "third_registry_seed_append_max": len(third_extension),
+               "third_registry_large_body_bytes_verified": len(third_large_body),
+               "third_registry_global_target": third_evidence["registry_global_pointer"]["target_va"],
+               "third_registry_begin_target": third_evidence["large_owner_begin_slot"]["target_va"],
+               "third_registry_complete_target": third_evidence["large_owner_complete_slot"]["target_va"],
                "shared_list_slot_target_map": [{"owner": r["owner"], "offset": r["vtable_offset"], "target": r["slot"]["target_va"]} for r in shared_slots],
                "fixed_extension_consumers": len(fixed_list_consumers),
                "fixed_extension_global_relocations": len(fixed_list_relocations),
