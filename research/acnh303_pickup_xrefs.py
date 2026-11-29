@@ -139,6 +139,15 @@ TARGETS = {
     0x029377C0: "fixed_array_e_reset",
     0x01D75860: "variable_extension_list_seed",
     0x01DBC4E8: "variable_extension_list_seed_caller",
+    0x01D73FA0: "variable_extension_owner_1",
+    0x01D7462C: "variable_extension_owner_2",
+    0x01D72444: "variable_extension_owner_3",
+    0x008A2AB8: "variable_extension_owner_4",
+    0x01D75C4C: "variable_extension_owner_5",
+    0x014B26A4: "variable_extension_owner_6",
+    0x01D74708: "variable_extension_owner_2_init",
+    0x01D7251C: "variable_extension_owner_3_init",
+    0x008A2B90: "variable_extension_owner_4_init",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x02582D8C, 0x02583354, 0x012E5870, 0x022C0670,
@@ -152,7 +161,8 @@ FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x01DAFCB0, 0x01DAFE10, 0x01DB1970, 0x01CABC80, 0x01CABE80,
          0x01C9C910, 0x01C9CC70, 0x01C93860, 0x01C8A820, 0x01C8AA20, 0x01C8AD50, 0x01C94E4C,
          0x01DD6AB0, 0x01DE7320, 0x0255F070, 0x0255F270, 0x0255F470, 0x0255FF38, 0x02560138, 0x01D4B980, 0x01C939D8, 0x01C93BA0, 0x01C94580,
-         0x01E2F188, 0x02068208, 0x0218818C, 0x02A2D67C, 0x006F91CC, 0x009C2A9C, 0x01CA4B40, 0x01C950BC, 0x00AD8904, 0x01189040, 0x018DA87C, 0x013D6CD0, 0x02935420, 0x013D8A60, 0x013D6300, 0x02971A60, 0x029377C0, 0x01D75860, 0x01DBC4E8)
+         0x01E2F188, 0x02068208, 0x0218818C, 0x02A2D67C, 0x006F91CC, 0x009C2A9C, 0x01CA4B40, 0x01C950BC, 0x00AD8904, 0x01189040, 0x018DA87C, 0x013D6CD0, 0x02935420, 0x013D8A60, 0x013D6300, 0x02971A60, 0x029377C0, 0x01D75860, 0x01DBC4E8,
+         0x01D73FA0, 0x01D7462C, 0x01D72444, 0x008A2AB8, 0x01D75C4C, 0x014B26A4, 0x01D74708, 0x01D7251C, 0x008A2B90)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -330,7 +340,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 126 and len(FOCUS) == 112 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 135 and len(FOCUS) == 121 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -864,6 +874,37 @@ def run(root, out):
     seed_objects = ["DAT_05370a08", "DAT_05370a68", "DAT_05370938", "DAT_04ceac30", "DAT_05370b20", "DAT_051e7870"]
     if any(x not in pinned_source(0x01D75860) for x in seed_objects) or "FUN_01d75860(*(undefined8 *)PTR_DAT_04bc1368,param_2)" not in pinned_source(0x01DBC4E8):
         raise ValueError("extension list seed mismatch")
+    # Resolve the exact vptr address written by each constructor, not the
+    # secondary allocation/destruction vtable. Slots are relocation evidence;
+    # a target in text does not prove the complete callback behavior.
+    extension_vtables = []
+    for owner, ctor, init, size, vptr, symbol, obj, init_obj in (
+        ("DAT_05370a08", 0x01D73FA0, 0x01D73FA0, 0x68, 0x04A5A110, "PTR_LAB", "puVar3", "puVar3"),
+        ("DAT_05370a68", 0x01D7462C, 0x01D74708, 0x48d0, 0x04A5A1D8, "PTR_LAB", "pvVar3", "param_1"),
+        ("DAT_05370938", 0x01D72444, 0x01D7251C, 0x60, 0x04A5A040, "PTR_LAB", "pvVar3", "param_1"),
+        ("DAT_04ceac30", 0x008A2AB8, 0x008A2B90, 0x100, 0x049205B8, "PTR_FUN", "pvVar3", "param_1"),
+        ("DAT_05370b20", 0x01D75C4C, 0x01D75C4C, 0x40, 0x04A5A310, "PTR_LAB", "puVar4", "puVar4"),
+        ("DAT_051e7870", 0x014B26A4, 0x014B26A4, 0x40, 0x049A6658, "PTR_LAB", "puVar4", "puVar4")):
+        ctor_source = pinned_source(ctor)
+        if f"{owner} = {obj};" not in ctor_source or f"malloc({size:#x})" not in ctor_source:
+            raise ValueError("extension owner constructor mismatch")
+        if ctor != init and f"FUN_{init:08x}({obj})" not in ctor_source:
+            raise ValueError("extension owner initializer mismatch")
+        if f"*{init_obj} = &{symbol}_{vptr:08x};" not in pinned_source(init):
+            raise ValueError("extension owner vptr assignment mismatch")
+        slot = vptr + 0x10 - BASE
+        relocation = rel.get(slot)
+        raw_word = struct.unpack("<Q", raw(slot, 8))[0]
+        candidate = relative_target(relocation) if relocation is not None else None
+        in_text = candidate is not None and start <= candidate < end and candidate % 4 == 0
+        extension_vtables.append({"owner": owner, "constructor_va": va(ctor-BASE),
+            "initializer_va": va(init-BASE), "object_bytes": size, "vptr_va": va(vptr-BASE),
+            "slot_va": va(slot), "raw_word": hex(raw_word), "relocation": relocation,
+            "callback_va": va(candidate) if in_text else None, "target_in_text": in_text,
+            "callback_window": window(candidate, 0, 0x100) if in_text else [],
+            "runtime_verified": False, "complete_callback_behavior_proven": False})
+    if len(extension_vtables) != 6:
+        raise ValueError("extension vtable evidence count mismatch")
     if len(relative_rows) != 39:
         raise ValueError("relative registry count mismatch")
     if collections.Counter(x["registry"] for x in registry_prefix) != {"fixed": 157, "variable": 120}:
@@ -872,6 +913,7 @@ def run(root, out):
         "fixed_capacity": 300, "variable_capacity": 320, "prefix_rows": registry_prefix,
         "relative_rows": relative_rows, "dynamic_owner_rows": owner_rows,
         "variable_extension_seed_objects": seed_objects, "extension_list_complete_proven": False,
+        "variable_extension_vtable_rows": extension_vtables,
         "complete_registry_proven": False, "runtime_ids_proven": False,
         "limitations": "Source-derived ordered object expressions, conditional on count=0 and capacity. Remaining dynamic and conditional groups unresolved; no live handler or wire ID proof."}
     peer_source = pinned_source(0x01C93BA0)
@@ -896,7 +938,7 @@ def run(root, out):
             raise ValueError("pending alias candidate mismatch")
         pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v16", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v17", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -967,6 +1009,11 @@ def run(root, out):
         writer = csv.DictWriter(f, fieldnames=list(relative_rows[0]))
         writer.writeheader()
         writer.writerows(relative_rows)
+    with (out/"message_registry_extension_vtables.csv").open("w", encoding="utf-8", newline="") as f:
+        rows = [{k: v for k, v in row.items() if k not in ("callback_window", "relocation")} for row in extension_vtables]
+        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     summary = {"matched_text_bytes": len(code), "targets": len(targets),
                "direct_branch_candidates": sum(map(len, inbound.values())),
@@ -1020,6 +1067,8 @@ def run(root, out):
                "registry_relative_candidates": len(relative_rows),
                "dynamic_registry_owners": len(owner_rows),
                "variable_extension_seed_objects": len(seed_objects),
+               "variable_extension_vtable_rows": len(extension_vtables),
+               "variable_extension_relocated_callbacks": sum(r["target_in_text"] for r in extension_vtables),
                "pending_alias_candidates": len(pending_alias_candidates),
                "peer_update_commit_source_confirmed": True,
                "receive_to_action_message_proven": False,

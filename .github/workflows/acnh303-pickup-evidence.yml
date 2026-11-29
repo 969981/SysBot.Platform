@@ -62,6 +62,15 @@ jobs:
             /derived/3.0.3/ghidra12.2/c/77/029377c0.c
             /derived/3.0.3/ghidra12.2/c/58/01d75860.c
             /derived/3.0.3/ghidra12.2/c/c4/01dbc4e8.c
+            /derived/3.0.3/ghidra12.2/c/3f/01d73fa0.c
+            /derived/3.0.3/ghidra12.2/c/46/01d7462c.c
+            /derived/3.0.3/ghidra12.2/c/24/01d72444.c
+            /derived/3.0.3/ghidra12.2/c/2a/008a2ab8.c
+            /derived/3.0.3/ghidra12.2/c/5c/01d75c4c.c
+            /derived/3.0.3/ghidra12.2/c/26/014b26a4.c
+            /derived/3.0.3/ghidra12.2/c/47/01d74708.c
+            /derived/3.0.3/ghidra12.2/c/25/01d7251c.c
+            /derived/3.0.3/ghidra12.2/c/2b/008a2b90.c
             /derived/3.0.3/ghidra12.2/c/c9/01c9c910.c
             /derived/3.0.3/ghidra12.2/c/cc/01c9cc70.c
             /derived/3.0.3/ghidra12.2/c/38/01c93860.c
@@ -151,9 +160,9 @@ jobs:
           import hashlib
           report = json.loads(Path('artifacts/acnh303-pickup/pickup_xrefs.json').read_text())
           refs = {row['va']: row for row in report['decompiler_refs']}
-          required = {'0x02582D8C', '0x02583354', '0x02673A50', '0x02673DE0', '0x02674420', '0x02582A24', '0x025830C0', '0x02669DE0', '0x02669CC0', '0x026EEC4C', '0x02582FE0', '0x0250B360', '0x0277DA10', '0x02649BF0', '0x012E5AF4', '0x012E5E20', '0x012E5290', '0x012E5870', '0x012E6150', '0x011F3520', '0x01A50CB0', '0x011F3880', '0x022C1A90', '0x022C0670', '0x0242E2CC', '0x01A50970', '0x022C04E0', '0x022C0370', '0x0122A4E0', '0x02328B10', '0x02546F34', '0x02374E74', '0x022C2B40', '0x022C2CD0', '0x022C6780', '0x022C6A80', '0x022AB010', '0x022C5084', '0x022C5210', '0x022C4210', '0x02372704', '0x02372864', '0x03EBB160', '0x03EBAF40', '0x02387054', '0x03EBB268', '0x03EBB114', '0x03EBAE78', '0x0242DD78', '0x0242DEA0', '0x0242ED14', '0x0242D8BC', '0x02559330', '0x02306630', '0x02327084', '0x02326C70', '0x01DB1DF0', '0x02558CE0', '0x0236CBA0', '0x0231EDDC', '0x023273F8', '0x0264B650', '0x025585CC', '0x02558820', '0x01DB1BD0', '0x01CAB720', '0x01CAB920', '0x01D7F8F4', '0x01DAFCB0', '0x01DAFE10', '0x01DB1970', '0x01CABC80', '0x01CABE80', '0x01C9C910', '0x01C9CC70', '0x01C93860', '0x01C8A820', '0x01C8AA20', '0x01C8AD50', '0x01C94E4C', '0x01DD6AB0', '0x01DE7320', '0x0255F070', '0x0255F270', '0x0255F470', '0x0255FF38', '0x02560138', '0x01D4B980', '0x01C939D8', '0x01C93BA0', '0x01C94580', '0x01E2F188', '0x02068208', '0x0218818C', '0x02A2D67C', '0x006F91CC', '0x009C2A9C', '0x01CA4B40', '0x01C950BC', '0x00AD8904', '0x01189040', '0x018DA87C', '0x013D6CD0', '0x02935420', '0x013D8A60', '0x013D6300', '0x02971A60', '0x029377C0', '0x01D75860', '0x01DBC4E8'}
-          assert report['schema'] == 'acnh303-pickup-xrefs-v16'
-          assert len(report['targets']) == 126 and len(report['focus']) == 112
+          required = {'0x02582D8C', '0x02583354', '0x02673A50', '0x02673DE0', '0x02674420', '0x02582A24', '0x025830C0', '0x02669DE0', '0x02669CC0', '0x026EEC4C', '0x02582FE0', '0x0250B360', '0x0277DA10', '0x02649BF0', '0x012E5AF4', '0x012E5E20', '0x012E5290', '0x012E5870', '0x012E6150', '0x011F3520', '0x01A50CB0', '0x011F3880', '0x022C1A90', '0x022C0670', '0x0242E2CC', '0x01A50970', '0x022C04E0', '0x022C0370', '0x0122A4E0', '0x02328B10', '0x02546F34', '0x02374E74', '0x022C2B40', '0x022C2CD0', '0x022C6780', '0x022C6A80', '0x022AB010', '0x022C5084', '0x022C5210', '0x022C4210', '0x02372704', '0x02372864', '0x03EBB160', '0x03EBAF40', '0x02387054', '0x03EBB268', '0x03EBB114', '0x03EBAE78', '0x0242DD78', '0x0242DEA0', '0x0242ED14', '0x0242D8BC', '0x02559330', '0x02306630', '0x02327084', '0x02326C70', '0x01DB1DF0', '0x02558CE0', '0x0236CBA0', '0x0231EDDC', '0x023273F8', '0x0264B650', '0x025585CC', '0x02558820', '0x01DB1BD0', '0x01CAB720', '0x01CAB920', '0x01D7F8F4', '0x01DAFCB0', '0x01DAFE10', '0x01DB1970', '0x01CABC80', '0x01CABE80', '0x01C9C910', '0x01C9CC70', '0x01C93860', '0x01C8A820', '0x01C8AA20', '0x01C8AD50', '0x01C94E4C', '0x01DD6AB0', '0x01DE7320', '0x0255F070', '0x0255F270', '0x0255F470', '0x0255FF38', '0x02560138', '0x01D4B980', '0x01C939D8', '0x01C93BA0', '0x01C94580', '0x01E2F188', '0x02068208', '0x0218818C', '0x02A2D67C', '0x006F91CC', '0x009C2A9C', '0x01CA4B40', '0x01C950BC', '0x00AD8904', '0x01189040', '0x018DA87C', '0x013D6CD0', '0x02935420', '0x013D8A60', '0x013D6300', '0x02971A60', '0x029377C0', '0x01D75860', '0x01DBC4E8', '0x01D73FA0', '0x01D7462C', '0x01D72444', '0x008A2AB8', '0x01D75C4C', '0x014B26A4', '0x01D74708', '0x01D7251C', '0x008A2B90'}
+          assert report['schema'] == 'acnh303-pickup-xrefs-v17'
+          assert len(report['targets']) == 135 and len(report['focus']) == 121
           assert report['known_direct_edges_verified'] == 68
           assert report['pickup_post_call_branch_verified'] is True
           assert len(report['caller_windows']) == 10
@@ -198,6 +207,13 @@ jobs:
           assert all(r['registration_time_count'] is None for r in report['registry_prefix_evidence']['dynamic_owner_rows'])
           assert len(report['registry_prefix_evidence']['variable_extension_seed_objects']) == 6
           assert report['registry_prefix_evidence']['extension_list_complete_proven'] is False
+          vtables = report['registry_prefix_evidence']['variable_extension_vtable_rows']
+          assert len(vtables) == 6
+          assert len({r['owner'] for r in vtables}) == 6
+          assert all(int(r['slot_va'], 16) == int(r['vptr_va'], 16) + 0x10 for r in vtables)
+          assert all(not r['runtime_verified'] and not r['complete_callback_behavior_proven'] for r in vtables)
+          assert all((r['callback_va'] is not None) == r['target_in_text'] for r in vtables)
+          assert Path('artifacts/acnh303-pickup/message_registry_extension_vtables.csv').is_file()
           assert report['peer_mismatch_predicate_source_confirmed'] is True
           assert len(report['pending_alias_candidates']) == 2
           assert all(not r['object_alias_proven'] for r in report['pending_alias_candidates'])
