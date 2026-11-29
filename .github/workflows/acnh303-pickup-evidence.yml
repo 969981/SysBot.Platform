@@ -1,0 +1,41 @@
+name: ACNH 3.0.3 native pickup evidence
+on:
+  push:
+    branches: [feat/freeze-runtime-profile]
+    paths:
+      - 'research/acnh303_pickup_xrefs.py'
+      - '.github/workflows/acnh303-pickup-evidence.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  static-evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: 969981/ACNH_Resources
+          ref: 6cd2e7bb29635493683c3f41d4051fad9d3eaa22
+          path: source-acnh
+          persist-credentials: false
+          filter: blob:none
+          lfs: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /Scripts/
+            /e10617820db06889e1638499478da0de_NCA/0/main
+            /e10617820db06889e1638499478da0de_NCA/0/main.elf
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install lz4==4.4.4 capstone==5.0.6
+      - run: python research/acnh303_pickup_xrefs.py --selftest
+      - run: python research/acnh303_pickup_xrefs.py --root source-acnh --out artifacts/acnh303-pickup
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: acnh303-pickup-static-evidence
+          path: artifacts/acnh303-pickup/
+          if-no-files-found: error
