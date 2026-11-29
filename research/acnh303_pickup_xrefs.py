@@ -1050,6 +1050,54 @@ def run(root, out):
                 "slot": slot, "complete_callback_behavior_proven": False,
                 "runtime_verified": False})
     fixed_list_evidence["shared_seed_slot_candidates"] = shared_slots
+    # V20 independently downloaded ZIP, SHA256
+    # 33c13c4f307760dcf78ae34f7d559ed904094943391318721e5d4ee879ca8959.
+    # Five unique member-pointer adapters have identical complete bodies.
+    adapter_bytes = bytes.fromhex("09a040a90a0c40f920058a8b6a000036090040f9286968f8ff8300d1fd7b01a9fd43009129004039a11300d1a9c31f3800013fd6fd7b41a9ff830091c0035fd6")
+    adapter_targets = (0x01D742BC, 0x01D731A8, 0x008A4F28, 0x008A4F28, 0x008A4F28, 0x01D75EE0, 0x014B2A88)
+    for target in set(adapter_targets):
+        if raw(target-BASE, len(adapter_bytes)) != adapter_bytes:
+            raise ValueError("secondary adapter byte mismatch")
+    adapter_rows = []
+    for row, target in zip(secondary_rows, adapter_targets):
+        if row["secondary_slot"]["target_va"] != va(target-BASE) or not row["secondary_slot"]["target_in_text"]:
+            raise ValueError("secondary adapter target mismatch")
+        adapter_rows.append({"owner": row["owner"], "relative_index": row["relative_index"],
+            "adapter_va": va(target-BASE), "body_bytes_verified": len(adapter_bytes),
+            "context_offset": 8, "member_pointer_offset": 0x10, "adjustment_offset": 0x18,
+            "virtual_selector_bit": 0, "internal_callback_va": row["internal_callback_va"],
+            "constructor_path_direct_dispatch_supported": True, "runtime_verified": False})
+    expected_shared_targets = [
+        (0x008A4AB4, 0x008A4AB8, 0x014B29FC),
+        (0x008A4AB4, 0x01D74A28, 0x014B29FC),
+        (0x008A4AB4, 0x01D730F0, 0x014B29FC),
+        (0x008A4AB4, 0x008A4AB8, 0x008A3710),
+        (0x008A4AB4, 0x008A4AB8, 0x014B29FC),
+        (0x008A4AB4, 0x008A4AB8, 0x014B29FC)]
+    expected_flat = [a for group in expected_shared_targets for a in group]
+    ret_targets = {0x008A4AB4, 0x008A4AB8, 0x014B29FC}
+    for target in ret_targets:
+        if raw(target-BASE, 4).hex() != "c0035fd6":
+            raise ValueError("shared list no-op mismatch")
+    shared_behavior_rows = []
+    for row, target in zip(shared_slots, expected_flat):
+        if row["slot"]["target_va"] != va(target-BASE) or not row["slot"]["target_in_text"]:
+            raise ValueError("shared list slot target mismatch")
+        shared_behavior_rows.append({"owner": row["owner"], "vtable_offset": row["vtable_offset"],
+            "target_va": va(target-BASE), "classification": "no_op" if target in ret_targets else "nontrivial",
+            "runtime_verified": False})
+    # Third registry, not Fixed: one complete capacity-guarded append.
+    other_single = bytes.fromhex("28244029087d40931f01096bea000054091c40f92a0440f9497928f8280040b908050011280000b9c0035fd6")
+    if raw(0x01D730F0-BASE, len(other_single)) != other_single:
+        raise ValueError("third registry single append mismatch")
+    other_large = window(0x01D74A28-BASE, 0, 0x200)
+    other_cleanup = window(0x008A3710-BASE, 0, 0x200)
+    fixed_list_evidence["known_seed_fixed_append_max"] = 0
+    fixed_list_evidence["shared_behavior_rows"] = shared_behavior_rows
+    fixed_list_evidence["other_registry_single_append"] = {"owner": "DAT_05370938",
+        "expression": "*(owner+0x38)", "capacity_limited_append_max": 1, "body_bytes_verified": len(other_single)}
+    fixed_list_evidence["other_registry_large_window"] = other_large
+    fixed_list_evidence["lifecycle_nontrivial_window"] = other_cleanup
     if len(handler_rows) != 7:
         raise ValueError("handler descriptor count mismatch")
     if len(extension_append_rows) != 7:
@@ -1070,6 +1118,8 @@ def run(root, out):
         "variable_extension_live_count_proven": False,
         "registered_handler_descriptors": handler_rows,
         "registered_handler_secondary_rows": secondary_rows,
+        "registered_handler_member_adapter_rows": adapter_rows,
+        "member_adapter_unique_bytes_verified": len(set(adapter_targets))*len(adapter_bytes),
         "receive_unique_body_bytes_verified": sum(len(bytes.fromhex(v[0])) for v in receive_bodies.values()),
         "fixed_extension_list_evidence": fixed_list_evidence,
         "complete_registry_proven": False, "runtime_ids_proven": False,
@@ -1096,7 +1146,7 @@ def run(root, out):
             raise ValueError("pending alias candidate mismatch")
         pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v20", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v21", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -1199,6 +1249,10 @@ def run(root, out):
         writer = csv.DictWriter(f, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
+    with (out/"message_registry_member_adapters.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(adapter_rows[0]))
+        writer.writeheader()
+        writer.writerows(adapter_rows)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     summary = {"matched_text_bytes": len(code), "targets": len(targets),
                "direct_branch_candidates": sum(map(len, inbound.values())),
@@ -1264,6 +1318,11 @@ def run(root, out):
                "secondary_dispatch_target_map": [{"owner": r["owner"], "relative_index": r["relative_index"], "target": r["secondary_slot"]["target_va"]} for r in secondary_rows],
                "shared_extension_global_storage_proven_static": True,
                "shared_list_slot_candidates": len(shared_slots),
+               "member_adapter_unique_bytes_verified": len(set(adapter_targets))*len(adapter_bytes),
+               "member_adapter_rows": len(adapter_rows),
+               "known_seed_fixed_append_max": 0,
+               "shared_list_no_op_slots": sum(r["classification"] == "no_op" for r in shared_behavior_rows),
+               "other_registry_single_append_max": 1,
                "shared_list_slot_target_map": [{"owner": r["owner"], "offset": r["vtable_offset"], "target": r["slot"]["target_va"]} for r in shared_slots],
                "fixed_extension_consumers": len(fixed_list_consumers),
                "fixed_extension_global_relocations": len(fixed_list_relocations),
