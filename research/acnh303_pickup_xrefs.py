@@ -64,13 +64,15 @@ TARGETS = {
     0x022C4210: "field_record_slot_check",
     0x0239324C: "pickup_action_wrapper_entry_candidate",
     0x02393130: "action_context_copy_entry_candidate",
+    0x02372704: "actor_action_context_set",
+    0x02372864: "actor_action_context_set_if_changed",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x02582D8C, 0x02583354, 0x012E5870, 0x022C0670,
          0x02582A24, 0x025830C0, 0x02669DE0, 0x02669CC0, 0x026EEC4C, 0x02582FE0,
          0x0250B360, 0x0277DA10, 0x02649BF0, 0x012E5AF4, 0x012E5E20,
          0x011F3520, 0x01A50CB0, 0x011F3880, 0x022C1A90, 0x022C04E0, 0x022C0370, 0x0122A4E0, 0x02328B10,
-         0x022C2B40, 0x022C2CD0, 0x022C6780, 0x022C6A80, 0x022AB010, 0x022C5084, 0x022C5210, 0x022C4210, 0x0239324C, 0x02393130)
+         0x022C2B40, 0x022C2CD0, 0x022C6780, 0x022C6A80, 0x022AB010, 0x022C5084, 0x022C5210, 0x022C4210, 0x0239324C, 0x02393130, 0x02372704, 0x02372864)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -118,6 +120,24 @@ STATE_FIELDS = (0x0547B48C, 0x0547B490, 0x0547B494, 0x0547B6E0)
 COPY_SITES = (0x023931C4, 0x0239337C, 0x02393534, 0x023936EC)
 INDIRECT_TARGETS = (0x02393130, 0x0239324C, 0x022C04E0, 0x022AB010)
 
+# Static byte anchors, not runtime mutation addresses.
+STATE_WRITER_ANCHORS = {
+    0x011CA568: "690100b9", 0x012549DC: "282100b9",
+    0x022C51D4: "282d0429", 0x022C8F34: "090100b9",
+    0x022C8F90: "090100b9", 0x022C91D0: "a0ec7494",
+    0x022C91D8: "1fa11139",
+}
+ACTOR_SOURCE_ANCHORS = {
+    0x02372750: "08400cf9",
+    0x0231C350: "09410cf9", 0x0231C358: "1f410cf9",
+    0x023627AC: "768218b9", 0x02362834: "688218b9",
+}
+def adr_address(word, pc):
+    if word & 0x9f000000 != 0x10000000:
+        return None
+    imm = ((word >> 5) & 0x7ffff) << 2 | ((word >> 29) & 3)
+    return pc + (imm - 0x200000 if imm & 0x100000 else imm)
+
 def scalar_unsigned_store(word):
     if word & 0x3fc00000 != 0x39000000:
         return None
@@ -142,7 +162,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 53 and len(FOCUS) == 39 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 55 and len(FOCUS) == 41 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -156,6 +176,9 @@ def selftest():
     assert relative_target({"symbol": 0, "type": 1027, "addend": 123}) == 123
     assert relative_target({"symbol": 1, "type": 1027, "addend": 123}) is None
     assert relative_target({"symbol": 0, "type": "RELR", "addend": None}) is None
+    assert adr_address(0x10000020, 0x1000) == 0x1004
+    assert adr_address(0x10ffffe0, 0x1000) == 0xffc
+    assert adr_address(0x90000000, 0x1000) is None
     print("pickup decoder synthetic selftest passed")
 
 def run(root, out):
@@ -190,11 +213,24 @@ def run(root, out):
     inbound = collections.defaultdict(list)
     cache_page_refs = []
     actor_store_refs = []
+    function_address_refs = []
+    indirect_rvas = {x-BASE for x in INDIRECT_TARGETS}
+    indirect_pages = {x & ~0xfff for x in indirect_rvas}
     state_page_refs = []
     state_address_refs = []
     for idx, (w,) in enumerate(struct.iter_unpack("<I", code)):
         pc = start + idx*4
         dest = direct(w, pc)
+        if w & 0x9f000000 == 0x10000000:
+            target = adr_address(w, pc)
+            if target in indirect_rvas:
+                function_address_refs.append({"site_va": va(pc), "target_va": va(target),
+                                              "kind": "ADR", "context": window(pc)})
+        elif w & 0x9f000000 == 0x90000000 and adrp_page(w, pc) in indirect_pages and pc+8 <= end:
+            target = adjacent_address(w, struct.unpack_from("<I", code, idx*4+4)[0], pc)
+            if target in indirect_rvas:
+                function_address_refs.append({"site_va": va(pc), "target_va": va(target),
+                                              "kind": "ADRP_ADD", "context": window(pc)})
         if w & 0x3fc00000 == 0x39000000:
             offset, size, rn = scalar_unsigned_store(w)
             if offset in ACTOR_OFFSETS:
@@ -220,6 +256,21 @@ def run(root, out):
         raise ValueError("known actor copy stores missing")
     if not any(r["address_va"] == "0x0547B494" for r in state_address_refs):
         raise ValueError("known state-table address pair missing")
+    for address, expected in {**STATE_WRITER_ANCHORS, **ACTOR_SOURCE_ANCHORS}.items():
+        off = address - BASE - start
+        if code[off:off+4].hex() != expected:
+            raise ValueError(f"state/actor anchor mismatch {address:#x}")
+    # Raw aligned RVA or slot-relative signed word candidates in non-text segments.
+    # These are numeric matches, NOT verified pointers, jump tables or dispatchers.
+    raw_value_refs = []
+    for seg_start, data in mapped[1:]:
+        for off in range(0, len(data)-3, 4):
+            slot = seg_start + off
+            word = struct.unpack_from("<I", data, off)[0]
+            signed = word - 0x100000000 if word & 0x80000000 else word
+            for target, kind in ((word, "RVA32"), (slot+signed, "SLOT_REL32")):
+                if target in indirect_rvas:
+                    raw_value_refs.append({"slot_va": va(slot), "target_va": va(target), "kind": kind})
     # MOD0 RELA/RELR from original NSO, not raw integer matches.
     relative_refs = {va(target-BASE): [] for target in INDIRECT_TARGETS}
     for slot, row in sorted(rel.items()):
@@ -280,7 +331,7 @@ def run(root, out):
             source_refs.append({"va": va(address-BASE), "path": str(p.relative_to(root)),
                                 "sha256": sha(data), "bytes": len(data)})
     report = {
-        "schema": "acnh303-pickup-xrefs-v6", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v7", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -301,6 +352,10 @@ def run(root, out):
         "state_table": {"page_refs": state_page_refs, "adjacent_address_refs": state_address_refs,
                         "complete_writers_proven": False},
         "relative_pointer_candidates": relative_refs,
+        "function_address_candidates": function_address_refs,
+        "raw_value_candidates": raw_value_refs,
+        "state_writer_anchors_verified": len(STATE_WRITER_ANCHORS),
+        "actor_source_anchors_verified": len(ACTOR_SOURCE_ANCHORS),
         "indirect_dispatch_proven": False,
         "recipient_identity_proven": False, "field_removal_proven": False,
         "collection_proven": False,
@@ -325,6 +380,10 @@ def run(root, out):
                "state_page_candidates": len(state_page_refs),
                "state_address_candidates": len(state_address_refs),
                "relative_pointer_counts": {k: len(v) for k, v in relative_refs.items()},
+               "function_address_candidates": len(function_address_refs),
+               "raw_value_candidates": len(raw_value_refs),
+               "state_writer_anchors_verified": len(STATE_WRITER_ANCHORS),
+               "actor_source_anchors_verified": len(ACTOR_SOURCE_ANCHORS),
                "indirect_dispatch_proven": False,
                "runtime_verified": False, "collection_proven": False}
     (out/"pickup_summary.json").write_text(json.dumps(summary, indent=2)+"\n", encoding="utf-8")
