@@ -33,3 +33,11 @@ Total contiguous candidate slots 277 (157+120); 97 incremental over V15. The six
 ## Status and next checks
 
 This document-only continuation is source-reviewed, not a new V16 executable or CI artifact. Preserve V15 validation flags: complete_registry_proven=false, runtime_ids_proven=false, peer_identity_lifecycle_runtime_verified=false, recipient_identity_proven=false, collection_proven=false, hardware_verified=false. Next: trace five array constructors and extension list nodes; resolve handler vtables and address relocations; validate manager+0xf88 vs global+0xa0 object identities and all pending flag writers. Keep production firmware and CrossBot unchanged.
+
+## V16 implementation (2026-11-29)
+
+- V15 19/19 and document-only commit a8c8eb4 18/18 passed in head-SHA Actions queries.
+- Adds 19 pinned C anchors to 126 target functions, 112 bounded windows and 110 required C references. V16 emits 277 contiguous candidate rows and 39 relative rows in separate CSV files. Existing 12 registry machine anchors preserved. New child store sets are checked from pinned C source; irregular CFG order is documented, not new machine-code proof.
+- Five fixed array owner descriptors: count +0x18 and array +0x20. Constructors 018DA87C, 013D6CD0, 02935420 allocate owners and zero both fields. Reset consumers 013D8A60, 013D6300, 02971A60, 029377C0 corroborate field accesses. 02971A60 reset stride differs in parts from registry append stride; do not conflate. Registration-time counts unknown.
+- Variable extension list seed 01D75860 called by 01DBC4E8 inserts six objects using list offset +0x14: DAT_05370a08, DAT_05370a68, DAT_05370938, DAT_04ceac30, DAT_05370b20, DAT_051e7870. One insertion sequence, not complete list order or callback enumeration.
+- Source checks for two pending flag alias candidates and eight-row mismatch predicate. Alias and runtime transaction unproven. V16 CI pending.

@@ -120,6 +120,25 @@ TARGETS = {
     0x01C939D8: "peer_records_reset",
     0x01C93BA0: "peer_records_update_and_commit",
     0x01C94580: "peer_local_slot_resolve",
+    0x01E2F188: "fixed_registry_child_d",
+    0x02068208: "variable_registry_child_c",
+    0x0218818C: "variable_registry_child_d",
+    0x02A2D67C: "variable_registry_child_e",
+    0x006F91CC: "fixed_registry_child_e",
+    0x009C2A9C: "fixed_registry_child_f",
+    0x01CA4B40: "peer_update_caller",
+    0x01C950BC: "peer_candidate_mismatch_predicate",
+    0x00AD8904: "pending_flag_alias_candidate_a",
+    0x01189040: "pending_flag_alias_candidate_b",
+    0x018DA87C: "fixed_array_owner_a_constructor",
+    0x013D6CD0: "fixed_array_owner_b_constructor",
+    0x02935420: "fixed_array_owner_e_constructor",
+    0x013D8A60: "fixed_array_b_reset",
+    0x013D6300: "fixed_array_c_reset",
+    0x02971A60: "fixed_array_d_reset",
+    0x029377C0: "fixed_array_e_reset",
+    0x01D75860: "variable_extension_list_seed",
+    0x01DBC4E8: "variable_extension_list_seed_caller",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x02582D8C, 0x02583354, 0x012E5870, 0x022C0670,
@@ -132,7 +151,8 @@ FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x025585CC, 0x02558820, 0x01DB1BD0, 0x01CAB720, 0x01CAB920, 0x01D7F8F4,
          0x01DAFCB0, 0x01DAFE10, 0x01DB1970, 0x01CABC80, 0x01CABE80,
          0x01C9C910, 0x01C9CC70, 0x01C93860, 0x01C8A820, 0x01C8AA20, 0x01C8AD50, 0x01C94E4C,
-         0x01DD6AB0, 0x01DE7320, 0x0255F070, 0x0255F270, 0x0255F470, 0x0255FF38, 0x02560138, 0x01D4B980, 0x01C939D8, 0x01C93BA0, 0x01C94580)
+         0x01DD6AB0, 0x01DE7320, 0x0255F070, 0x0255F270, 0x0255F470, 0x0255FF38, 0x02560138, 0x01D4B980, 0x01C939D8, 0x01C93BA0, 0x01C94580,
+         0x01E2F188, 0x02068208, 0x0218818C, 0x02A2D67C, 0x006F91CC, 0x009C2A9C, 0x01CA4B40, 0x01C950BC, 0x00AD8904, 0x01189040, 0x018DA87C, 0x013D6CD0, 0x02935420, 0x013D8A60, 0x013D6300, 0x02971A60, 0x029377C0, 0x01D75860, 0x01DBC4E8)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -310,7 +330,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 107 and len(FOCUS) == 93 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 126 and len(FOCUS) == 112 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -787,10 +807,71 @@ def run(root, out):
     add_prefix("variable", 0x01DE7320, ["PTR_DAT_04bc14c8", "PTR_DAT_04bc14d0"], "initial")
     explicit_group("variable", 0x0255FF38, 0x054F6AB8, 0x30, 8, 4)
     explicit_group("variable", 0x02560138, 0x054F6888, 0x38, 10, 0)
-    if collections.Counter(x["registry"] for x in registry_prefix) != {"fixed": 147, "variable": 33}:
+    # Source-backed groups only; no runtime IDs after unresolved counts.
+    relative_rows = []
+    def checked_child(source, expected_rhs):
+        stores = re.findall(r'\* 8\) = ([^;\n]+);', pinned_source(source))
+        if collections.Counter(stores) != collections.Counter(expected_rhs):
+            raise ValueError(f"registry child store set mismatch: {source:#x}")
+        return expected_rhs
+    def add_relative(kind, source, expressions):
+        for i, expr in enumerate(expressions):
+            relative_rows.append({"registry": kind, "relative_index": i,
+                "object_expression": expr, "source_va": f"0x{source:08X}",
+                "absolute_id": None, "handler_vtable_verified": False})
+    fixed_offsets = [0x78, 0xa0, 0xc8, 0xf0, 0x118, 0x140, 0x168, 0x190, 0x1b8, 0x1e0]
+    checked_child(0x01E2F188, [f"param_1 + {200 if i == 0xc8 else 400 if i == 0x190 else hex(i)}" for i in fixed_offsets])
+    add_prefix("fixed", 0x01E2F188, [f"*PTR_DAT_04bb3968 + 0xda0 + {i:#x}" for i in fixed_offsets], "fixed_child_cfg_order")
+    variable_objects = [f"&DAT_{0x053d08e8+i*0x30:08x}" for i in range(75)]
+    checked_child(0x02068208, variable_objects)
+    add_prefix("variable", 0x02068208, variable_objects, "variable_child_linear")
+    direct_objects = ["PTR_DAT_04bbc638", "PTR_DAT_04bbbc60", "&DAT_0514e3c8", "&DAT_0514e400",
+        "PTR_DAT_04bb6280", "PTR_DAT_04bb6288", "PTR_DAT_04bb6290", "PTR_DAT_04bc2f20",
+        "PTR_DAT_04bc2f28", "PTR_DAT_04bc2f30", "&DAT_055642e8", "PTR_DAT_04bc2da8"]
+    section = variable_source.split("FUN_02068208(", 1)[1].split("lVar5 = *(long *)PTR_DAT_04bb27f0;", 1)[0]
+    if re.findall(r'\* 8\) = ([^;]+);', section) != direct_objects:
+        raise ValueError("variable direct group order mismatch")
+    add_prefix("variable", 0x01DE7320, direct_objects, "before_optional_pair")
+    add_relative("variable", 0x0218818C, checked_child(0x0218818C,
+        [f"&DAT_{0x053fbb98+i*0x30:08x}" for i in range(11)]))
+    offsets = [0x11f8f0, 0x632c0, 0x63308, 0x2c48, 0x11fa20, 0x120f30, 0x122950, 0x1210c8, 0x121168]
+    checked_child(0x02A2D67C, [f"param_1 + {i:#x}" for i in offsets] + ["*(undefined8 *)(param_1 + 0x6c8)"])
+    add_relative("variable", 0x02A2D67C, [f"*PTR_DAT_04bb26a8 + {i:#x}" for i in offsets] + ["*(*PTR_DAT_04bb26a8 + 0x6c8)"])
+    add_relative("fixed", 0x006F91CC, checked_child(0x006F91CC,
+        [f"&DAT_{0x04c898f0+i*0x18:08x}" for i in range(10)]))
+    offsets = [0xd8, 0x100, 0x128, 0x150, 0x178, 0x1a0, 0x1c8, 0x1f0]
+    checked_child(0x009C2A9C, [f"param_1 + {i:#x}" for i in offsets])
+    add_relative("fixed", 0x009C2A9C, [f"*PTR_DAT_04bb47c0 + {i:#x}" for i in offsets])
+    owner_rows = []
+    for glob, constructor, reset, stride in (
+        ("DAT_052c21a0", 0x018DA87C, None, 8),
+        ("DAT_051b1b88", 0x013D6CD0, 0x013D8A60, 0x28),
+        ("DAT_051b0f08", None, 0x013D6300, 0x18),
+        ("DAT_055d9470", None, 0x02971A60, 8),
+        ("DAT_055cf3d0", 0x02935420, 0x029377C0, 0x30)):
+        if any(f"{glob} + {offset}" not in fixed_source for offset in ("0x18", "0x20")):
+            raise ValueError("dynamic owner mismatch")
+        if constructor:
+            src = pinned_source(constructor)
+            if not all(x in src for x in (f"{glob} = puVar3", "*(undefined4 *)(puVar3 + 3) = 0", "puVar3[4] = 0")):
+                raise ValueError("owner constructor mismatch")
+        if reset:
+            if not all(x in pinned_source(reset) for x in ("param_1 + 0x18", "param_1 + 0x20")):
+                raise ValueError("owner reset mismatch")
+        owner_rows.append({"global": glob, "registration_stride": stride,
+            "count_offset": 0x18, "array_offset": 0x20, "constructor_va": hex(constructor) if constructor else None,
+            "reset_va": hex(reset) if reset else None, "registration_time_count": None})
+    seed_objects = ["DAT_05370a08", "DAT_05370a68", "DAT_05370938", "DAT_04ceac30", "DAT_05370b20", "DAT_051e7870"]
+    if any(x not in pinned_source(0x01D75860) for x in seed_objects) or "FUN_01d75860(*(undefined8 *)PTR_DAT_04bc1368,param_2)" not in pinned_source(0x01DBC4E8):
+        raise ValueError("extension list seed mismatch")
+    if len(relative_rows) != 39:
+        raise ValueError("relative registry count mismatch")
+    if collections.Counter(x["registry"] for x in registry_prefix) != {"fixed": 157, "variable": 120}:
         raise ValueError("registry prefix count mismatch")
     registry_evidence = {"registration_anchors_verified": len(REGISTRY_REGISTRATION_ANCHORS),
         "fixed_capacity": 300, "variable_capacity": 320, "prefix_rows": registry_prefix,
+        "relative_rows": relative_rows, "dynamic_owner_rows": owner_rows,
+        "variable_extension_seed_objects": seed_objects, "extension_list_complete_proven": False,
         "complete_registry_proven": False, "runtime_ids_proven": False,
         "limitations": "Source-derived ordered object expressions, conditional on count=0 and capacity. Remaining dynamic and conditional groups unresolved; no live handler or wire ID proof."}
     peer_source = pinned_source(0x01C93BA0)
@@ -799,8 +880,23 @@ def run(root, out):
                    "*plVar24 = lVar11", "param_1 + 0x23"):
         if needle not in peer_source:
             raise ValueError("peer lifecycle source mismatch")
+    peer_caller = pinned_source(0x01CA4B40)
+    peer_predicate = pinned_source(0x01C950BC)
+    if not all(x in peer_caller for x in ("FUN_01c93ba0(*(undefined8 *)(param_1 + 0xf88))",
+        "FUN_01c950bc(*(undefined8 *)(param_1 + 0xf88))", "0x2078", "0xf80")):
+        raise ValueError("peer caller mismatch")
+    for i in range(8):
+        if any(f"param_1 + {offset:#x}" not in peer_predicate for offset in
+               (0x120+i*0x20, 0x128+i*0x20, 0x18+i*0x20, 0x20+i*0x20)):
+            raise ValueError("peer predicate mismatch")
+    pending_alias_candidates = []
+    for addr, obj in ((0x00AD8904, "lVar19"), (0x01189040, "lVar13")):
+        src = pinned_source(addr)
+        if any(f"({obj} + {offset}) = {value};" not in src for offset, value in (("0x220", 2), ("0x224", 1))):
+            raise ValueError("pending alias candidate mismatch")
+        pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v15", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v16", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -841,6 +937,9 @@ def run(root, out):
         "net_init_evidence": net_init_evidence,
         "registry_prefix_evidence": registry_evidence,
         "peer_update_commit_source_confirmed": True,
+        "peer_mismatch_predicate_source_confirmed": True,
+        "pending_alias_candidates": pending_alias_candidates,
+        "pending_flag_writers_complete": False,
         "peer_identity_lifecycle_runtime_verified": False,
         "receive_to_action_message_proven": False,
         "raw_value_candidates": raw_value_refs,
@@ -864,6 +963,10 @@ def run(root, out):
         writer = csv.DictWriter(f, fieldnames=list(registry_prefix[0]))
         writer.writeheader()
         writer.writerows(registry_prefix)
+    with (out/"message_registry_relative_candidates.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(relative_rows[0]))
+        writer.writeheader()
+        writer.writerows(relative_rows)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     summary = {"matched_text_bytes": len(code), "targets": len(targets),
                "direct_branch_candidates": sum(map(len, inbound.values())),
@@ -914,6 +1017,10 @@ def run(root, out):
                "registry_registration_proven": False,
                "registry_registration_anchors_verified": len(REGISTRY_REGISTRATION_ANCHORS),
                "registry_prefix_candidates": len(registry_prefix),
+               "registry_relative_candidates": len(relative_rows),
+               "dynamic_registry_owners": len(owner_rows),
+               "variable_extension_seed_objects": len(seed_objects),
+               "pending_alias_candidates": len(pending_alias_candidates),
                "peer_update_commit_source_confirmed": True,
                "receive_to_action_message_proven": False,
                "raw_value_candidates": len(raw_value_refs),
