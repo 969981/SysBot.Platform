@@ -134,6 +134,13 @@ public sealed class OrderCheckpointStore
     /// <summary>Opt-in atomic transition after confirmed publication. Existing legacy
     /// Advance callers remain compatible but do not gain tracked-delivery guarantees.</summary>
     public OrderCheckpointRecord BeginTrackedDelivery(OrderCheckpointRecord expected,Guid recipientId,Guid sessionId)
+        =>BeginTrackedDeliveryCore(expected,recipientId,sessionId,null);
+    public OrderCheckpointRecord BeginTrackedDropDelivery(OrderCheckpointRecord expected,Guid recipientId,Guid sessionId,DropBatchPlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(plan);plan.Validate();
+        return BeginTrackedDeliveryCore(expected,recipientId,sessionId,plan);
+    }
+    private OrderCheckpointRecord BeginTrackedDeliveryCore(OrderCheckpointRecord expected,Guid recipientId,Guid sessionId,DropBatchPlan? plan)
     {
         if(recipientId==Guid.Empty||sessionId==Guid.Empty)throw new ArgumentException("Explicit recipient and session required.");
         string key=Key(expected.OrderId);using var l=Lock(key);
@@ -144,7 +151,8 @@ public sealed class OrderCheckpointStore
             current.Visitor is not null)
             throw new InvalidOperationException("Confirmed publication for this recipient required.");
         var journal=new VisitorLifecycleJournal(Guid.NewGuid(),publication.OperationId,recipientId,sessionId,
-            VisitorLifecyclePhase.AwaitBaseline,0,null,null);
+            VisitorLifecyclePhase.AwaitBaseline,0,null,null){
+                DropBatch=plan is null?null:new DropBatchJournal(plan,DropBatchPhase.AwaitDrop,null,null,null)};
         return SaveVisitor(key,current,journal,DeliveryCheckpoint.DeliveryInProgress,"Tracked delivery started");
     }
     private static OrderCheckpointRecord SaveVisitor(string key,OrderCheckpointRecord current,VisitorLifecycleJournal journal,
@@ -171,7 +179,8 @@ public sealed class OrderCheckpointStore
         string key=Key(expected.OrderId);using var l=Lock(key);
         var current=Read(key,expected.OrderId)??throw new InvalidOperationException("Order missing.");
         var j=RequireVisitor(current,expected);RequireLiveVisitor(j,sessionId);
-        if(j.PendingObservation.HasValue||j.Phase==VisitorLifecyclePhase.DepartureObserved)
+        if(j.PendingObservation.HasValue||j.Phase==VisitorLifecyclePhase.DepartureObserved||
+            j.DropBatch?.Phase==DropBatchPhase.DropPending)
             throw new InvalidOperationException("Unresolved observation or terminal departure; no new sample.");
         if(j.Observations>=10000)throw new InvalidOperationException("Observation budget exhausted; reconcile.");
         return SaveVisitor(key,current,j with{PendingObservation=Guid.NewGuid()},current.Checkpoint,"Visitor observation intent");
@@ -186,6 +195,50 @@ public sealed class OrderCheckpointStore
         var phase=VisitorLifecycleMonitor.Next(j.Phase,evidence);
         return SaveVisitor(key,current,j with{Phase=phase,Observations=checked(j.Observations+1),PendingObservation=null},
             current.Checkpoint,"Visitor observation recorded");
+    }
+    /// <summary>Persist a single bounded downstream drop-batch intent. Does not write game
+    /// memory, send inputs or execute the request. No second intent or automatic replay.</summary>
+    public OrderCheckpointRecord ReserveDropBatch(OrderCheckpointRecord expected,Guid sessionId)
+        =>ChangeDropBatch(expected,sessionId,(j,b)=>{
+            if(j.Phase!=VisitorLifecyclePhase.GuestPresent||b.Phase!=DropBatchPhase.AwaitDrop)
+                throw new InvalidOperationException("Verified guest-present phase and unstarted batch required.");
+            return b with{Phase=DropBatchPhase.DropPending,OperationId=Guid.NewGuid()};
+        },"Drop batch intent");
+    public OrderCheckpointRecord ConfirmDropBatch(OrderCheckpointRecord expected,Guid sessionId,DropPlacementReceipt receipt)
+    {
+        ArgumentNullException.ThrowIfNull(receipt);
+        return ChangeDropBatch(expected,sessionId,(j,b)=>{
+            if(j.Phase!=VisitorLifecyclePhase.GuestPresent||b.Phase!=DropBatchPhase.DropPending||
+                receipt.OperationId!=b.OperationId||receipt.TrackingId!=j.TrackingId||receipt.RecipientId!=j.RecipientId||
+                receipt.ManifestHash!=b.Plan.ManifestHash||receipt.PlacedUnits!=b.Plan.Units||
+                receipt.ReceiptId==Guid.Empty||!receipt.PlacementVerified||!receipt.InventoryRestored)
+                throw new InvalidOperationException("Exact placement and inventory restoration receipt required.");
+            return b with{Phase=DropBatchPhase.Placed,PlacementReceiptId=receipt.ReceiptId};
+        },"Drop placement confirmed");
+    }
+    public OrderCheckpointRecord ConfirmDropCollection(OrderCheckpointRecord expected,Guid sessionId,DropCollectionReceipt receipt)
+    {
+        ArgumentNullException.ThrowIfNull(receipt);
+        return ChangeDropBatch(expected,sessionId,(j,b)=>{
+            if(j.Phase is not (VisitorLifecyclePhase.GuestPresent or VisitorLifecyclePhase.DepartureObserved)||
+                b.Phase!=DropBatchPhase.Placed||receipt.OperationId!=b.OperationId||
+                receipt.TrackingId!=j.TrackingId||receipt.RecipientId!=j.RecipientId||
+                receipt.PlacementReceiptId!=b.PlacementReceiptId||receipt.ManifestHash!=b.Plan.ManifestHash||
+                receipt.CollectedUnits!=b.Plan.Units||receipt.ReceiptId==Guid.Empty||receipt.ReceiptId==b.PlacementReceiptId||
+                !receipt.RecipientIdentityVerified||!receipt.CollectionVerified)
+                throw new InvalidOperationException("Independent exact recipient collection receipt required.");
+            return b with{Phase=DropBatchPhase.CollectionConfirmed,CollectionReceiptId=receipt.ReceiptId};
+        },"Drop collection confirmed");
+    }
+    private OrderCheckpointRecord ChangeDropBatch(OrderCheckpointRecord expected,Guid sessionId,
+        Func<VisitorLifecycleJournal,DropBatchJournal,DropBatchJournal> change,string evidence)
+    {
+        string key=Key(expected.OrderId);using var l=Lock(key);
+        var current=Read(key,expected.OrderId)??throw new InvalidOperationException("Order missing.");
+        var j=RequireVisitor(current,expected);RequireLiveVisitor(j,sessionId);
+        if(j.PendingObservation.HasValue||j.DropBatch is not {} b)
+            throw new InvalidOperationException("Unresolved observation or missing drop plan.");
+        return SaveVisitor(key,current,j with{DropBatch=change(j,b)},current.Checkpoint,evidence);
     }
     /// <summary>Explicit quarantine after process/transport loss or missed sampling.
     /// Never resumes a partial lifecycle or authorizes a new observation.</summary>
@@ -210,7 +263,10 @@ public sealed class OrderCheckpointStore
             publication.OperationId!=j.PublicationId||publication.RecipientId!=j.RecipientId||
             j.Phase!=VisitorLifecyclePhase.DepartureObserved||j.PendingObservation.HasValue||
             receipt.ReceiptId==Guid.Empty||receipt.TrackingId!=j.TrackingId||receipt.PublicationId!=j.PublicationId||
-            receipt.RecipientId!=j.RecipientId||!receipt.IdentityVerified||!receipt.CollectionVerified||!receipt.CompletionNotificationConfirmed)
+            receipt.RecipientId!=j.RecipientId||!receipt.IdentityVerified||!receipt.CollectionVerified||!receipt.CompletionNotificationConfirmed||
+            (j.DropBatch is {} batch&&(batch.Phase!=DropBatchPhase.CollectionConfirmed||
+                receipt.CollectionReceiptId!=batch.CollectionReceiptId||receipt.ReceiptId==batch.CollectionReceiptId||
+                receipt.ReceiptId==batch.PlacementReceiptId)))
             throw new InvalidOperationException("Independent recipient, collection and completion receipt required.");
         return SaveVisitor(key,current,j with{CompletionReceiptId=receipt.ReceiptId},DeliveryCheckpoint.DeliveryCommitted,"Downstream completion receipt confirmed");
     }
@@ -250,6 +306,12 @@ public sealed class OrderCheckpointStore
                 (j.CompletionReceiptId.HasValue!=(r.Checkpoint==DeliveryCheckpoint.DeliveryCommitted))||
                 (j.CompletionReceiptId.HasValue&&j.Phase!=VisitorLifecyclePhase.DepartureObserved))
                 throw new InvalidDataException("Invalid tracked visitor lifecycle.");
+            if(j.DropBatch is {} b){
+                b.Validate();
+                if((b.Phase==DropBatchPhase.DropPending&&j.PendingObservation.HasValue)||
+                    (r.Checkpoint==DeliveryCheckpoint.DeliveryCommitted&&b.Phase!=DropBatchPhase.CollectionConfirmed))
+                    throw new InvalidDataException("Invalid tracked drop batch lifecycle.");
+            }
         }
     }
     private static OrderCheckpointRecord? Read(string key,string id)

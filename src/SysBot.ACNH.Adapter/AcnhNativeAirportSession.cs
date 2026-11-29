@@ -237,6 +237,31 @@ public sealed class AcnhNativeAirportSession : IAsyncDisposable
             var result=store.BeginTrackedDelivery(order,recipientId,visitorSessionId);
             visitorIdentity=identity;return result;
         },ct);
+    public Task<OrderCheckpointRecord> BeginTrackedDropDeliveryAsync(Guid recipientId,DropBatchPlan plan,CancellationToken ct=default)
+        =>Run(async t=>{
+            t.ThrowIfCancellationRequested();
+            var order=store.Load(device.OrderId)??throw new InvalidOperationException("Order missing.");
+            if(order.DeviceIdentity!=key.ToString())throw new IOException("Order identity changed.");
+            var identity=await Check(t).ConfigureAwait(false);
+            var result=store.BeginTrackedDropDelivery(order,recipientId,visitorSessionId,plan);
+            visitorIdentity=identity;return result;
+        },ct);
+    // Only local ledger changes: downstream owns all game-side effects and independently
+    // verified receipts. No actual injection, input or automatic resend.
+    private Task<OrderCheckpointRecord> ChangeTrackedDrop(Func<OrderCheckpointRecord,OrderCheckpointRecord> change,CancellationToken ct)
+        =>Run(async t=>{
+            t.ThrowIfCancellationRequested();
+            var order=store.Load(device.OrderId)??throw new InvalidOperationException("Order missing.");
+            if(order.DeviceIdentity!=key.ToString()||visitorIdentity is null||await Check(t).ConfigureAwait(false)!=visitorIdentity)
+                throw new IOException("Tracked visitor device or generation changed.");
+            t.ThrowIfCancellationRequested();return change(order);
+        },ct);
+    public Task<OrderCheckpointRecord> ReserveDropBatchAsync(CancellationToken ct=default)
+        =>ChangeTrackedDrop(o=>store.ReserveDropBatch(o,visitorSessionId),ct);
+    public Task<OrderCheckpointRecord> ConfirmDropBatchAsync(DropPlacementReceipt receipt,CancellationToken ct=default)
+        =>ChangeTrackedDrop(o=>store.ConfirmDropBatch(o,visitorSessionId,receipt),ct);
+    public Task<OrderCheckpointRecord> ConfirmDropCollectionAsync(DropCollectionReceipt receipt,CancellationToken ct=default)
+        =>ChangeTrackedDrop(o=>store.ConfirmDropCollection(o,visitorSessionId,receipt),ct);
     /// <summary>One native observation, persisted before and after I/O. Reopened
     /// sessions cannot continue the old journal; explicitly quarantine on loss.</summary>
     public Task<VisitorRosterEvidence> ObserveTrackedVisitorAsync(string buildId,IEnumerable<long> sceneJumps,

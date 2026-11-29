@@ -78,6 +78,52 @@ public sealed class VisitorLifecycleJournalTests
         Assert.That(order.Visitor!.Phase,Is.EqualTo(VisitorLifecyclePhase.ReconciliationRequired));
         Assert.Throws<InvalidOperationException>(()=>store.CommitTrackedDelivery(order,session,Receipt()));
     }
+    private static readonly DropBatchPlan BatchPlan=new(new string('A',64),2);
+    private void BeginDrop(){
+        order=store.BeginTrackedDropDelivery(order,recipient,session,BatchPlan);
+        Sample(0);Sample(0,true);Sample(1);
+    }
+    private DropPlacementReceipt Placement()=>new(Guid.NewGuid(),order.Visitor!.DropBatch!.OperationId!.Value,
+        order.Visitor.TrackingId,recipient,BatchPlan.ManifestHash,2,true,true);
+    private DropCollectionReceipt Collection()=>new(Guid.NewGuid(),order.Visitor!.DropBatch!.OperationId!.Value,
+        order.Visitor.TrackingId,recipient,order.Visitor.DropBatch.PlacementReceiptId!.Value,BatchPlan.ManifestHash,2,true,true);
+    [Test] public void DropIntentDurableAndBlocksReplayAndObservation(){
+        BeginDrop();order=store.ReserveDropBatch(order,session);
+        var reopened=new OrderCheckpointStore(Path.Combine(root,"orders"));
+        Assert.That(reopened.Load("order"),Is.EqualTo(order));
+        Assert.Throws<InvalidOperationException>(()=>reopened.ReserveDropBatch(order,session));
+        Assert.Throws<InvalidOperationException>(()=>reopened.ReserveVisitorObservation(order,session));
+        Assert.Throws<InvalidOperationException>(()=>reopened.ConfirmDropBatch(order,Guid.NewGuid(),Placement()));
+        order=reopened.QuarantineTrackedDelivery(order);
+        Assert.That(order.Visitor!.DropBatch!.Phase,Is.EqualTo(DropBatchPhase.DropPending));
+        Assert.Throws<InvalidOperationException>(()=>reopened.ConfirmDropBatch(order,session,Placement()));
+    }
+    [Test] public void DropRequiresExactPlacementAndRestoration(){
+        BeginDrop();order=store.ReserveDropBatch(order,session);var r=Placement();
+        Assert.Throws<InvalidOperationException>(()=>store.ConfirmDropBatch(order,session,r with{InventoryRestored=false}));
+        Assert.Throws<InvalidOperationException>(()=>store.ConfirmDropBatch(order,session,r with{PlacedUnits=1}));
+        Assert.Throws<InvalidOperationException>(()=>store.ConfirmDropBatch(order,session,r with{ManifestHash=new string('B',64)}));
+        Assert.Throws<InvalidOperationException>(()=>store.ConfirmDropBatch(order,session,r with{OperationId=Guid.NewGuid()}));
+        order=store.ConfirmDropBatch(order,session,r);
+        Assert.That(order.Visitor!.DropBatch!.Phase,Is.EqualTo(DropBatchPhase.Placed));
+    }
+    [Test] public void DepartureAndPlacementDoNotProveCollection(){
+        BeginDrop();order=store.ReserveDropBatch(order,session);
+        order=store.ConfirmDropBatch(order,session,Placement());Sample(1,true);Sample(0);
+        Assert.Throws<InvalidOperationException>(()=>store.CommitTrackedDelivery(order,session,Receipt()));
+        var collection=Collection();
+        Assert.Throws<InvalidOperationException>(()=>store.ConfirmDropCollection(order,session,collection with{RecipientIdentityVerified=false}));
+        Assert.Throws<InvalidOperationException>(()=>store.ConfirmDropCollection(order,session,collection with{CollectionVerified=false}));
+        Assert.Throws<InvalidOperationException>(()=>store.ConfirmDropCollection(order,session,collection with{CollectedUnits=1}));
+        order=store.ConfirmDropCollection(order,session,collection);
+        Assert.Throws<InvalidOperationException>(()=>store.CommitTrackedDelivery(order,session,Receipt()));
+        order=store.CommitTrackedDelivery(order,session,Receipt() with{CollectionReceiptId=collection.ReceiptId});
+        Assert.That(order.Checkpoint,Is.EqualTo(DeliveryCheckpoint.DeliveryCommitted));
+    }
+    [Test] public void CannotReserveDropBeforeGuestArrives(){
+        order=store.BeginTrackedDropDelivery(order,recipient,session,BatchPlan);
+        Assert.Throws<InvalidOperationException>(()=>store.ReserveDropBatch(order,session));
+    }
     [Test] public void RestartBetweenObservationsCannotResumeOldSession(){
         Begin();Sample(0);var reopened=new OrderCheckpointStore(Path.Combine(root,"orders"));
         Assert.Throws<InvalidOperationException>(()=>reopened.ReserveVisitorObservation(order,Guid.NewGuid()));
