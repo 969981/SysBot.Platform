@@ -74,13 +74,23 @@ TARGETS = {
     0x03EBB268: "action_state_tick",
     0x03EBB114: "action_state_reset_to_default",
     0x03EBAE78: "action_state_dispose",
+    0x023B48FC: "player_action_enter_adapter",
+    0x023B4928: "player_action_update_adapter",
+    0x023B4954: "player_action_exit_adapter",
+    0x0242DD78: "pickup_exit_processing",
+    0x0242DEA0: "pickup_demo_enter_processing",
+    0x0242ED14: "pickup_demo_exit_processing",
+    0x0242D8BC: "pickup_exit_item_processing_candidate",
+    0x02559330: "player_action_context_message_candidate",
+    0x02306630: "pickup_statistics_processing",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x02582D8C, 0x02583354, 0x012E5870, 0x022C0670,
          0x02582A24, 0x025830C0, 0x02669DE0, 0x02669CC0, 0x026EEC4C, 0x02582FE0,
          0x0250B360, 0x0277DA10, 0x02649BF0, 0x012E5AF4, 0x012E5E20,
          0x011F3520, 0x01A50CB0, 0x011F3880, 0x022C1A90, 0x022C04E0, 0x022C0370, 0x0122A4E0, 0x02328B10,
-         0x022C2B40, 0x022C2CD0, 0x022C6780, 0x022C6A80, 0x022AB010, 0x022C5084, 0x022C5210, 0x022C4210, 0x0239324C, 0x02393130, 0x02372704, 0x02372864, 0x03EBB160, 0x03EBAF40, 0x02387054, 0x03EBB268, 0x03EBB114, 0x03EBAE78)
+         0x022C2B40, 0x022C2CD0, 0x022C6780, 0x022C6A80, 0x022AB010, 0x022C5084, 0x022C5210, 0x022C4210, 0x0239324C, 0x02393130, 0x02372704, 0x02372864, 0x03EBB160, 0x03EBAF40, 0x02387054, 0x03EBB268, 0x03EBB114, 0x03EBAE78,
+         0x023B48FC, 0x023B4928, 0x023B4954, 0x0242DD78, 0x0242DEA0, 0x0242ED14, 0x0242D8BC, 0x02559330, 0x02306630)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -123,6 +133,19 @@ REGISTRATION_ANCHORS = {
     0x02387EC8: "0a7d03a9", 0x02387ECC: "097d02a9",
     0x02387ED8: "683a40f9", 0x02387EDC: "00e10991",
     0x02387EE4: "17cc6c94",
+}
+EXPECTED_EDGES += ((0x02393168, 0x0242DD78), (0x02393234, 0x0242DEA0),
+                   (0x02393320, 0x0242ED14), (0x02314A94, 0x02387054))
+# Original RELR targets and exact 0x2c-byte adapter bodies from V9.
+ADAPTER_BODIES = (
+    (0x04A80828, 0x023B48FC, "enter", "012441a9280140920a0101aa ea0000b4 0a0440f94005898b680000b4080040f9016961f820001fd6c0035fd6"),
+    (0x04A80830, 0x023B4928, "update", "012442a9280140920a0101aa ea0000b4 0a0440f94005898b680000b4080040f9016961f820001fd6c0035fd6"),
+    (0x04A80838, 0x023B4954, "exit", "022443a9280140920a0102aa ea0000b4 0a0440f94005898b680000b4080040f9026962f840001fd6c0035fd6"),
+)
+CONTROLLER_PHASE_ANCHORS = {
+    0x03EBB1A0: "280940f9", 0x03EBB1A8: "00013fd6",
+    0x03EBB258: "20001fd6", 0x03EBB324: "080540f9",
+    0x03EBB328: "00013fd6", 0x03EBB158: "20001fd6",
 }
 ACTOR_INSTRUCTION_ANCHORS = {0x023931C0: '68424cf9', 0x023931C4: '68820cf9',
                              0x023932C8: '1f01096b', 0x023932CC: '81000054',
@@ -199,7 +222,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 61 and len(FOCUS) == 47 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 70 and len(FOCUS) == 56 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -473,8 +496,45 @@ def run(root, out):
                               "relocation": row, "relative_target_va": va(candidate) if candidate is not None else None,
                               "target_in_text": candidate is not None and start <= candidate < end,
                               "target_instructions": window(candidate, 0, 0x80) if candidate is not None and start <= candidate < end else []})
+    if len(action_rows) != 329 or any(not x["name_string_candidates"] or
+                                     x["callback_address_matches"] != 3 for x in action_rows):
+        raise ValueError("player registry full source/byte coverage regressed")
+    for slot, (expected_slot, target, phase, expected_bytes) in zip(adapter_slots, ADAPTER_BODIES):
+        if (slot["slot_va"] != va(expected_slot-BASE) or
+                slot["relative_target_va"] != va(target-BASE) or
+                slot["relocation"]["table"] != "RELR" or not slot["target_in_text"]):
+            raise ValueError(f"adapter relocation mismatch: {phase}")
+        if raw(target-BASE, 0x2c) != bytes.fromhex(expected_bytes):
+            raise ValueError(f"adapter body mismatch: {phase}")
+        slot["phase"] = phase
+        slot["body_bytes_verified"] = 0x2c
+    for address, expected in CONTROLLER_PHASE_ANCHORS.items():
+        if raw(address-BASE, 4).hex() != expected:
+            raise ValueError(f"controller phase anchor mismatch: {address:#x}")
+    for row in action_rows:
+        row["enter_callback"] = row["callback_10"]
+        row["update_callback"] = row["callback_20"]
+        row["exit_callback"] = row["callback_30"]
+    # Bounded windows between consecutive registered callbacks, not CFGs.
+    callback_entries = sorted({int(row[key], 16) for row in action_rows
+                               for key in ("callback_10", "callback_20", "callback_30")})
+    pickup_phase_windows = []
+    for row in action_rows[0x22:0x26]:
+        for phase in ("enter", "update", "exit"):
+            entry = int(row[phase+"_callback"], 16)
+            next_entry = next((x for x in callback_entries if x > entry), entry+0x200)
+            instructions = window(entry-BASE, 0, min(next_entry-entry, 0x400))
+            edges = []
+            for ins in instructions:
+                pc = int(ins["rva"], 16)
+                target = direct(int.from_bytes(bytes.fromhex(ins["bytes"]), "little"), pc)
+                if target is not None:
+                    edges.append({"site_va": ins["va"], "target_va": va(target), "kind": ins["mnemonic"]})
+            pickup_phase_windows.append({"id": row["id"], "name": row["name"], "phase": phase,
+                                         "entry_va": va(entry-BASE), "instructions": instructions,
+                                         "direct_edges": edges, "function_boundary_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v9", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v10", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -502,6 +562,9 @@ def run(root, out):
         "registration_address_store_proven": True,
         "player_action_registry": action_rows,
         "player_action_adapter_slots": adapter_slots,
+        "player_action_adapter_phase_mapping_proven_static": True,
+        "controller_phase_anchors_verified": len(CONTROLLER_PHASE_ANCHORS),
+        "pickup_phase_windows": pickup_phase_windows,
         "raw_value_candidates": raw_value_refs,
         "state_writer_anchors_verified": len(STATE_WRITER_ANCHORS),
         "actor_source_anchors_verified": len(ACTOR_SOURCE_ANCHORS),
@@ -542,6 +605,9 @@ def run(root, out):
                "player_action_name_byte_matches": sum(bool(x["name_string_candidates"]) for x in action_rows),
                "player_action_callback_address_matches": sum(x["callback_address_matches"] for x in action_rows),
                "player_action_adapter_relocation_count": sum(x["relocation"] is not None for x in adapter_slots),
+               "player_action_adapter_body_bytes_verified": sum(x["body_bytes_verified"] for x in adapter_slots),
+               "controller_phase_anchors_verified": len(CONTROLLER_PHASE_ANCHORS),
+               "pickup_phase_windows": len(pickup_phase_windows),
                "raw_value_candidates": len(raw_value_refs),
                "state_writer_anchors_verified": len(STATE_WRITER_ANCHORS),
                "actor_source_anchors_verified": len(ACTOR_SOURCE_ANCHORS),
