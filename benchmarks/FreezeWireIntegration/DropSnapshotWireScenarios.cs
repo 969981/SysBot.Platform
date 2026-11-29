@@ -32,7 +32,7 @@ static class DropSnapshotWireScenarios
             var v=new DodoSessionVerifier(_=>Task.FromResult<string?>(key.ToString()),_=>Task.FromResult(new byte[]{1}),_=>Task.FromResult("A2345"u8.ToArray()));
             Check((await d.PublishDiscoveredCodeAsync(_=>Task.FromResult(new OrvilleObservation(key.ToString(),"ui.gate-active",Guid.NewGuid(),true)),
                 v,recipient,(i,c,t)=>Task.FromResult<DodoPublicationReceipt?>(new(i,true)),ct)).Confirmed,"fixture publication");
-            bool blocked=false,restored=false;string evidence="Unknown";
+            bool blocked=false,restored=false;string evidence="Unknown",freezeAttribution="Unresolved";
             var plan=new DropBatchPlan(new string('A',64),1);
             var profile=new DropSnapshotProfile(expected.BuildId,0x100000,344064,0x200000);
             var slots=new[]{new FieldSlotExpectation(1,new byte[8],new byte[]{42,0,0,0,0,0,0,0}),
@@ -57,7 +57,9 @@ static class DropSnapshotWireScenarios
                     r=await s.ConfirmDropBatchAsync(new(Guid.NewGuid(),j.DropBatch!.OperationId!.Value,j.TrackingId,recipient,
                         plan.ManifestHash,plan.Units,true,true),ct);
                     Native.SnapshotPhase(2);var current=await s.CaptureDropSnapshotAsync(profile,ct);
-                    var result=DropNativeSnapshot.Assess(baseline,placed,current,slots);
+                    var attribution=DropNativeSnapshot.AssessAttribution(baseline,placed,current,slots);
+                    var result=attribution.Bytes;freezeAttribution=attribution.Freeze.ToString();
+                    Check(attribution.Freeze==DropFreezeAttribution.IdleAtSamples&&!attribution.CollectionProven,"sampled idle is not collection");
                     evidence=result.Field.ToString();restored=result.InventoryRestored;
                     Check(result.Field==FieldTransitionEvidence.ReturnedToBaseline&&restored,"returned bytes");
                     Check(r.Visitor!.DropBatch!.Phase==DropBatchPhase.Placed,"no automatic collection");
@@ -71,6 +73,7 @@ static class DropSnapshotWireScenarios
             Check(Native.Stat(21)==(mode==1?6UL:2UL)&&Native.Stat(22)==(mode==1?6UL:2UL),"snapshot reads");
             return new{scenario=mode,field_evidence=evidence,inventory_restored=restored,field_bytes=profile.FieldBytes,
                 field_reads=Native.Stat(21),inventory_reads=Native.Stat(22),completion_blocked=blocked,
+                freeze_attribution=freezeAttribution,collection_proven=false,
                 memory_writes=Native.Stat(0),hid_sequences=Native.Stat(15),verified=true};
         }finally{transport.Disconnect();Native.Finish();if(Directory.Exists(root))Directory.Delete(root,true);}
     }

@@ -39,6 +39,11 @@ static unsigned airport_case,scene_reads,screens,anchors,motions,hid_applies;
 static unsigned dodo_case,online_reads,code_reads,orville_case;
 static unsigned visitor_case,visitor_phase,visitor_reads;
 static unsigned snapshot_case,snapshot_phase,field_reads,inventory_reads;
+static unsigned arrival_case,arrival_reads,nid_reads;
+static void arrival_name(uint8_t* out,const char* name){
+    size_t n=strlen(name);assert(n<=10);
+    for(size_t i=0;i<n;i++)out[i*2]=(uint8_t)name[i];
+}
 static void visitor_name(uint8_t* out,unsigned slot,const char* name){
     size_t n=strlen(name);assert(slot<8&&n<=10);
     for(size_t i=0;i<n;i++)out[slot*28+i*2]=(uint8_t)name[i];
@@ -91,6 +96,16 @@ static bool airport_backend(const Sbp2ReadPlan* p,uint8_t* out,size_t n){
                 if(visitor_case==2&&visitor_phase==4){visitor_name(out,0,"Guest");visitor_name(out,1,"Other");}
                 if(visitor_case==3&&visitor_reads%2==0)visitor_name(out,0,"Other");
                 return true;
+            }
+            if(arrival_case&&q.jumps[0]==768&&q.jumps[1]==-32&&n==52){
+                arrival_reads++;
+                bool fresh=visitor_phase>=2&&arrival_case!=2;
+                fo_put32(out,fresh?12u:2u);arrival_name(out+4,fresh?"NewTown":"OldTown");
+                fo_put32(out+28,fresh?13u:3u);arrival_name(out+32,fresh&&arrival_case==3?"Other":"Guest");
+                return true;
+            }
+            if(arrival_case&&q.jumps[0]==1024&&q.jumps[1]==0&&n==8){
+                nid_reads++;fo_put64(out,(visitor_phase>=2&&arrival_case!=2)?14u:4u);return true;
             }
             assert(q.jumps[0]==256);
             if(q.jumps[1]==32&&n==4){
@@ -182,6 +197,7 @@ int bridge_init(void){
     jpeg_loading_size=jpeg_normal_size=0;dodo_case=online_reads=code_reads=orville_case=0;
     visitor_case=visitor_phase=visitor_reads=0;
     snapshot_case=snapshot_phase=field_reads=inventory_reads=0;
+    arrival_case=arrival_reads=nid_reads=0;
     airport_case=scene_reads=screens=anchors=motions=hid_applies=0;controller=(ControllerSession){0};neutral=true;inside=loading=false;
     initFreezes();assert(freezes);freeze_worker_reset();
     assert(!pthread_create(&worker,NULL,run_worker,NULL));started=true;return 1;
@@ -189,6 +205,9 @@ int bridge_init(void){
 void bridge_airport(unsigned scenario){
     mutexLock(&freezeMutex);assert(started&&!opened&&scenario>=1&&scenario<=3);
     airport_case=scenario;title=UINT64_C(0x01006F8002326000);mutexUnlock(&freezeMutex);
+}
+void bridge_arrival(unsigned scenario){
+    mutexLock(&freezeMutex);assert(started&&!opened&&airport_case&&scenario>=1&&scenario<=3);arrival_case=scenario;mutexUnlock(&freezeMutex);
 }
 void bridge_snapshot(unsigned scenario){
     mutexLock(&freezeMutex);assert(started&&!opened&&airport_case&&scenario>=1&&scenario<=3);snapshot_case=scenario;mutexUnlock(&freezeMutex);
@@ -257,7 +276,7 @@ uint64_t bridge_stat(int field){
         case 4:v=commits;break;case 5:v=acquires;break;case 6:v=releases;break;case 7:v=dropped;break;
         case 8:v=backend_calls;break;case 9:v=freeze_thr_state;break;case 10:v=getFreezeCount(false);break;
         case 11:v=1;for(size_t i=0;i<sizeof(image);i++){uint8_t expected=i>=MAP_OFFSET&&i<MAP_OFFSET+MAP_BYTES?(uint8_t)((i-MAP_OFFSET)*13u+7u):0;if(image[i]!=expected){v=0;break;}}break;
-        case 12:v=scene_reads;break;case 13:v=screens;break;case 14:v=anchors;break;case 15:v=motions;break;case 16:v=hid_applies;break;case 17:v=neutral&&!controller.owner;break;case 18:v=online_reads;break;case 19:v=code_reads;break;case 20:v=visitor_reads;break;case 21:v=field_reads;break;case 22:v=inventory_reads;break;
+        case 12:v=scene_reads;break;case 13:v=screens;break;case 14:v=anchors;break;case 15:v=motions;break;case 16:v=hid_applies;break;case 17:v=neutral&&!controller.owner;break;case 18:v=online_reads;break;case 19:v=code_reads;break;case 20:v=visitor_reads;break;case 21:v=field_reads;break;case 22:v=inventory_reads;break;case 23:v=arrival_reads;break;case 24:v=nid_reads;break;
         default:assert(!"bad stat");v=0;
     }
     mutexUnlock(&freezeMutex);return v;

@@ -24,6 +24,7 @@ public sealed class AcnhNativeAirportSession : IAsyncDisposable
     private VisitorArrivalCandidate? arrivalBaseline;
     private VisitorArrivalCandidate? arrivalAssociated;
     private string? arrivalProfileHash;
+    private bool arrivalAssociationRejected;
     private uint visitorOnlineOffset,visitorCodeOffset;
     private DropSnapshotProfile? dropSnapshotProfile;
     private AcnhNativeAirportSession(Sbp2SwitchTransport transport,DeviceLifecycleCoordinator.DeviceLifecycleLease device,
@@ -393,9 +394,11 @@ public sealed class AcnhNativeAirportSession : IAsyncDisposable
                     throw new InvalidOperationException("Exactly one host-only baseline before arrival.");
                 arrivalBaseline=sample.Candidate;return VisitorArrivalAssociation.BaselineCaptured;
             }
+            if(arrivalAssociationRejected)return VisitorArrivalAssociation.StaleOrMismatched;
             if(arrivalBaseline is null)return VisitorArrivalAssociation.Unknown;
             var outcome=VisitorArrivalReader.Associate(arrivalBaseline,sample.Candidate,sample.Guest,arrivalAssociated);
             if(outcome==VisitorArrivalAssociation.ConsistentArrival)arrivalAssociated=sample.Candidate;
+            else arrivalAssociationRejected=true;
             return outcome;
         },ct);
     }
