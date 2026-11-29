@@ -1008,6 +1008,48 @@ def run(root, out):
     payload_source = pinned_source(0x008A2FC8)
     if "param_4 != 0xc" not in payload_source or "FUN_01db1df0" not in payload_source:
         raise ValueError("payload callback source mismatch")
+    # V19 artifact independently verified: 3da8c44d0129e8dd4715fb683379cf49ff75ddbab927b7c7e0604b6b39202041.
+    # Three unique complete receive wrapper bodies (through their first RET).
+    receive_bodies = {
+        0x008A4ABC: ("ff8300d1fd7b01a9fd43009128004039a11300d1a8c31f38080c41f8080140f900013fd6fd7b41a9ff830091c0035fd6", None),
+        0x01D75E94: ("7f100071e1010054ff8300d1fd7b01a9fd430091480040b9e2230091e80b00b928004039a11300d1a8c31f38080c41f8080140f900013fd6fd7b41a9ff830091c0035fd6", 4),
+        0x014B2A04: ("7fc00a71a1030054fd7bbda9fc5701a9fd030091f44f02a9ff030bd1f30300aac8ff9f52e80700f9e0230091f50302aaf40301aa9d2a4b9402568052e0230091e10315aa8a46ad9488024039a11300d1e2230091a8c31f38680e41f8e00313aa080140f900013fd6ff030b91f44f42a9fc5741a9fd7bc3a8c0035fd6", 0x2b0),
+    }
+    for target, (body, length_guard) in receive_bodies.items():
+        if raw(target-BASE, len(bytes.fromhex(body))) != bytes.fromhex(body):
+            raise ValueError("receive wrapper body mismatch")
+    expected_receivers = [0x008A4ABC]*5 + [0x01D75E94, 0x014B2A04]
+    secondary_rows = []
+    for descriptor, expected in zip(handler_rows, expected_receivers):
+        receive = descriptor["receive_slot"]
+        if not receive or receive["target_va"] != va(expected-BASE) or not receive["target_in_text"]:
+            raise ValueError("registered receive slot mismatch")
+        slot = resolve_slot(int(descriptor["secondary_vptr_va"], 16))
+        secondary_rows.append({"owner": descriptor["owner"], "relative_index": descriptor["relative_index"],
+            "receive_va": receive["target_va"], "receive_body_bytes": len(bytes.fromhex(receive_bodies[expected][0])),
+            "exact_length_guard": receive_bodies[expected][1], "secondary_object_offset": 0x10,
+            "secondary_slot": slot, "internal_callback_va": descriptor["internal_callback_va"],
+            "internal_callback_dispatch_proven": False, "runtime_verified": False})
+    # The variable list global pointer relocation and the fixed list consumer
+    # reference the same storage. This is static alias evidence, not a runtime
+    # snapshot of list contents.
+    expected_globals = {("0x04BC1360", "0x05370AB8"), ("0x04BC1368", "0x05370AC0")}
+    if {(x["slot_va"], x["target_va"]) for x in fixed_list_relocations} != expected_globals:
+        raise ValueError("extension list global alias relocation mismatch")
+    if any(x["relocation"]["table"] != "RELR" for x in fixed_list_relocations):
+        raise ValueError("extension list relocation type mismatch")
+    fixed_list_evidence["shared_global_storage_proven_static"] = True
+    fixed_list_evidence["variable_seed_members_source_confirmed"] = seed_objects
+    # Each seed owner's same primary vptr has other lifecycle slots.
+    # Extract them without interpreting unresolved/non-executable values.
+    shared_slots = []
+    for owner in extension_vtables:
+        for offset in (0x18, 0x20, 0x40):
+            slot = resolve_slot(int(owner["vptr_va"], 16) + offset)
+            shared_slots.append({"owner": owner["owner"], "vtable_offset": offset,
+                "slot": slot, "complete_callback_behavior_proven": False,
+                "runtime_verified": False})
+    fixed_list_evidence["shared_seed_slot_candidates"] = shared_slots
     if len(handler_rows) != 7:
         raise ValueError("handler descriptor count mismatch")
     if len(extension_append_rows) != 7:
@@ -1027,6 +1069,8 @@ def run(root, out):
         "variable_extension_append_max": len(extension_append_rows),
         "variable_extension_live_count_proven": False,
         "registered_handler_descriptors": handler_rows,
+        "registered_handler_secondary_rows": secondary_rows,
+        "receive_unique_body_bytes_verified": sum(len(bytes.fromhex(v[0])) for v in receive_bodies.values()),
         "fixed_extension_list_evidence": fixed_list_evidence,
         "complete_registry_proven": False, "runtime_ids_proven": False,
         "limitations": "Source-derived ordered object expressions, conditional on count=0 and capacity. Remaining dynamic and conditional groups unresolved; no live handler or wire ID proof."}
@@ -1052,7 +1096,7 @@ def run(root, out):
             raise ValueError("pending alias candidate mismatch")
         pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v19", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v20", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -1140,6 +1184,21 @@ def run(root, out):
         writer = csv.DictWriter(f, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
+    with (out/"message_registry_secondary_dispatch_candidates.csv").open("w", encoding="utf-8", newline="") as f:
+        rows = [{k: v for k, v in row.items() if k != "secondary_slot"} |
+                {"secondary_slot_va": row["secondary_slot"]["slot_va"],
+                 "secondary_target_va": row["secondary_slot"]["target_va"],
+                 "secondary_target_in_text": row["secondary_slot"]["target_in_text"]} for row in secondary_rows]
+        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+    with (out/"message_registry_shared_list_slots.csv").open("w", encoding="utf-8", newline="") as f:
+        rows = [{k: v for k, v in row.items() if k != "slot"} |
+                {"slot_va": row["slot"]["slot_va"], "target_va": row["slot"]["target_va"],
+                 "target_in_text": row["slot"]["target_in_text"]} for row in shared_slots]
+        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     summary = {"matched_text_bytes": len(code), "targets": len(targets),
                "direct_branch_candidates": sum(map(len, inbound.values())),
@@ -1200,6 +1259,12 @@ def run(root, out):
                "registered_handler_descriptors": len(handler_rows),
                "registered_handler_receive_targets": sum(bool(r["receive_slot"] and r["receive_slot"]["target_in_text"]) for r in handler_rows),
                "registered_handler_receive_target_map": [{"owner": r["owner"], "relative_index": r["relative_index"], "target": r["receive_slot"]["target_va"] if r["receive_slot"] else None} for r in handler_rows],
+               "unique_receive_wrapper_bodies": len(receive_bodies),
+               "receive_unique_body_bytes_verified": sum(len(bytes.fromhex(v[0])) for v in receive_bodies.values()),
+               "secondary_dispatch_target_map": [{"owner": r["owner"], "relative_index": r["relative_index"], "target": r["secondary_slot"]["target_va"]} for r in secondary_rows],
+               "shared_extension_global_storage_proven_static": True,
+               "shared_list_slot_candidates": len(shared_slots),
+               "shared_list_slot_target_map": [{"owner": r["owner"], "offset": r["vtable_offset"], "target": r["slot"]["target_va"]} for r in shared_slots],
                "fixed_extension_consumers": len(fixed_list_consumers),
                "fixed_extension_global_relocations": len(fixed_list_relocations),
                "variable_extension_no_op_callbacks": sum(r["body_classification"] == "no_op" for r in extension_vtables),
