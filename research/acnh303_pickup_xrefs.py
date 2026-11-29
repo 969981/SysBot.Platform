@@ -83,6 +83,14 @@ TARGETS = {
     0x0242D8BC: "pickup_exit_item_processing_candidate",
     0x02559330: "player_action_context_message_candidate",
     0x02306630: "pickup_statistics_processing",
+    0x02327084: "pickup_special_item_processing",
+    0x02326C70: "pickup_item_processing_with_result",
+    0x01DB1DF0: "message_queue_enqueue",
+    0x02558CE0: "action_context_shadow_update",
+    0x0236CBA0: "pickup_alternate_action_context_builder",
+    0x0231EDDC: "actor_transition_predicate",
+    0x023273F8: "pickup_item_transform",
+    0x0264B650: "scene_item_processing_candidate",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x02582D8C, 0x02583354, 0x012E5870, 0x022C0670,
@@ -90,7 +98,8 @@ FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x0250B360, 0x0277DA10, 0x02649BF0, 0x012E5AF4, 0x012E5E20,
          0x011F3520, 0x01A50CB0, 0x011F3880, 0x022C1A90, 0x022C04E0, 0x022C0370, 0x0122A4E0, 0x02328B10,
          0x022C2B40, 0x022C2CD0, 0x022C6780, 0x022C6A80, 0x022AB010, 0x022C5084, 0x022C5210, 0x022C4210, 0x0239324C, 0x02393130, 0x02372704, 0x02372864, 0x03EBB160, 0x03EBAF40, 0x02387054, 0x03EBB268, 0x03EBB114, 0x03EBAE78,
-         0x023B48FC, 0x023B4928, 0x023B4954, 0x0242DD78, 0x0242DEA0, 0x0242ED14, 0x0242D8BC, 0x02559330, 0x02306630)
+         0x023B48FC, 0x023B4928, 0x023B4954, 0x0242DD78, 0x0242DEA0, 0x0242ED14, 0x0242D8BC, 0x02559330, 0x02306630,
+         0x02327084, 0x02326C70, 0x01DB1DF0, 0x02558CE0, 0x0236CBA0, 0x0231EDDC, 0x023273F8, 0x0264B650)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -146,6 +155,22 @@ CONTROLLER_PHASE_ANCHORS = {
     0x03EBB1A0: "280940f9", 0x03EBB1A8: "00013fd6",
     0x03EBB258: "20001fd6", 0x03EBB324: "080540f9",
     0x03EBB328: "00013fd6", 0x03EBB158: "20001fd6",
+}
+EXPECTED_EDGES += ((0x0242E0BC, 0x025579BC), (0x0242EDD4, 0x026738B0),
+                   (0x0242DA2C, 0x023273F8), (0x0242DA40, 0x02327084),
+                   (0x0242DA70, 0x02326C70), (0x025595EC, 0x01DB1DF0),
+                   (0x0242E9F4, 0x02558CE0), (0x0242EA00, 0x0231EDDC),
+                   (0x0242EB08, 0x0236CBA0), (0x0242ED70, 0x016E49E4))
+PICKUP_FLAG_ANCHORS = {
+    0x0242E0C4: "60000036", 0x0242E0C8: "08011a32",
+    0x0242E0D0: "08791912", 0x0242E0D8: "68ce17b9",
+    0x0242E194: "087d0653", 0x0242E198: "09010a33",
+    0x0242E19C: "69d217b9", 0x0242EAAC: "37033037",
+    0x0242EB10: "68d257b9", 0x0242EB1C: "08790912",
+    0x0242EB20: "68d217b9", 0x0242ED28: "087841b9",
+    0x0242ED30: "48050035", 0x0242ED34: "48fa8252",
+    0x0242ED38: "686a6838", 0x0242ED3C: "e8043036",
+    0x0242F2B4: "08790912", 0x0242F2B8: "68d217b9",
 }
 ACTOR_INSTRUCTION_ANCHORS = {0x023931C0: '68424cf9', 0x023931C4: '68820cf9',
                              0x023932C8: '1f01096b', 0x023932CC: '81000054',
@@ -222,7 +247,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 70 and len(FOCUS) == 56 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 78 and len(FOCUS) == 64 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -273,6 +298,7 @@ def run(root, out):
     inbound = collections.defaultdict(list)
     cache_page_refs = []
     actor_store_refs = []
+    pickup_flag_store_refs = []
     function_address_refs = []
     indirect_rvas = {x-BASE for x in INDIRECT_TARGETS}
     indirect_pages = {x & ~0xfff for x in indirect_rvas}
@@ -293,6 +319,12 @@ def run(root, out):
                                               "kind": "ADRP_ADD", "context": window(pc)})
         if w & 0x3fc00000 == 0x39000000:
             offset, size, rn = scalar_unsigned_store(w)
+            # Unsigned immediate scalar store whose byte range intersects
+            # the flag word. This is not base-register provenance or bit dataflow.
+            if offset < 0x17D4 and offset + size > 0x17CC:
+                pickup_flag_store_refs.append({"site_va": va(pc), "offset": hex(offset),
+                                               "size": size, "base_register": rn,
+                                               "context": window(pc, 24, 28)})
             if offset in ACTOR_OFFSETS:
                 actor_store_refs.append({"site_va": va(pc), "offset": hex(offset), "size": size,
                                          "base_register": rn, "context": window(pc)})
@@ -533,8 +565,23 @@ def run(root, out):
             pickup_phase_windows.append({"id": row["id"], "name": row["name"], "phase": phase,
                                          "entry_va": va(entry-BASE), "instructions": instructions,
                                          "direct_edges": edges, "function_boundary_proven": False})
+    for address, expected in PICKUP_FLAG_ANCHORS.items():
+        if raw(address-BASE, 4).hex() != expected:
+            raise ValueError(f"pickup flag instruction mismatch: {address:#x}")
+    flag_sites = {int(x["site_va"], 16) for x in pickup_flag_store_refs}
+    if not {0x0242E0D8, 0x0242E19C, 0x0242EB20, 0x0242F2B8} <= flag_sites:
+        raise ValueError("known flag store candidates missing")
+    flag_evidence = {
+        "anchors_verified": len(PICKUP_FLAG_ANCHORS),
+        "immediate_store_candidates": pickup_flag_store_refs,
+        "local_update_clear_before_insert": True,
+        "exit_tests_same_bit": True,
+        "mutual_exclusion_globally_proven": False,
+        "insertion_success_proven": False,
+        "limitations": "Unsigned immediate scalar STR candidates only; excludes paired, register-offset, SIMD, indirect stores and alias analysis. The bit is cleared before insertion, not a receipt."
+    }
     report = {
-        "schema": "acnh303-pickup-xrefs-v10", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v11", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -565,6 +612,8 @@ def run(root, out):
         "player_action_adapter_phase_mapping_proven_static": True,
         "controller_phase_anchors_verified": len(CONTROLLER_PHASE_ANCHORS),
         "pickup_phase_windows": pickup_phase_windows,
+        "pickup_flag_evidence": flag_evidence,
+        "action_message_enqueue_not_delivery": True,
         "raw_value_candidates": raw_value_refs,
         "state_writer_anchors_verified": len(STATE_WRITER_ANCHORS),
         "actor_source_anchors_verified": len(ACTOR_SOURCE_ANCHORS),
@@ -608,6 +657,10 @@ def run(root, out):
                "player_action_adapter_body_bytes_verified": sum(x["body_bytes_verified"] for x in adapter_slots),
                "controller_phase_anchors_verified": len(CONTROLLER_PHASE_ANCHORS),
                "pickup_phase_windows": len(pickup_phase_windows),
+               "pickup_flag_anchors_verified": len(PICKUP_FLAG_ANCHORS),
+               "pickup_flag_store_candidates": len(pickup_flag_store_refs),
+               "mutual_exclusion_globally_proven": False,
+               "action_message_enqueue_not_delivery": True,
                "raw_value_candidates": len(raw_value_refs),
                "state_writer_anchors_verified": len(STATE_WRITER_ANCHORS),
                "actor_source_anchors_verified": len(ACTOR_SOURCE_ANCHORS),

@@ -32,6 +32,14 @@ jobs:
             /derived/3.0.3/ghidra12.2/c/3a/02673a50.c
             /derived/3.0.3/ghidra12.2/c/3d/02673de0.c
             /derived/3.0.3/ghidra12.2/c/44/02674420.c
+            /derived/3.0.3/ghidra12.2/c/70/02327084.c
+            /derived/3.0.3/ghidra12.2/c/6c/02326c70.c
+            /derived/3.0.3/ghidra12.2/c/1d/01db1df0.c
+            /derived/3.0.3/ghidra12.2/c/8c/02558ce0.c
+            /derived/3.0.3/ghidra12.2/c/cb/0236cba0.c
+            /derived/3.0.3/ghidra12.2/c/ed/0231eddc.c
+            /derived/3.0.3/ghidra12.2/c/73/023273f8.c
+            /derived/3.0.3/ghidra12.2/c/b6/0264b650.c
             /derived/3.0.3/ghidra12.2/c/dd/0242dd78.c
             /derived/3.0.3/ghidra12.2/c/de/0242dea0.c
             /derived/3.0.3/ghidra12.2/c/ed/0242ed14.c
@@ -95,10 +103,10 @@ jobs:
           import hashlib
           report = json.loads(Path('artifacts/acnh303-pickup/pickup_xrefs.json').read_text())
           refs = {row['va']: row for row in report['decompiler_refs']}
-          required = {'0x02582D8C', '0x02583354', '0x02673A50', '0x02673DE0', '0x02674420', '0x02582A24', '0x025830C0', '0x02669DE0', '0x02669CC0', '0x026EEC4C', '0x02582FE0', '0x0250B360', '0x0277DA10', '0x02649BF0', '0x012E5AF4', '0x012E5E20', '0x012E5290', '0x012E5870', '0x012E6150', '0x011F3520', '0x01A50CB0', '0x011F3880', '0x022C1A90', '0x022C0670', '0x0242E2CC', '0x01A50970', '0x022C04E0', '0x022C0370', '0x0122A4E0', '0x02328B10', '0x02546F34', '0x02374E74', '0x022C2B40', '0x022C2CD0', '0x022C6780', '0x022C6A80', '0x022AB010', '0x022C5084', '0x022C5210', '0x022C4210', '0x02372704', '0x02372864', '0x03EBB160', '0x03EBAF40', '0x02387054', '0x03EBB268', '0x03EBB114', '0x03EBAE78', '0x0242DD78', '0x0242DEA0', '0x0242ED14', '0x0242D8BC', '0x02559330', '0x02306630'}
-          assert report['schema'] == 'acnh303-pickup-xrefs-v10'
-          assert len(report['targets']) == 70 and len(report['focus']) == 56
-          assert report['known_direct_edges_verified'] == 46
+          required = {'0x02582D8C', '0x02583354', '0x02673A50', '0x02673DE0', '0x02674420', '0x02582A24', '0x025830C0', '0x02669DE0', '0x02669CC0', '0x026EEC4C', '0x02582FE0', '0x0250B360', '0x0277DA10', '0x02649BF0', '0x012E5AF4', '0x012E5E20', '0x012E5290', '0x012E5870', '0x012E6150', '0x011F3520', '0x01A50CB0', '0x011F3880', '0x022C1A90', '0x022C0670', '0x0242E2CC', '0x01A50970', '0x022C04E0', '0x022C0370', '0x0122A4E0', '0x02328B10', '0x02546F34', '0x02374E74', '0x022C2B40', '0x022C2CD0', '0x022C6780', '0x022C6A80', '0x022AB010', '0x022C5084', '0x022C5210', '0x022C4210', '0x02372704', '0x02372864', '0x03EBB160', '0x03EBAF40', '0x02387054', '0x03EBB268', '0x03EBB114', '0x03EBAE78', '0x0242DD78', '0x0242DEA0', '0x0242ED14', '0x0242D8BC', '0x02559330', '0x02306630', '0x02327084', '0x02326C70', '0x01DB1DF0', '0x02558CE0', '0x0236CBA0', '0x0231EDDC', '0x023273F8', '0x0264B650'}
+          assert report['schema'] == 'acnh303-pickup-xrefs-v11'
+          assert len(report['targets']) == 78 and len(report['focus']) == 64
+          assert report['known_direct_edges_verified'] == 56
           assert report['pickup_post_call_branch_verified'] is True
           assert len(report['caller_windows']) == 10
           assert report['field_dispatch_sites_verified'] == 8
@@ -117,6 +125,11 @@ jobs:
           assert sum(x['body_bytes_verified'] for x in report['player_action_adapter_slots']) == 132
           assert report['controller_phase_anchors_verified'] == 6
           assert len(report['pickup_phase_windows']) == 12
+          assert report['pickup_flag_evidence']['anchors_verified'] == 18
+          assert report['pickup_flag_evidence']['local_update_clear_before_insert'] is True
+          assert report['pickup_flag_evidence']['exit_tests_same_bit'] is True
+          assert report['pickup_flag_evidence']['mutual_exclusion_globally_proven'] is False
+          assert report['action_message_enqueue_not_delivery'] is True
           assert all(x['name_string_candidates'] and x['callback_address_matches'] == 3 for x in report['player_action_registry'])
           assert Path('artifacts/acnh303-pickup/player_action_registry.csv').is_file()
           assert report['state_writer_anchors_verified'] == 7
