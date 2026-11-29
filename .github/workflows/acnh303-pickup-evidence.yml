@@ -32,6 +32,12 @@ jobs:
             /derived/3.0.3/ghidra12.2/c/3a/02673a50.c
             /derived/3.0.3/ghidra12.2/c/3d/02673de0.c
             /derived/3.0.3/ghidra12.2/c/44/02674420.c
+            /derived/3.0.3/ghidra12.2/c/04/022c04e0.c
+            /derived/3.0.3/ghidra12.2/c/03/022c0370.c
+            /derived/3.0.3/ghidra12.2/c/a4/0122a4e0.c
+            /derived/3.0.3/ghidra12.2/c/8b/02328b10.c
+            /derived/3.0.3/ghidra12.2/c/6f/02546f34.c
+            /derived/3.0.3/ghidra12.2/c/4e/02374e74.c
             /derived/3.0.3/ghidra12.2/c/35/011f3520.c
             /derived/3.0.3/ghidra12.2/c/0c/01a50cb0.c
             /derived/3.0.3/ghidra12.2/c/38/011f3880.c
@@ -67,10 +73,12 @@ jobs:
           import hashlib
           report = json.loads(Path('artifacts/acnh303-pickup/pickup_xrefs.json').read_text())
           refs = {row['va']: row for row in report['decompiler_refs']}
-          required = {'0x02582D8C', '0x02583354', '0x02673A50', '0x02673DE0', '0x02674420', '0x02582A24', '0x025830C0', '0x02669DE0', '0x02669CC0', '0x026EEC4C', '0x02582FE0', '0x0250B360', '0x0277DA10', '0x02649BF0', '0x012E5AF4', '0x012E5E20', '0x012E5290', '0x012E5870', '0x012E6150', '0x011F3520', '0x01A50CB0', '0x011F3880', '0x022C1A90', '0x022C0670', '0x0242E2CC', '0x01A50970'}
-          assert report['schema'] == 'acnh303-pickup-xrefs-v3'
-          assert len(report['targets']) == 39 and len(report['focus']) == 25
-          assert report['known_direct_edges_verified'] == 10
+          required = {'0x02582D8C', '0x02583354', '0x02673A50', '0x02673DE0', '0x02674420', '0x02582A24', '0x025830C0', '0x02669DE0', '0x02669CC0', '0x026EEC4C', '0x02582FE0', '0x0250B360', '0x0277DA10', '0x02649BF0', '0x012E5AF4', '0x012E5E20', '0x012E5290', '0x012E5870', '0x012E6150', '0x011F3520', '0x01A50CB0', '0x011F3880', '0x022C1A90', '0x022C0670', '0x0242E2CC', '0x01A50970', '0x022C04E0', '0x022C0370', '0x0122A4E0', '0x02328B10', '0x02546F34', '0x02374E74'}
+          assert report['schema'] == 'acnh303-pickup-xrefs-v4'
+          assert len(report['targets']) == 43 and len(report['focus']) == 29
+          assert report['known_direct_edges_verified'] == 16
+          assert report['pickup_post_call_branch_verified'] is True
+          assert len(report['caller_windows']) == 2
           assert report['cache_page']['cache_invalidation_proven'] is False
           if not required <= refs.keys():
               raise SystemExit(f'Missing decompiler anchors: {required - refs.keys()}')

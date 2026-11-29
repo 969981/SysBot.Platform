@@ -50,12 +50,16 @@ TARGETS = {
     0x01A50CB0: "scene_layer_remove_dispatch",
     0x011F3880: "field_place_wrapper",
     0x022C1A90: "planting_state_consumer",
+    0x022C04E0: "field_record_scene_dispatch",
+    0x022C0370: "field_record_related_state_reset_candidate",
+    0x0122A4E0: "field_scene_context_predicate",
+    0x02328B10: "actor_state_adjustment_candidate",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x02582D8C, 0x02583354, 0x012E5870, 0x022C0670,
          0x02582A24, 0x025830C0, 0x02669DE0, 0x02669CC0, 0x026EEC4C, 0x02582FE0,
          0x0250B360, 0x0277DA10, 0x02649BF0, 0x012E5AF4, 0x012E5E20,
-         0x011F3520, 0x01A50CB0, 0x011F3880, 0x022C1A90)
+         0x011F3520, 0x01A50CB0, 0x011F3880, 0x022C1A90, 0x022C04E0, 0x022C0370, 0x0122A4E0, 0x02328B10)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -63,7 +67,10 @@ EXPECTED_EDGES = ((0x012E54C4, 0x012E5870), (0x012E5FF8, 0x012E5870),
                   (0x012E60D8, 0x012E5870), (0x02673D1C, 0x027FAA50),
                   (0x02583378, 0x02582D8C), (0x01A50D64, 0x012E5AF4),
                   (0x022C1A84, 0x012E5AF4), (0x012E5C84, 0x012E5E20),
-                  (0x012E5DC0, 0x012E5E20), (0x022C0970, 0x011F3520))
+                  (0x012E5DC0, 0x012E5E20), (0x022C0970, 0x011F3520),
+                  (0x022C065C, 0x022C0670), (0x023932A4, 0x0242E2CC),
+                  (0x0242EB84, 0x016E49E4), (0x0242EBDC, 0x026738B0),
+                  (0x0242EC1C, 0x02546F34), (0x0242EC40, 0x02374E74))
 NSO_SHA = "68c7fbeda353f8e4a283eac6a9b99e713e72a327048214bf6a4e7214616b87c1"
 ELF_SHA = "145903c25d37a7c90e8818440bcf462b3dca490e11e45cf435605ab00d709664"
 BUILD = "ff1d1c05670db6021c85b624a710b96300000000000000000000000000000000"
@@ -91,7 +98,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 39 and len(FOCUS) == 25 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 43 and len(FOCUS) == 29 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -145,6 +152,17 @@ def run(root, out):
         if not any(e["site_va"] == va(site-BASE) and e["kind"] == "BL"
                    for e in inbound[dest-BASE]):
             raise ValueError(f"missing known direct edge {site:#x} -> {dest:#x}")
+    # The pickup call is followed by an unconditional B, not a result test.
+    # This verifies a local instruction fact, not transaction-wide causality.
+    post_call = 0x0242EBE0 - BASE
+    post_word = struct.unpack_from("<I", code, post_call-start)[0]
+    if post_word & 0xfc000000 != 0x14000000 or direct(post_word, post_call) != 0x0242EC14 - BASE:
+        raise ValueError("pickup post-call branch differs")
+    caller_windows = [
+        {"callsite_va": va(site-BASE), "instructions": window(site-BASE, 0x180, 0x100),
+         "function_boundary_proven": False}
+        for site in (0x023932A4, 0x022C065C)
+    ]
     # Bounded linear regions deliberately not called a CFG or function body.
     # Record candidate callsites, stores and indirect calls; no claimed actor binding.
     focus = []
@@ -175,7 +193,7 @@ def run(root, out):
             source_refs.append({"va": va(address-BASE), "path": str(p.relative_to(root)),
                                 "sha256": sha(data), "bytes": len(data)})
     report = {
-        "schema": "acnh303-pickup-xrefs-v3", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v4", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -186,6 +204,8 @@ def run(root, out):
                        "cache_invalidation_proven": False,
                        "limitations": "Page-level ADRP references only; no register dataflow or exact global attribution."},
         "known_direct_edges_verified": len(EXPECTED_EDGES),
+        "pickup_post_call_branch_verified": True,
+        "caller_windows": caller_windows,
         "recipient_identity_proven": False, "field_removal_proven": False,
         "collection_proven": False,
         "limitations": "Direct B/BL only; bounded linear windows may cross functions; stores and calls do not prove reachability, actor identity, mutation ownership, synchronization or persistence."
@@ -199,6 +219,8 @@ def run(root, out):
                "cache_page_adrp_candidates": len(cache_page_refs),
                "known_direct_edges_verified": len(EXPECTED_EDGES),
                "cache_invalidation_proven": False,
+               "pickup_post_call_branch_verified": True,
+               "caller_windows": len(caller_windows),
                "runtime_verified": False, "collection_proven": False}
     (out/"pickup_summary.json").write_text(json.dumps(summary, indent=2)+"\n", encoding="utf-8")
     print(json.dumps(summary, indent=2))
