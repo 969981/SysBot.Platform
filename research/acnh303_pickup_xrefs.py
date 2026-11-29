@@ -109,6 +109,17 @@ TARGETS = {
     0x01C8AA20: "peer_tuple_consumer_a",
     0x01C8AD50: "peer_tuple_consumer_b",
     0x01C94E4C: "peer_slot_validity_predicate",
+    0x01DD6AB0: "fixed_message_registry_register",
+    0x01DE7320: "variable_message_registry_register",
+    0x0255F070: "fixed_registry_group_a",
+    0x0255F270: "fixed_registry_group_b",
+    0x0255F470: "fixed_registry_group_c",
+    0x0255FF38: "variable_registry_group_a",
+    0x02560138: "variable_registry_group_b",
+    0x01D4B980: "variable_registry_initial_group",
+    0x01C939D8: "peer_records_reset",
+    0x01C93BA0: "peer_records_update_and_commit",
+    0x01C94580: "peer_local_slot_resolve",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x02582D8C, 0x02583354, 0x012E5870, 0x022C0670,
@@ -120,7 +131,8 @@ FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x02327084, 0x02326C70, 0x01DB1DF0, 0x02558CE0, 0x0236CBA0, 0x0231EDDC, 0x023273F8, 0x0264B650,
          0x025585CC, 0x02558820, 0x01DB1BD0, 0x01CAB720, 0x01CAB920, 0x01D7F8F4,
          0x01DAFCB0, 0x01DAFE10, 0x01DB1970, 0x01CABC80, 0x01CABE80,
-         0x01C9C910, 0x01C9CC70, 0x01C93860, 0x01C8A820, 0x01C8AA20, 0x01C8AD50, 0x01C94E4C)
+         0x01C9C910, 0x01C9CC70, 0x01C93860, 0x01C8A820, 0x01C8AA20, 0x01C8AD50, 0x01C94E4C,
+         0x01DD6AB0, 0x01DE7320, 0x0255F070, 0x0255F270, 0x0255F470, 0x0255FF38, 0x02560138, 0x01D4B980, 0x01C939D8, 0x01C93BA0, 0x01C94580)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -215,6 +227,14 @@ REGISTRY_CONSUMER_ANCHORS = {
     0x01DB1B70: "290540f9", 0x01DB1B74: "20796af8",
 }
 REGISTRY_FIELDS = {0x053814A8, 0x053814B0, 0x05385868, 0x05385870}
+REGISTRY_REGISTRATION_ANCHORS = {
+    0x01DD6AC8: "73a21291", 0x01DD6ACC: "68264029",
+    0x01DD6AE8: "2a7928f8", 0x01DD7D60: "09410091",
+    0x01DD7D64: "8a25c0d2", 0x01DD7D68: "0a2500a9",
+    0x01DE7350: "73a22191", 0x01DE735C: "68264029",
+    0x01DE7378: "2a7928f8", 0x01DE8820: "09410091",
+    0x01DE8828: "090500f9", 0x01DE8830: "09288052",
+}
 ACTOR_INSTRUCTION_ANCHORS = {0x023931C0: '68424cf9', 0x023931C4: '68820cf9',
                              0x023932C8: '1f01096b', 0x023932CC: '81000054',
                              0x023932D0: '68065cb9', 0x023932D4: '08050011',
@@ -290,7 +310,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 96 and len(FOCUS) == 82 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 107 and len(FOCUS) == 93 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -710,8 +730,77 @@ def run(root, out):
         "registry_registration_proven": False,
         "limitations": "Bounded syntactic ADRP pairing may include clobbered registers; no full dataflow, runtime contents or peer identity proof."
     }
+    for address, expected in REGISTRY_REGISTRATION_ANCHORS.items():
+        if raw(address-BASE, 4).hex() != expected:
+            raise ValueError(f"registry registration instruction mismatch: {address:#x}")
+    # Source-backed registration prefix only. IDs assume initial count=0 and
+    # adequate capacity. Stop before unexpanded dynamic child registrations.
+    # Do not treat object expressions as handler functions or live addresses.
+    def pinned_source(address):
+        k = f"{address:08x}"
+        return (root / f"derived/3.0.3/ghidra12.2/c/{k[4:6]}/{k}.c").read_text(encoding="utf-8")
+    registry_prefix = []
+    def add_prefix(kind, source, expressions, group):
+        start_id = sum(r["registry"] == kind for r in registry_prefix)
+        for i, expr in enumerate(expressions):
+            registry_prefix.append({"registry": kind, "id_candidate": start_id+i,
+                "object_expression": expr, "source_va": f"0x{source:08X}",
+                "group": group, "absolute_id_runtime_verified": False,
+                "handler_vtable_verified": False})
+    def explicit_group(kind, source, first, stride, n, null_count):
+        src = pinned_source(source)
+        expressions = [f"&DAT_{first+i*stride:08x}" for i in range(n)]
+        if any(expr not in src for expr in expressions):
+            raise ValueError("registry object group source mismatch")
+        if len(re.findall(r'\) = 0;', src)) != null_count:
+            raise ValueError("registry group null count mismatch")
+        add_prefix(kind, source, expressions+["NULL"]*null_count, "fixed_order_group")
+    fixed_source = pinned_source(0x01DD6AB0)
+    variable_source = pinned_source(0x01DE7320)
+    for needle in ("PTR_DAT_04bc1240", "&DAT_0536d2a8", "iVar6 != 0x6d",
+                   "lVar7 + 0x8f8 + (long)iVar6 * 0x28",
+                   "FUN_0255f070(&DAT_053814a8)", "FUN_0255f270(&DAT_053814a8)",
+                   "FUN_0255f470(&DAT_053814a8)", "FUN_01e2f188"):
+        if needle not in fixed_source:
+            raise ValueError("fixed registration source mismatch")
+    add_prefix("fixed", 0x01DD6AB0, ["PTR_DAT_04bc1240", "&DAT_0536d2a8"], "initial")
+    explicit_group("fixed", 0x0255F070, 0x054F57B8, 0x30, 8, 4)
+    explicit_group("fixed", 0x0255F270, 0x054F5938, 0x70, 8, 4)
+    explicit_group("fixed", 0x0255F470, 0x054F5CB8, 0x18, 8, 4)
+    add_prefix("fixed", 0x01DD6AB0,
+        [f"*PTR_DAT_04bb4760 + 0x{0x8f8+i*0x28:x}" for i in range(109)],
+        "dynamic_object_base_constant_count")
+    for needle in ("&DAT_05372580", "**(long **)PTR_DAT_04bb27d0 + 8",
+                   "FUN_01d4b980(&DAT_05385868)", "PTR_DAT_04bc14c8", "PTR_DAT_04bc14d0",
+                   "FUN_0255ff38(&DAT_05385868)", "FUN_02560138(&DAT_05385868)"):
+        if needle not in variable_source:
+            raise ValueError("variable registration source mismatch")
+    add_prefix("variable", 0x01DE7320, ["&DAT_05372580", "**PTR_DAT_04bb27d0 + 8"], "initial")
+    child = pinned_source(0x01D4B980)
+    for needle in ("PTR_DAT_04bc12f0", "&DAT_0536d2c0", "&DAT_0536d2f0", "&DAT_0536d320",
+                   "lVar3 + 0x30", "lVar3 + 0x60"):
+        if needle not in child:
+            raise ValueError("initial variable group source mismatch")
+    add_prefix("variable", 0x01D4B980, ["PTR_DAT_04bc12f0", "&DAT_0536d2c0", "&DAT_0536d2f0",
+        "&DAT_0536d320", "*(*PTR_DAT_04bb27d0 + 0x10)",
+        "*(*PTR_DAT_04bb27d0 + 0x10) + 0x30", "*(*PTR_DAT_04bb27d0 + 0x10) + 0x60"], "initial_subgroup")
+    add_prefix("variable", 0x01DE7320, ["PTR_DAT_04bc14c8", "PTR_DAT_04bc14d0"], "initial")
+    explicit_group("variable", 0x0255FF38, 0x054F6AB8, 0x30, 8, 4)
+    explicit_group("variable", 0x02560138, 0x054F6888, 0x38, 10, 0)
+    if collections.Counter(x["registry"] for x in registry_prefix) != {"fixed": 147, "variable": 33}:
+        raise ValueError("registry prefix count mismatch")
+    registry_evidence = {"registration_anchors_verified": len(REGISTRY_REGISTRATION_ANCHORS),
+        "fixed_capacity": 300, "variable_capacity": 320, "prefix_rows": registry_prefix,
+        "complete_registry_proven": False, "runtime_ids_proven": False,
+        "limitations": "Source-derived ordered object expressions, conditional on count=0 and capacity. Remaining dynamic and conditional groups unresolved; no live handler or wire ID proof."}
+    peer_source = pinned_source(0x01C93BA0)
+    for needle in ("FUN_01c939d8(param_1)", "FUN_01c94580(param_1)", "param_1 + 0x224",
+                   "param_1[3] = param_1[0x24]", "param_1[0x1f] = param_1[0x40]",
+                   "*plVar24 = lVar11", "param_1 + 0x23"):
+        if needle not in peer_source:
+            raise ValueError("peer lifecycle source mismatch")
     report = {
-        "schema": "acnh303-pickup-xrefs-v14", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v15", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -750,6 +839,9 @@ def run(root, out):
         "send_queue_drain_proven": False,
         "message_handler_evidence": message_handler_evidence,
         "net_init_evidence": net_init_evidence,
+        "registry_prefix_evidence": registry_evidence,
+        "peer_update_commit_source_confirmed": True,
+        "peer_identity_lifecycle_runtime_verified": False,
         "receive_to_action_message_proven": False,
         "raw_value_candidates": raw_value_refs,
         "state_writer_anchors_verified": len(STATE_WRITER_ANCHORS),
@@ -768,6 +860,10 @@ def run(root, out):
         writer = csv.DictWriter(f, fieldnames=list(enqueue_rows[0]))
         writer.writeheader()
         writer.writerows(enqueue_rows)
+    with (out/"message_registry_prefix_candidates.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(registry_prefix[0]))
+        writer.writeheader()
+        writer.writerows(registry_prefix)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     summary = {"matched_text_bytes": len(code), "targets": len(targets),
                "direct_branch_candidates": sum(map(len, inbound.values())),
@@ -816,6 +912,9 @@ def run(root, out):
                "registry_consumer_anchors_verified": len(REGISTRY_CONSUMER_ANCHORS),
                "registry_address_candidates": len(registry_address_candidates),
                "registry_registration_proven": False,
+               "registry_registration_anchors_verified": len(REGISTRY_REGISTRATION_ANCHORS),
+               "registry_prefix_candidates": len(registry_prefix),
+               "peer_update_commit_source_confirmed": True,
                "receive_to_action_message_proven": False,
                "raw_value_candidates": len(raw_value_refs),
                "state_writer_anchors_verified": len(STATE_WRITER_ANCHORS),
