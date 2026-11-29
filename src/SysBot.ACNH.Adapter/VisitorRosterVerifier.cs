@@ -42,7 +42,7 @@ public sealed class VisitorRosterVerifier
         int end=0;while(end<NameBytes&&(bytes[end]!=0||bytes[end+1]!=0))end+=2;
         return StrictUnicode.GetString(bytes[..end]);
     }
-    private string[]? Parse(byte[]? bytes)
+    internal static string[]? ParseRoster(byte[]? bytes,int stride)
     {
         if(bytes is null||bytes.Length!=ReadLength(stride))return null;
         try{
@@ -67,10 +67,10 @@ public sealed class VisitorRosterVerifier
             token.ThrowIfCancellationRequested();
             var s1=await scene(token).ConfigureAwait(false);token.ThrowIfCancellationRequested();
             if(s1 is not (AcnhSceneState.Overworld or AcnhSceneState.UserArriveLeaving))return Unknown();
-            var a=Parse(await roster(token).ConfigureAwait(false));token.ThrowIfCancellationRequested();
+            var a=ParseRoster(await roster(token).ConfigureAwait(false),stride);token.ThrowIfCancellationRequested();
             var s2=await scene(token).ConfigureAwait(false);token.ThrowIfCancellationRequested();
             if(a is null||s1!=s2)return Unknown();
-            var b=Parse(await roster(token).ConfigureAwait(false));token.ThrowIfCancellationRequested();
+            var b=ParseRoster(await roster(token).ConfigureAwait(false),stride);token.ThrowIfCancellationRequested();
             var s3=await scene(token).ConfigureAwait(false);token.ThrowIfCancellationRequested();
             if(b is null||s1!=s3||!a.SequenceEqual(b,StringComparer.Ordinal))return Unknown();
             var occupied=a.Where(n=>n.Length>0).ToArray();

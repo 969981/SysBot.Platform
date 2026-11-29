@@ -1,4 +1,25 @@
+using SysBot.Base.Protocol;
+
 namespace SysBot.ACNH.Adapter;
+
+public enum DropFreezeAttribution { Unresolved, IdleAtSamples, FreezeMayAffectField }
+/// <summary>Observed freeze ownership is not causal proof. Idle at discrete
+/// samples cannot exclude other writes or an unsampled intervention.</summary>
+public static class DropFreezeAttributionPolicy
+{
+    public static DropFreezeAttribution Assess(params Sbp2FreezeEvidence[] observations)
+    {
+        if(observations is null||observations.Length==0||
+            observations.Any(x=>!Enum.IsDefined(x)||x==Sbp2FreezeEvidence.Unknown))
+            return DropFreezeAttribution.Unresolved;
+        return observations.All(x=>x==Sbp2FreezeEvidence.Idle)?DropFreezeAttribution.IdleAtSamples:DropFreezeAttribution.FreezeMayAffectField;
+    }
+}
+public sealed record DropAttributionEvidence(DropSnapshotEvidence Bytes,DropFreezeAttribution Freeze)
+{
+    // Even exact return to baseline and sampled idle are not proof of collection.
+    public bool CollectionProven=>false;
+}
 
 /// <summary>Explicit build-provisioned heap regions. Never uses guessed game offsets.
 /// The complete selected field region must include all affected extension records.</summary>
@@ -31,13 +52,17 @@ public sealed class DropNativeSnapshot
     public long OrderRevision{get;}
     public DropBatchPhase Phase{get;}
     public DropSnapshotProfile Profile{get;}
+    public Sbp2FreezeEvidence FreezeBefore{get;}
+    public Sbp2FreezeEvidence FreezeAfter{get;}
     internal byte[] Field{get;}
     internal byte[] Inventory{get;}
-    internal DropNativeSnapshot(VisitorLifecycleJournal j,long revision,DropSnapshotProfile profile,byte[] field,byte[] inventory)
+    internal DropNativeSnapshot(VisitorLifecycleJournal j,long revision,DropSnapshotProfile profile,byte[] field,byte[] inventory,
+        Sbp2FreezeEvidence freezeBefore,Sbp2FreezeEvidence freezeAfter)
     {
         var batch=j.DropBatch??throw new InvalidOperationException("Drop plan missing.");
         TrackingId=j.TrackingId;SessionId=j.SessionId;OperationId=batch.OperationId;
         OrderRevision=revision;Phase=batch.Phase;Profile=profile;Field=field;Inventory=inventory;
+        FreezeBefore=freezeBefore;FreezeAfter=freezeAfter;
     }
     /// <summary>Compare ordered baseline, pending-placement and placed samples
     /// from the same tracked lifetime and region. Returns byte evidence only.</summary>
@@ -54,6 +79,14 @@ public sealed class DropNativeSnapshot
             baseline.OrderRevision>=placement.OrderRevision||placement.OrderRevision>=current.OrderRevision)
             throw new InvalidOperationException("Snapshot lifecycle or region mismatch.");
         return DropSnapshotVerifier.Assess(baseline.Field,placement.Field,current.Field,expected,baseline.Inventory,current.Inventory);
+    }
+    /// <summary>Separate field/inventory equality from observed freeze interference risk.</summary>
+    public static DropAttributionEvidence AssessAttribution(DropNativeSnapshot baseline,DropNativeSnapshot placement,
+        DropNativeSnapshot current,IEnumerable<FieldSlotExpectation> expected)
+    {
+        var bytes=Assess(baseline,placement,current,expected);
+        return new(bytes,DropFreezeAttributionPolicy.Assess(baseline.FreezeBefore,baseline.FreezeAfter,
+            placement.FreezeBefore,placement.FreezeAfter,current.FreezeBefore,current.FreezeAfter));
     }
     /// <summary>Placement-only byte evidence before accepting a downstream receipt.</summary>
     public static DropSnapshotEvidence AssessPlacement(DropNativeSnapshot baseline,DropNativeSnapshot placement,

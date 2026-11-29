@@ -19,7 +19,11 @@ public sealed class AcnhNativeAirportSession : IAsyncDisposable
     private Sbp2FreezeIdentity? visitorIdentity;
     // Secrets remain ephemeral. Do not serialize or log these fields.
     private string? visitorExpectedCode,visitorHostName,visitorProfileHash;
-    private long[]? visitorSceneChain;
+    private long[]? visitorSceneChain,visitorRosterChain;
+    private int visitorRosterStride;
+    private VisitorArrivalCandidate? arrivalBaseline;
+    private VisitorArrivalCandidate? arrivalAssociated;
+    private string? arrivalProfileHash;
     private uint visitorOnlineOffset,visitorCodeOffset;
     private DropSnapshotProfile? dropSnapshotProfile;
     private AcnhNativeAirportSession(Sbp2SwitchTransport transport,DeviceLifecycleCoordinator.DeviceLifecycleLease device,
@@ -213,7 +217,8 @@ public sealed class AcnhNativeAirportSession : IAsyncDisposable
                     System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new{sceneChain,rosterChain,rosterStride,onlineOffset,codeOffset})));
                 if(visitorProfileHash is null){
                     visitorProfileHash=profileHash;visitorExpectedCode=expectedCode;visitorHostName=hostName;
-                    visitorSceneChain=sceneChain.ToArray();visitorOnlineOffset=onlineOffset;visitorCodeOffset=codeOffset;
+                    visitorSceneChain=sceneChain.ToArray();visitorRosterChain=rosterChain.ToArray();visitorRosterStride=rosterStride;
+                    visitorOnlineOffset=onlineOffset;visitorCodeOffset=codeOffset;
                 }else if(visitorProfileHash!=profileHash||visitorExpectedCode!=expectedCode||visitorHostName!=hostName)
                     throw new InvalidOperationException("Tracked visitor profile changed; reconcile.");
                 order=store.ReserveVisitorObservation(order,visitorSessionId);
@@ -324,10 +329,74 @@ public sealed class AcnhNativeAirportSession : IAsyncDisposable
                 async token=>(await scene.ReadAsync(token).ConfigureAwait(false)).State,
                 token=>Heap(profile.FieldOffset,(uint)profile.FieldBytes,token),
                 token=>Heap(profile.InventoryOffset,DropSnapshotVerifier.InventoryBytes,token));
+            async Task<Sbp2FreezeEvidence> FreezeObservation(){
+                var nonce=new FreezeNonce(0,1); // observe only, never acquire or release
+                var ack=await transport.FreezeOwnershipAsync(new(Sbp2FreezeOperation.Observe,before.Boot,before.Process,0,nonce),t).ConfigureAwait(false);
+                if(ack.Result!=Sbp2FreezeResult.Observed||ack.Generation!=before.Generation)
+                    throw new IOException("Freeze observation identity or generation changed.");
+                return ack.Evidence;
+            }
+            var freezeBefore=await FreezeObservation().ConfigureAwait(false);
             var sample=await reader.ReadAsync(profile.FieldBytes,t).ConfigureAwait(false);
+            var freezeAfter=await FreezeObservation().ConfigureAwait(false);
             if(store.Load(device.OrderId)!=order||await Identity(t).ConfigureAwait(false)!=key.ToString())
                 throw new IOException("Order or device changed during drop snapshot.");
-            t.ThrowIfCancellationRequested();return new DropNativeSnapshot(j,order.Revision,profile,sample.Field,sample.Inventory);
+            t.ThrowIfCancellationRequested();return new DropNativeSnapshot(j,order.Revision,profile,sample.Field,sample.Inventory,freezeBefore,freezeAfter);
+        },ct);
+    }
+    /// <summary>Opt-in redacted arrival association. Caller provisions exact build
+    /// and arrival field chains; no raw visitor names/IDs returned or persisted.
+    /// Must capture host-only baseline before observed arrival. Association is not
+    /// authentication of an order recipient or proof of item collection.</summary>
+    public Task<VisitorArrivalAssociation> ObserveVisitorArrivalAsync(string buildId,IEnumerable<long> arrivalNameJumps,
+        IEnumerable<long> networkIdJumps,CancellationToken ct=default)
+    {
+        if(!string.Equals(buildId,expected.BuildId,StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Exact game build required.");
+        var arrivalChain=SafePointerResolver.Snapshot(arrivalNameJumps);
+        arrivalChain[^1]=checked(arrivalChain[^1]-32);
+        var networkChain=SafePointerResolver.Snapshot(networkIdJumps);
+        var hash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new{arrivalChain,networkChain})));
+        return Run(async t=>{
+            var order=store.Load(device.OrderId)??throw new InvalidOperationException("Order missing.");
+            var j=order.Visitor;
+            if(order.DeviceIdentity!=key.ToString()||order.Checkpoint!=DeliveryCheckpoint.DeliveryInProgress||
+                order.Freeze.State is not (FreezeLeaseState.None or FreezeLeaseState.Released)||
+                j is null||j.SessionId!=visitorSessionId||j.PendingObservation.HasValue||
+                j.Phase is not (VisitorLifecyclePhase.AwaitArrival or VisitorLifecyclePhase.GuestPresent)||
+                j.DropBatch?.Phase==DropBatchPhase.DropPending||
+                visitorIdentity is null||visitorSceneChain is null||visitorRosterChain is null||
+                visitorExpectedCode is null||visitorHostName is null)
+                throw new InvalidOperationException("Active tracked visitor baseline or guest required.");
+            var before=await Check(t).ConfigureAwait(false);
+            if(before!=visitorIdentity)throw new IOException("Visitor identity changed.");
+            if(arrivalProfileHash is not null&&arrivalProfileHash!=hash)throw new InvalidOperationException("Arrival profile changed.");
+            arrivalProfileHash=hash;
+            async Task<string?> Identity(CancellationToken token)=>(await Check(token).ConfigureAwait(false))==before?key.ToString():null;
+            Task<byte[]> Heap(uint offset,uint length,CancellationToken token)=>transport.ReadAsync(Sbp2Command.ReadHeap,
+                Sbp2PayloadCodec.EncodeRead(Sbp2MemoryBase.Heap,new(offset,length)),token);
+            var verifier=new DodoSessionVerifier(Identity,token=>Heap(visitorOnlineOffset,1,token),token=>Heap(visitorCodeOffset,5,token));
+            var client=new SwitchClient(transport,false);
+            var scene=new SceneStateReader(client,visitorSceneChain,maxAttempts:1);
+            var sample=await VisitorArrivalReader.ReadAsync(visitorRosterStride,visitorHostName,
+                async token=>(await verifier.VerifyAsync(key.ToString(),visitorExpectedCode,token).ConfigureAwait(false)).Verified,
+                async token=>(await scene.ReadAsync(token).ConfigureAwait(false)).State,
+                token=>client.Pointer.ReadAsync(visitorRosterChain,VisitorRosterVerifier.ReadLength(visitorRosterStride),token),
+                token=>client.Pointer.ReadAsync(arrivalChain,52,token),
+                token=>client.Pointer.ReadAsync(networkChain,8,token),t).ConfigureAwait(false);
+            if(store.Load(device.OrderId)!=order||await Identity(t).ConfigureAwait(false)!=key.ToString())
+                throw new IOException("Order or device changed during arrival association.");
+            t.ThrowIfCancellationRequested();
+            if(j.Phase==VisitorLifecyclePhase.AwaitArrival){
+                if(sample.Guest is not null||arrivalBaseline is not null)
+                    throw new InvalidOperationException("Exactly one host-only baseline before arrival.");
+                arrivalBaseline=sample.Candidate;return VisitorArrivalAssociation.BaselineCaptured;
+            }
+            if(arrivalBaseline is null)return VisitorArrivalAssociation.Unknown;
+            var outcome=VisitorArrivalReader.Associate(arrivalBaseline,sample.Candidate,sample.Guest,arrivalAssociated);
+            if(outcome==VisitorArrivalAssociation.ConsistentArrival)arrivalAssociated=sample.Candidate;
+            return outcome;
         },ct);
     }
     public async ValueTask DisposeAsync(){
