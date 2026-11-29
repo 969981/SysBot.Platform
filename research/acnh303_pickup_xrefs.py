@@ -54,12 +54,23 @@ TARGETS = {
     0x022C0370: "field_record_related_state_reset_candidate",
     0x0122A4E0: "field_scene_context_predicate",
     0x02328B10: "actor_state_adjustment_candidate",
+    0x022C2B40: "secondary_field_record_scene_dispatch",
+    0x022C2CD0: "secondary_field_record_consumer",
+    0x022C6780: "neighbor_record_processing",
+    0x022C6A80: "derived_neighbor_record_builder",
+    0x022AB010: "record_copy_and_action_dispatch",
+    0x022C5084: "field_record_flag_update",
+    0x022C5210: "field_record_key_lookup_and_flag_update",
+    0x022C4210: "field_record_slot_check",
+    0x0239324C: "pickup_action_wrapper_entry_candidate",
+    0x02393130: "action_context_copy_entry_candidate",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x02582D8C, 0x02583354, 0x012E5870, 0x022C0670,
          0x02582A24, 0x025830C0, 0x02669DE0, 0x02669CC0, 0x026EEC4C, 0x02582FE0,
          0x0250B360, 0x0277DA10, 0x02649BF0, 0x012E5AF4, 0x012E5E20,
-         0x011F3520, 0x01A50CB0, 0x011F3880, 0x022C1A90, 0x022C04E0, 0x022C0370, 0x0122A4E0, 0x02328B10)
+         0x011F3520, 0x01A50CB0, 0x011F3880, 0x022C1A90, 0x022C04E0, 0x022C0370, 0x0122A4E0, 0x02328B10,
+         0x022C2B40, 0x022C2CD0, 0x022C6780, 0x022C6A80, 0x022AB010, 0x022C5084, 0x022C5210, 0x022C4210, 0x0239324C, 0x02393130)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -71,6 +82,13 @@ EXPECTED_EDGES = ((0x012E54C4, 0x012E5870), (0x012E5FF8, 0x012E5870),
                   (0x022C065C, 0x022C0670), (0x023932A4, 0x0242E2CC),
                   (0x0242EB84, 0x016E49E4), (0x0242EBDC, 0x026738B0),
                   (0x0242EC1C, 0x02546F34), (0x0242EC40, 0x02374E74))
+FIELD_DISPATCH_SITES = (0x022C5810, 0x022C66F0, 0x022C8054, 0x022C8714, 0x022C8E24, 0x022C8FC8, 0x022C90A8, 0x022C90DC)
+EXPECTED_EDGES += tuple((site, 0x022C04E0) for site in FIELD_DISPATCH_SITES)
+EXPECTED_EDGES += ((0x022C8FD0, 0x022C2B40), (0x022C90B0, 0x022C2B40))
+ACTOR_INSTRUCTION_ANCHORS = {0x023931C0: '68424cf9', 0x023931C4: '68820cf9',
+                             0x023932C8: '1f01096b', 0x023932CC: '81000054',
+                             0x023932D0: '68065cb9', 0x023932D4: '08050011',
+                             0x023932D8: '68061cb9'}
 NSO_SHA = "68c7fbeda353f8e4a283eac6a9b99e713e72a327048214bf6a4e7214616b87c1"
 ELF_SHA = "145903c25d37a7c90e8818440bcf462b3dca490e11e45cf435605ab00d709664"
 BUILD = "ff1d1c05670db6021c85b624a710b96300000000000000000000000000000000"
@@ -98,7 +116,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 43 and len(FOCUS) == 29 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 53 and len(FOCUS) == 39 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -158,10 +176,17 @@ def run(root, out):
     post_word = struct.unpack_from("<I", code, post_call-start)[0]
     if post_word & 0xfc000000 != 0x14000000 or direct(post_word, post_call) != 0x0242EC14 - BASE:
         raise ValueError("pickup post-call branch differs")
+    for address, expected in ACTOR_INSTRUCTION_ANCHORS.items():
+        off = address - BASE - start
+        if code[off:off+4].hex() != expected:
+            raise ValueError(f'actor instruction anchor mismatch: {address:#x}')
+    actual_dispatch_sites = {int(e['site_va'], 16) for e in inbound[0x022C04E0-BASE]}
+    if actual_dispatch_sites != set(FIELD_DISPATCH_SITES):
+        raise ValueError('field dispatcher direct sites changed')
     caller_windows = [
         {"callsite_va": va(site-BASE), "instructions": window(site-BASE, 0x180, 0x100),
          "function_boundary_proven": False}
-        for site in (0x023932A4, 0x022C065C)
+        for site in (0x023932A4, 0x022C065C) + FIELD_DISPATCH_SITES
     ]
     # Bounded linear regions deliberately not called a CFG or function body.
     # Record candidate callsites, stores and indirect calls; no claimed actor binding.
@@ -193,7 +218,7 @@ def run(root, out):
             source_refs.append({"va": va(address-BASE), "path": str(p.relative_to(root)),
                                 "sha256": sha(data), "bytes": len(data)})
     report = {
-        "schema": "acnh303-pickup-xrefs-v4", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v5", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -206,6 +231,9 @@ def run(root, out):
         "known_direct_edges_verified": len(EXPECTED_EDGES),
         "pickup_post_call_branch_verified": True,
         "caller_windows": caller_windows,
+        "field_dispatch_sites_verified": len(actual_dispatch_sites),
+        "actor_instruction_anchors_verified": len(ACTOR_INSTRUCTION_ANCHORS),
+        "field_record_producer_proven": False,
         "recipient_identity_proven": False, "field_removal_proven": False,
         "collection_proven": False,
         "limitations": "Direct B/BL only; bounded linear windows may cross functions; stores and calls do not prove reachability, actor identity, mutation ownership, synchronization or persistence."
@@ -221,6 +249,9 @@ def run(root, out):
                "cache_invalidation_proven": False,
                "pickup_post_call_branch_verified": True,
                "caller_windows": len(caller_windows),
+               "field_dispatch_sites_verified": len(actual_dispatch_sites),
+               "actor_instruction_anchors_verified": len(ACTOR_INSTRUCTION_ANCHORS),
+               "field_record_producer_proven": False,
                "runtime_verified": False, "collection_proven": False}
     (out/"pickup_summary.json").write_text(json.dumps(summary, indent=2)+"\n", encoding="utf-8")
     print(json.dumps(summary, indent=2))
