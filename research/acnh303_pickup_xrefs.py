@@ -46,17 +46,24 @@ TARGETS = {
     0x02649BF0: "item_acquisition_state_update",
     0x012E5AF4: "field_remove_at_coordinate",
     0x012E5E20: "field_remove_footprint",
+    0x011F3520: "field_remove_wrapper",
+    0x01A50CB0: "scene_layer_remove_dispatch",
+    0x011F3880: "field_place_wrapper",
+    0x022C1A90: "planting_state_consumer",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x02582D8C, 0x02583354, 0x012E5870, 0x022C0670,
          0x02582A24, 0x025830C0, 0x02669DE0, 0x02669CC0, 0x026EEC4C, 0x02582FE0,
-         0x0250B360, 0x0277DA10, 0x02649BF0, 0x012E5AF4, 0x012E5E20)
+         0x0250B360, 0x0277DA10, 0x02649BF0, 0x012E5AF4, 0x012E5E20,
+         0x011F3520, 0x01A50CB0, 0x011F3880, 0x022C1A90)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
 EXPECTED_EDGES = ((0x012E54C4, 0x012E5870), (0x012E5FF8, 0x012E5870),
                   (0x012E60D8, 0x012E5870), (0x02673D1C, 0x027FAA50),
-                  (0x02583378, 0x02582D8C))
+                  (0x02583378, 0x02582D8C), (0x01A50D64, 0x012E5AF4),
+                  (0x022C1A84, 0x012E5AF4), (0x012E5C84, 0x012E5E20),
+                  (0x012E5DC0, 0x012E5E20), (0x022C0970, 0x011F3520))
 NSO_SHA = "68c7fbeda353f8e4a283eac6a9b99e713e72a327048214bf6a4e7214616b87c1"
 ELF_SHA = "145903c25d37a7c90e8818440bcf462b3dca490e11e45cf435605ab00d709664"
 BUILD = "ff1d1c05670db6021c85b624a710b96300000000000000000000000000000000"
@@ -84,7 +91,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 35 and len(FOCUS) == 21 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 39 and len(FOCUS) == 25 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -143,7 +150,8 @@ def run(root, out):
     focus = []
     for a in FOCUS:
         pc = a-BASE
-        rows = window(pc, 0, 0x500)
+        window_size = 0x1800 if a == 0x022C0670 else (0x1000 if a == 0x0242E2CC else 0x500)
+        rows = window(pc, 0, window_size)
         calls, stores, indirect = [], [], []
         for i in rows:
             loc = int(i["rva"], 16)
@@ -154,7 +162,7 @@ def run(root, out):
                 stores.append(i)
             if i["mnemonic"] in ("blr", "br"):
                 indirect.append(i)
-        focus.append({"entry_va": va(pc), "window_bytes": 0x500, "instructions": rows,
+        focus.append({"entry_va": va(pc), "window_bytes": window_size, "instructions": rows,
                       "direct_edges": calls, "store_candidates": stores, "indirect_edges": indirect,
                       "function_boundary_proven": False})
     # Count and expose existing decompiler anchors only, not copy proprietary code.
@@ -167,7 +175,7 @@ def run(root, out):
             source_refs.append({"va": va(address-BASE), "path": str(p.relative_to(root)),
                                 "sha256": sha(data), "bytes": len(data)})
     report = {
-        "schema": "acnh303-pickup-xrefs-v2", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v3", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],

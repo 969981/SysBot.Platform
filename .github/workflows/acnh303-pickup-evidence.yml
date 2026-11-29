@@ -32,6 +32,13 @@ jobs:
             /derived/3.0.3/ghidra12.2/c/3a/02673a50.c
             /derived/3.0.3/ghidra12.2/c/3d/02673de0.c
             /derived/3.0.3/ghidra12.2/c/44/02674420.c
+            /derived/3.0.3/ghidra12.2/c/35/011f3520.c
+            /derived/3.0.3/ghidra12.2/c/0c/01a50cb0.c
+            /derived/3.0.3/ghidra12.2/c/38/011f3880.c
+            /derived/3.0.3/ghidra12.2/c/1a/022c1a90.c
+            /derived/3.0.3/ghidra12.2/c/06/022c0670.c
+            /derived/3.0.3/ghidra12.2/c/e2/0242e2cc.c
+            /derived/3.0.3/ghidra12.2/c/09/01a50970.c
             /derived/3.0.3/ghidra12.2/c/2a/02582a24.c
             /derived/3.0.3/ghidra12.2/c/30/025830c0.c
             /derived/3.0.3/ghidra12.2/c/9d/02669de0.c
@@ -60,10 +67,10 @@ jobs:
           import hashlib
           report = json.loads(Path('artifacts/acnh303-pickup/pickup_xrefs.json').read_text())
           refs = {row['va']: row for row in report['decompiler_refs']}
-          required = {'0x02582D8C', '0x02583354', '0x02673A50', '0x02673DE0', '0x02674420', '0x02582A24', '0x025830C0', '0x02669DE0', '0x02669CC0', '0x026EEC4C', '0x02582FE0', '0x0250B360', '0x0277DA10', '0x02649BF0', '0x012E5AF4', '0x012E5E20', '0x012E5290', '0x012E5870', '0x012E6150'}
-          assert report['schema'] == 'acnh303-pickup-xrefs-v2'
-          assert len(report['targets']) == 35 and len(report['focus']) == 21
-          assert report['known_direct_edges_verified'] == 5
+          required = {'0x02582D8C', '0x02583354', '0x02673A50', '0x02673DE0', '0x02674420', '0x02582A24', '0x025830C0', '0x02669DE0', '0x02669CC0', '0x026EEC4C', '0x02582FE0', '0x0250B360', '0x0277DA10', '0x02649BF0', '0x012E5AF4', '0x012E5E20', '0x012E5290', '0x012E5870', '0x012E6150', '0x011F3520', '0x01A50CB0', '0x011F3880', '0x022C1A90', '0x022C0670', '0x0242E2CC', '0x01A50970'}
+          assert report['schema'] == 'acnh303-pickup-xrefs-v3'
+          assert len(report['targets']) == 39 and len(report['focus']) == 25
+          assert report['known_direct_edges_verified'] == 10
           assert report['cache_page']['cache_invalidation_proven'] is False
           if not required <= refs.keys():
               raise SystemExit(f'Missing decompiler anchors: {required - refs.keys()}')
