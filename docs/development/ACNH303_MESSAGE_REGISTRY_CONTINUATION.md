@@ -47,3 +47,18 @@ This document-only continuation is source-reviewed, not a new V16 executable or 
 - V16 6cf3d72: 19/19 passed. Run 46228993788, job 141240341770: 277 contiguous candidates, 39 relative candidates, five dynamic owners, six seed objects, two unresolved alias candidates. Artifact 15297136795, GitHub-reported digest sha256:9b6108b382d3956ef39f16e714beb33f386b87bfb6437d2157d42dc862fee3b4; ZIP not independently hashed.
 - Read all six pinned constructors plus three delegated initializers. Direct vptr assignments: DAT_05370a08 -> 04a5a110 (0x68), DAT_05370a68 -> 04a5a1d8 (0x48d0), DAT_05370938 -> 04a5a040 (0x60), DAT_04ceac30 -> 049205b8 (0x100), DAT_05370b20 -> 04a5a310 (0x40), DAT_051e7870 -> 049a6658 (0x40). Sizes refer to primary allocation, not secondary allocations. Variable registration consumer calls vptr+0x10. V17 extracts raw word, relocation, relative executable target when present and bounded callback window; unresolved relocations remain null. No claim of actual callback addresses before execution, complete function boundaries, runtime order or message counts.
 - Adds nine source anchors, 135 targets, 121 windows, 119 required C files; preserves V16 counts and checks. New message_registry_extension_vtables.csv. Dynamic allocation writers and fixed extension list still unresolved; global searches returned consumers, constructors, and destructors but not registration-time count setters. Pending alias and runtime proofs remain false. V17 CI pending.
+
+## V18: verified extension append bodies (2026-11-29)
+
+V17 327333c: 19/19 passed. Run 46229436564, job 141241727664, artifact 15297383044. Downloaded ZIP (4,609,547 bytes) independently hashed to fd6425cbabbb62a872c9ce3ad115ede14221ef4c650219c54d39ca3536c4254b, matching GitHub; ZIP CRC check passed for all seven entries. All six RELR slots resolve to executable addresses. The six individual callback C files returned 404 at the pinned source commit, so the evidence is the artifact disassembly and exact binary bodies, not fabricated C files.
+
+| Owner | Callback VA | Body bytes | Maximum append count | Expressions in local order |
+|---|---|---:|---:|---|
+| 05370A08 | 01D74274 | 44 | 1 | owner+0x18 |
+| 05370A68 | 01D74470 | 4 | 0 | none (RET) |
+| 05370938 | 01D730C4 | 44 | 1 | *(owner+0x20) |
+| 04CEAC30 | 008A3684 | 128 | 3 | *(owner+0x38), *(owner+0x60), *(owner+0x70) |
+| 05370B20 | 01D75E08 | 44 | 1 | *(owner+0x18) |
+| 051E7870 | 014B2964 | 44 | 1 | *(owner+0x18) |
+
+All appends check signed count against capacity before adding one pointer and incrementing the count. The three-append callback checks capacity before every append. Across these six seed members there are at most seven appends per single traversal, if each member is visited once. 01D75860 inserts at head and 01DE7320 traverses from tail using the back link; the six seed objects therefore retain insertion order relative to one another if no intervening removal/reordering occurs. Other members, live count, pointer pointees, and absolute wire IDs remain unknown. V18 pins all six RELR targets and 308 exact instruction bytes and adds a separate seven-row candidate CSV. Existing 277+39 candidates are not silently merged with the seven. No new source anchors claimed. V18 CI pending.

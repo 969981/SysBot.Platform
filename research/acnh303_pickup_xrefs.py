@@ -903,6 +903,34 @@ def run(root, out):
             "callback_va": va(candidate) if in_text else None, "target_in_text": in_text,
             "callback_window": window(candidate, 0, 0x100) if in_text else [],
             "runtime_verified": False, "complete_callback_behavior_proven": False})
+    # Independently downloaded V17 artifact: SHA256 fd6425cbabbb62a872c9ce3ad115ede14221ef4c650219c54d39ca3536c4254b.
+    # Exact leaf bodies, including every conditional branch and return.
+    # These six C files are absent from the pinned decompiler export; do not
+    # require nonexistent source anchors or treat bounded windows as bodies.
+    expected_extension = (
+        (0x01D74274, "28244029087d40931f01096bea0000542a0440f909600091497928f8280040b908050011280000b9c0035fd6", ["owner+0x18"]),
+        (0x01D74470, "c0035fd6", []),
+        (0x01D730C4, "28244029087d40931f01096bea000054091040f92a0440f9497928f8280040b908050011280000b9c0035fd6", ["*(owner+0x20)"]),
+        (0x008A3684, "282440291f01096bcb0000541f01096bab0100541f01096b6b020054c0035fd6091c40f9087d40932a0440f9497928f82824402908050011280000b91f01096baafeff54093040f92a0440f949d928f82824402908050011280000b91f01096beafdff54093840f92a0440f949d928f8280040b908050011280000b9c0035fd6", ["*(owner+0x38)","*(owner+0x60)","*(owner+0x70)"]),
+        (0x01D75E08, "28244029087d40931f01096bea000054090c40f92a0440f9497928f8280040b908050011280000b9c0035fd6", ["*(owner+0x18)"]),
+        (0x014B2964, "28244029087d40931f01096bea000054090c40f92a0440f9497928f8280040b908050011280000b9c0035fd6", ["*(owner+0x18)"]),
+    )
+    extension_append_rows = []
+    for row, (target, expected_hex, expressions) in zip(extension_vtables, expected_extension):
+        expected = bytes.fromhex(expected_hex)
+        if (row["callback_va"] != va(target-BASE) or row["relocation"] is None or
+                row["relocation"]["table"] != "RELR" or int(row["raw_word"], 16) != target-BASE or
+                raw(target-BASE, len(expected)) != expected):
+            raise ValueError("extension callback relocation/body mismatch")
+        row["body_bytes_verified"] = len(expected)
+        row["capacity_limited_append_max"] = len(expressions)
+        row["body_classification"] = "capacity_guarded_append" if expressions else "no_op"
+        for index, expression in enumerate(expressions):
+            extension_append_rows.append({"owner": row["owner"], "callback_va": row["callback_va"],
+                "relative_index": index, "object_expression": expression, "absolute_id": None,
+                "requires_free_capacity": True, "runtime_verified": False})
+    if len(extension_append_rows) != 7:
+        raise ValueError("extension append count mismatch")
     if len(extension_vtables) != 6:
         raise ValueError("extension vtable evidence count mismatch")
     if len(relative_rows) != 39:
@@ -914,6 +942,9 @@ def run(root, out):
         "relative_rows": relative_rows, "dynamic_owner_rows": owner_rows,
         "variable_extension_seed_objects": seed_objects, "extension_list_complete_proven": False,
         "variable_extension_vtable_rows": extension_vtables,
+        "variable_extension_append_rows": extension_append_rows,
+        "variable_extension_append_max": len(extension_append_rows),
+        "variable_extension_live_count_proven": False,
         "complete_registry_proven": False, "runtime_ids_proven": False,
         "limitations": "Source-derived ordered object expressions, conditional on count=0 and capacity. Remaining dynamic and conditional groups unresolved; no live handler or wire ID proof."}
     peer_source = pinned_source(0x01C93BA0)
@@ -938,7 +969,7 @@ def run(root, out):
             raise ValueError("pending alias candidate mismatch")
         pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v17", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v18", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -1014,6 +1045,10 @@ def run(root, out):
         writer = csv.DictWriter(f, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
+    with (out/"message_registry_extension_append_candidates.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(extension_append_rows[0]))
+        writer.writeheader()
+        writer.writerows(extension_append_rows)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     summary = {"matched_text_bytes": len(code), "targets": len(targets),
                "direct_branch_candidates": sum(map(len, inbound.values())),
@@ -1069,6 +1104,10 @@ def run(root, out):
                "variable_extension_seed_objects": len(seed_objects),
                "variable_extension_vtable_rows": len(extension_vtables),
                "variable_extension_relocated_callbacks": sum(r["target_in_text"] for r in extension_vtables),
+               "variable_extension_body_bytes_verified": sum(r["body_bytes_verified"] for r in extension_vtables),
+               "variable_extension_append_max": len(extension_append_rows),
+               "variable_extension_no_op_callbacks": sum(r["body_classification"] == "no_op" for r in extension_vtables),
+               "variable_extension_callback_targets": {r["owner"]: r["callback_va"] for r in extension_vtables},
                "pending_alias_candidates": len(pending_alias_candidates),
                "peer_update_commit_source_confirmed": True,
                "receive_to_action_message_proven": False,
