@@ -48,7 +48,7 @@ jobs:
               assert (x['ready'],x['motion'],x['release_count'],x['persisted_state'])==expected.pop(x['scenario'])
               assert x['resumed_proofs']==int(x['ready'])
           assert not expected
-          assert r['schema']==8 and len(r['airport_session_rows'])==3
+          assert r['schema']==9 and len(r['airport_session_rows'])==3
           expected={'success':(True,False,1,'Released'),'wrong-anchor':(False,False,0,'OwnedPaused'),'hid-ack-loss':(False,True,0,'OwnedPaused')}
           for x in r['airport_session_rows']:
               assert x['verified'] and x['jpeg_decoded'] and x['neutral'] and x['commit_count']==x['acquire_count']==x['motion_count']==1
@@ -80,6 +80,13 @@ jobs:
           for x in r['tracked_visitor_rows']:
               assert x['verified'] and x['ordinary_advance_blocked'] and x['memory_writes']==x['hid_sequences']==0
               assert (x['phase'],x['checkpoint'],x['observations'],x['roster_reads'])==expected.pop(x['scenario'])
+          assert not expected
+          assert len(r['drop_snapshot_rows'])==3
+          expected={1:('ReturnedToBaseline',True,6,6),2:('Unknown',False,2,2),3:('Unknown',False,2,2)}
+          for x in r['drop_snapshot_rows']:
+              assert x['verified'] and x['memory_writes']==x['hid_sequences']==0 and x['completion_blocked']
+              assert x['field_bytes']==344064
+              assert (x['field_evidence'],x['inventory_restored'],x['field_reads'],x['inventory_reads'])==expected.pop(x['scenario'])
           assert not expected
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
