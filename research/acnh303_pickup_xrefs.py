@@ -156,6 +156,9 @@ TARGETS = {
     0x01D4BAB8: "third_registry_static_prefix",
     0x020D85D4: "third_registry_owner_prefix",
     0x01D7FFB0: "third_registry_global_initializer",
+    0x01D74E20: "transfer_owner_category_queue",
+    0x007EC1A0: "transfer_owner_pending_identifier_consumer",
+    0x007F11C4: "transfer_owner_identifier_request",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x02582D8C, 0x02583354, 0x012E5870, 0x022C0670,
@@ -172,7 +175,8 @@ FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x01E2F188, 0x02068208, 0x0218818C, 0x02A2D67C, 0x006F91CC, 0x009C2A9C, 0x01CA4B40, 0x01C950BC, 0x00AD8904, 0x01189040, 0x018DA87C, 0x013D6CD0, 0x02935420, 0x013D8A60, 0x013D6300, 0x02971A60, 0x029377C0, 0x01D75860, 0x01DBC4E8,
          0x01D73FA0, 0x01D7462C, 0x01D72444, 0x008A2AB8, 0x01D75C4C, 0x014B26A4, 0x01D74708, 0x01D7251C, 0x008A2B90,
          0x01DBCAF0, 0x01DAF8E0, 0x01D7574C, 0x01D75684, 0x008A2FC8,
-         0x01D4BAB8, 0x020D85D4, 0x01D7FFB0)
+         0x01D4BAB8, 0x020D85D4, 0x01D7FFB0,
+         0x01D74E20, 0x007EC1A0, 0x007F11C4)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -350,7 +354,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 143 and len(FOCUS) == 129 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 146 and len(FOCUS) == 132 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -1160,6 +1164,73 @@ def run(root, out):
         "large_owner_begin_slot": resolve_slot(0x04A5A268+0x30),
         "large_owner_complete_slot": resolve_slot(0x04A5A268+0x38),
         "source_channel_two_link_proven": True, "runtime_registry_count_proven": False}
+    # Independently verified V22 artifact:
+    # bf03de7de6388477038b7d1e25fee874262155110e01e88e868e40664fd4a89c.
+    # Both wrappers delegate through the descriptor's +0x48 object pointer.
+    transfer_wrappers = (
+        ("begin", 0x01D7FA80, "002440f9800000b4080040f9010140f920001fd6c0035fd6", 0),
+        ("complete", 0x01D7FA98, "e80300aa002440f9a00000b4022d40b9080040f9030540f960001fd6c0035fd6", 8),
+    )
+    global_ptr = third_evidence["registry_global_pointer"]
+    if global_ptr["target_va"] != "0x05372688" or global_ptr["relocation"]["table"] != "RELR":
+        raise ValueError("third registry global relocation mismatch")
+    transfer_business_rows = []
+    for phase, target, body, offset in transfer_wrappers:
+        wrapper = third_evidence["large_owner_"+phase+"_slot"]
+        if (wrapper["target_va"] != va(target-BASE) or wrapper["relocation"]["table"] != "RELR" or
+                raw(target-BASE, len(bytes.fromhex(body))) != bytes.fromhex(body)):
+            raise ValueError("transfer wrapper mismatch")
+        transfer_business_rows.append({"phase": phase, "wrapper_va": va(target-BASE),
+            "wrapper_body_bytes_verified": len(bytes.fromhex(body)), "context_pointer_offset": 0x48,
+            "length_argument_offset": 0x2c if phase == "complete" else None,
+            "business_vptr_va": "0x04A5A238", "business_slot_offset": offset,
+            "business_slot": resolve_slot(0x04A5A238+offset), "runtime_verified": False})
+    for row in layout_rows:
+        index = row["relative_index"]
+        descriptor_q = row["object_offset"]//8
+        preceding_q = 3 + index*0x121
+        lhs = f"param_1[{descriptor_q+9:#x}] = param_1 + {preceding_q:#x};" if index else "param_1[0x122] = param_1 + 3;"
+        vptr_assignment = f"param_1[{preceding_q:#x}] = &PTR_LAB_04a5a238;" if index else "param_1[3] = &PTR_LAB_04a5a238;"
+        if lhs not in large_init or vptr_assignment not in large_init:
+            raise ValueError("transfer context constructor mismatch")
+        row["context_pointer_offset"] = 0x48
+        row["context_owner_offset"] = preceding_q*8
+        row["context_vptr_va"] = "0x04A5A238"
+    # Separate ninth seed transfer object. Its primary vptr is indirect.
+    # Do not assume its wrapper matches the eight embedded descriptors.
+    other_init = pinned_source(0x01D7251C)
+    if not all(x in other_init for x in ("param_1[7] = plVar6;", "malloc(0x77d0)", "param_1[6] = __s;",
+            "*(undefined4 *)(lVar7 + 0x28) = 0x77d0;", "*(undefined8 *)(lVar7 + 0x20) = uVar2;",
+            "*plVar6 = (long)(puVar4 + 0x10);", "puVar4 = PTR_DAT_04bc13f8;",
+            "&PTR_LAB_04a5a0c8;", "&LAB_01d72a34;")):
+        raise ValueError("other transfer descriptor constructor mismatch")
+    other_pointer = resolve_slot(0x04BC13F8)
+    other_vptr = int(other_pointer["target_va"], 16)+0x10 if other_pointer["target_va"] else None
+    third_evidence["other_seed_transfer_descriptor"] = {
+        "owner": "DAT_05370938", "owner_pointer_offset": 0x38, "allocation_bytes": 0x68,
+        "buffer_pointer_offset": 0x20, "buffer_bytes": 0x77d0,
+        "primary_vptr_pointer": other_pointer, "primary_vptr_va": va(other_vptr-BASE) if other_vptr else None,
+        "begin_slot": resolve_slot(other_vptr+0x30) if other_vptr else None,
+        "complete_slot": resolve_slot(other_vptr+0x38) if other_vptr else None,
+        "internal_callback_candidate": "0x01D72A34", "internal_callback_dispatch_proven": False}
+    queue_source = pinned_source(0x01D74E20)
+    request_source = pinned_source(0x007F11C4)
+    consumer_source = pinned_source(0x007EC1A0)
+    if not all(x in queue_source for x in ("param_1 + 0x4858", "uVar17 >> 0xb", "param_1 + 0x4870",
+            "param_1 + 0x4874", "param_1 + 0x4878", "case 3:", "case 8:", "case 9:", "case 10:")):
+        raise ValueError("transfer identifier queue source mismatch")
+    if not all(x in request_source for x in ("DAT_05370a68 + 0x48a8", "FUN_01d74e20(DAT_05370a68,param_3)", "FUN_01db1df0(")):
+        raise ValueError("transfer identifier request source mismatch")
+    if not all(x in consumer_source for x in ("DAT_05370a68 + 0x48a8", "DAT_05370a68 + 0x18", "* 0x908",
+            "lVar11 + 0x8f0", "lVar11 + 0x900", "DAT_05370a68 + 0x4860")):
+        raise ValueError("transfer identifier consumer source mismatch")
+    third_evidence["transfer_business_rows"] = transfer_business_rows
+    third_evidence["transfer_identifier_queue"] = {"source_va": "0x01D74E20",
+        "identifier_bits": 16, "classification_shift": 11, "category_to_slot": {"10": 0, "8": 1, "9": 2, "3": 3, "default": 4},
+        "identifier_array_offset": 0x4858, "identifier_slots": 5, "queue_storage_pointer_offset": 0x4868,
+        "queue_capacity_offset": 0x4870, "queue_head_offset": 0x4874, "queue_count_offset": 0x4878,
+        "active_selector_offset": 0x48a8, "request_source": "0x007F11C4", "consumer_source": "0x007EC1A0",
+        "identifier_meaning_proven": False, "receive_to_queue_proven": False, "runtime_verified": False}
     if len(handler_rows) != 7:
         raise ValueError("handler descriptor count mismatch")
     if len(extension_append_rows) != 7:
@@ -1209,7 +1280,7 @@ def run(root, out):
             raise ValueError("pending alias candidate mismatch")
         pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v22", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v23", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -1324,6 +1395,13 @@ def run(root, out):
         writer = csv.DictWriter(f, fieldnames=list(third_extension[0]))
         writer.writeheader()
         writer.writerows(third_extension)
+    with (out/"message_registry_transfer_business.csv").open("w", encoding="utf-8", newline="") as f:
+        rows = [{k: v for k, v in row.items() if k != "business_slot"} |
+                {"business_target_va": row["business_slot"]["target_va"],
+                 "business_target_in_text": row["business_slot"]["target_in_text"]} for row in transfer_business_rows]
+        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     summary = {"matched_text_bytes": len(code), "targets": len(targets),
                "direct_branch_candidates": sum(map(len, inbound.values())),
@@ -1401,6 +1479,9 @@ def run(root, out):
                "third_registry_global_target": third_evidence["registry_global_pointer"]["target_va"],
                "third_registry_begin_target": third_evidence["large_owner_begin_slot"]["target_va"],
                "third_registry_complete_target": third_evidence["large_owner_complete_slot"]["target_va"],
+               "transfer_wrapper_bytes_verified": sum(r["wrapper_body_bytes_verified"] for r in transfer_business_rows),
+               "transfer_business_targets": {r["phase"]: r["business_slot"]["target_va"] for r in transfer_business_rows},
+               "other_seed_transfer_descriptor": {k: third_evidence["other_seed_transfer_descriptor"][k] for k in ("primary_vptr_va", "internal_callback_candidate")},
                "shared_list_slot_target_map": [{"owner": r["owner"], "offset": r["vtable_offset"], "target": r["slot"]["target_va"]} for r in shared_slots],
                "fixed_extension_consumers": len(fixed_list_consumers),
                "fixed_extension_global_relocations": len(fixed_list_relocations),
