@@ -1,0 +1,35 @@
+# FREEZE-021F3B4D1R / D2E — V15 acceptance and registration continuation
+
+Date: 2026-11-29. Pinned original C source: ACNH_Resources 6cd2e7bb29635493683c3f41d4051fad9d3eaa22.
+V15 commit: 49c9ab219e310706bd4735353281c3bfecc98e64. Actions head_sha query returned 17 success, 2 running, no failures (snapshot). Native evidence run 46227967768, job 141237178033 succeeded including selftest, ELF analysis, pinned C assertions and artifact upload. Artifact 15296374220, GitHub-reported digest sha256:c11d9b8aadd9d18b777eaecef578d66ea4b5a04a489bbabf34609b214a22e3f9, size 4423614. ZIP not independently downloaded/hashed in this continuation. Logs report 180 prefix candidates and 12 registration anchors.
+
+## Child registration sources
+
+| VA | Registry | Entries (adequate capacity) | Evidence |
+| --- | --- | ---: | --- |
+| 01E2F188 | fixed | 10 | caller passes *PTR_DAT_04bb3968 + 0xda0; child offsets 78,a0,c8,f0,118,140,168,190,1b8,1e0 (hex) in CFG execution order |
+| 02068208 | variable | 75 | &DAT_053d08e8 + i*0x30, i=0..74, last 053d16c8 |
+| 0218818C | variable | 11 | &DAT_053fbb98 + i*0x30, i=0..10, last 053fbd78 |
+| 02A2D67C | variable | 10 | offsets 11f8f0,632c0,63308,2c48,11fa20,120f30,122950,1210c8,121168 then dereference at +6c8 |
+| 006F91CC | fixed | 10 | &DAT_04c898f0,04c89908,04c89920,04c89938,04c89950,04c89968,04c89980,04c89998,04c899b0,04c899c8 |
+| 009C2A9C | fixed | 8 | offsets d8,100,128,150,178,1a0,1c8,1f0 |
+
+All rows are static source evidence, not ELF anchors newly executed or runtime IDs. Decompiled textual ordering is not necessarily CFG ordering.
+
+Fixed prefix 147 -> 157, IDs 147..156 for 01E2F188; stop before dynamic count at DAT_052c21a0+0x18. Remaining arrays: DAT_052c21a0 stride 8, DAT_051b1b88 stride 0x28, DAT_051b0f08 stride 0x18, DAT_055d9470 stride 8, DAT_055cf3d0 stride 0x30. Each uses count +0x18 and array pointer +0x20. Fixed +0x70/+0x88/+0xa0 objects follow first array, four null slots precede fourth array, list DAT_05370ac0 calls virtual +0x18, then 006F91CC and 009C2A9C, four nulls and final object *PTR_DAT_04bb27a8+0x4b78. No absolute ID after first unresolved count.
+
+Variable prefix 33 -> 120: 33..107 from 02068208, 108..119 following direct objects in order PTR_DAT_04bbc638, PTR_DAT_04bbbc60, &DAT_0514e3c8, &DAT_0514e400, PTR_DAT_04bb6280, PTR_DAT_04bb6288, PTR_DAT_04bb6290, PTR_DAT_04bc2f20, PTR_DAT_04bc2f28, PTR_DAT_04bc2f30, &DAT_055642e8, PTR_DAT_04bc2da8. Stop at conditional *PTR_DAT_04bb27f0 != 0 (+0x378 and +0x3a8). Later 0218818C and 02A2D67C relative groups are known, but absolute IDs are not established. Variable list *PTR_DAT_04bc1368 invokes virtual +0x10; subsequent optional registrations also exist.
+
+Total contiguous candidate slots 277 (157+120); 97 incremental over V15. The six child groups contain 124 operations, not 124 newly proven absolute IDs. Capacity 300/320 is not active count.
+
+## Peer lifecycle
+
+- 01CA4B40 calls 01C93BA0(*(manager+0xf88)). When the update is true and DAT_05358908+0x2078 is set, it calls 01C950BC on the same object; when that result is true and a service readiness byte is nonzero, calls service manager+0xf80 virtual +0x38 with argument 1.
+- 01C950BC tests all eight rows. Returns 0 when every candidate qword is zero or matches corresponding active qword AND companion byte (+8). Returns 1 on a nonzero candidate mismatch. It is a mismatch predicate, not full bank equality; it does not compare every field and ignores empty candidate rows.
+- 01C939D8 resets pending/local-slot pair with 16-bit 0xff00, resets revisions to -1 and clears count. 01C9CC70 initialization stores same 0xff00 at +0x224, then places object at manager+0xf88.
+- 01C93BA0 reads pending flag; if set, loops over 64 membership bits and checks nonlocal peer comparison field against +0x220. Mismatch returns false without clearing pending. Successful check clears pending, copies candidate revision and row fields to active bank. No claim that these writes are atomic.
+- 00AD8904 and 01189040 both store 32-bit 2 at +0x220 and byte 1 at +0x224 through (*PTR_DAT_04bb2230)+0xa0. The former excludes uVar9==6 and both check nonnull. These are **unresolved object-alias candidates**, not confirmed setters of the 560-byte identity object. The proven identity object route is manager+0xf88. Must establish allocation, alias/forwarding, and types before treating either as a producer.
+
+## Status and next checks
+
+This document-only continuation is source-reviewed, not a new V16 executable or CI artifact. Preserve V15 validation flags: complete_registry_proven=false, runtime_ids_proven=false, peer_identity_lifecycle_runtime_verified=false, recipient_identity_proven=false, collection_proven=false, hardware_verified=false. Next: trace five array constructors and extension list nodes; resolve handler vtables and address relocations; validate manager+0xf88 vs global+0xa0 object identities and all pending flag writers. Keep production firmware and CrossBot unchanged.
