@@ -91,6 +91,12 @@ TARGETS = {
     0x0231EDDC: "actor_transition_predicate",
     0x023273F8: "pickup_item_transform",
     0x0264B650: "scene_item_processing_candidate",
+    0x025585CC: "action_snapshot_message_builder",
+    0x02558820: "action_context_apply_candidate",
+    0x01DB1BD0: "channel_two_receive_processing",
+    0x01CAB720: "receive_queue_find",
+    0x01CAB920: "receive_queue_pop",
+    0x01D7F8F4: "receive_fragment_accumulate",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x02582D8C, 0x02583354, 0x012E5870, 0x022C0670,
@@ -99,7 +105,8 @@ FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x011F3520, 0x01A50CB0, 0x011F3880, 0x022C1A90, 0x022C04E0, 0x022C0370, 0x0122A4E0, 0x02328B10,
          0x022C2B40, 0x022C2CD0, 0x022C6780, 0x022C6A80, 0x022AB010, 0x022C5084, 0x022C5210, 0x022C4210, 0x0239324C, 0x02393130, 0x02372704, 0x02372864, 0x03EBB160, 0x03EBAF40, 0x02387054, 0x03EBB268, 0x03EBB114, 0x03EBAE78,
          0x023B48FC, 0x023B4928, 0x023B4954, 0x0242DD78, 0x0242DEA0, 0x0242ED14, 0x0242D8BC, 0x02559330, 0x02306630,
-         0x02327084, 0x02326C70, 0x01DB1DF0, 0x02558CE0, 0x0236CBA0, 0x0231EDDC, 0x023273F8, 0x0264B650)
+         0x02327084, 0x02326C70, 0x01DB1DF0, 0x02558CE0, 0x0236CBA0, 0x0231EDDC, 0x023273F8, 0x0264B650,
+         0x025585CC, 0x02558820, 0x01DB1BD0, 0x01CAB720, 0x01CAB920, 0x01D7F8F4)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -172,6 +179,7 @@ PICKUP_FLAG_ANCHORS = {
     0x0242ED38: "686a6838", 0x0242ED3C: "e8043036",
     0x0242F2B4: "08790912", 0x0242F2B8: "68d217b9",
 }
+EXPECTED_EDGES += ((0x025587F4, 0x01DB1DF0),)
 ACTOR_INSTRUCTION_ANCHORS = {0x023931C0: '68424cf9', 0x023931C4: '68820cf9',
                              0x023932C8: '1f01096b', 0x023932CC: '81000054',
                              0x023932D0: '68065cb9', 0x023932D4: '08050011',
@@ -247,7 +255,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 78 and len(FOCUS) == 64 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 84 and len(FOCUS) == 70 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -580,8 +588,32 @@ def run(root, out):
         "insertion_success_proven": False,
         "limitations": "Unsigned immediate scalar STR candidates only; excludes paired, register-offset, SIMD, indirect stores and alias analysis. The bit is cleared before insertion, not a receipt."
     }
+    # Conservative bounded-window classification, NOT whole-function dataflow.
+    enqueue_sites = inbound[0x01DB1DF0-BASE]
+    enqueue_rows = []
+    for e in enqueue_sites:
+        site = int(e["site_va"], 16)
+        preceding = [i for i in e["context"] if int(i["va"], 16) < site
+                     and i["operands_rva"].startswith(("w4, ", "x4, "))]
+        candidate = preceding[-1] if preceding else None
+        length = None
+        if candidate and candidate["mnemonic"] == "mov" and candidate["operands_rva"].startswith("w4, #"):
+            length = int(candidate["operands_rva"].split("#")[1], 0)
+        enqueue_rows.append({"site_va": e["site_va"], "kind": e["kind"],
+                             "length_candidate": length,
+                             "length_instruction_va": candidate["va"] if candidate else None,
+                             "length_instruction": candidate["operands_rva"] if candidate else None,
+                             "dataflow_proven": False})
+    length_counts = collections.Counter(r["length_candidate"] for r in enqueue_rows
+                                       if r["length_candidate"] is not None)
+    if len(enqueue_rows) != 588 or any(r["kind"] != "BL" for r in enqueue_rows):
+        raise ValueError("enqueue direct site count changed")
+    if sum(length_counts.values()) != 549 or len(length_counts) != 27:
+        raise ValueError("enqueue bounded classification changed")
+    if {r["site_va"] for r in enqueue_rows if r["length_candidate"] == 128} != {"0x025587F4", "0x025595EC"}:
+        raise ValueError("128-byte enqueue candidates changed")
     report = {
-        "schema": "acnh303-pickup-xrefs-v11", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v12", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -614,6 +646,11 @@ def run(root, out):
         "pickup_phase_windows": pickup_phase_windows,
         "pickup_flag_evidence": flag_evidence,
         "action_message_enqueue_not_delivery": True,
+        "enqueue_callsite_classification": {"rows": enqueue_rows, "length_counts": dict(sorted(length_counts.items())),
+                                           "unresolved": len(enqueue_rows)-sum(length_counts.values()),
+                                           "complete_dataflow_proven": False},
+        "send_queue_drain_proven": False,
+        "receive_to_action_message_proven": False,
         "raw_value_candidates": raw_value_refs,
         "state_writer_anchors_verified": len(STATE_WRITER_ANCHORS),
         "actor_source_anchors_verified": len(ACTOR_SOURCE_ANCHORS),
@@ -627,6 +664,10 @@ def run(root, out):
         writer = csv.DictWriter(f, fieldnames=list(action_rows[0]))
         writer.writeheader()
         writer.writerows(action_rows)
+    with (out/"enqueue_callsite_candidates.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(enqueue_rows[0]))
+        writer.writeheader()
+        writer.writerows(enqueue_rows)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     summary = {"matched_text_bytes": len(code), "targets": len(targets),
                "direct_branch_candidates": sum(map(len, inbound.values())),
@@ -661,6 +702,12 @@ def run(root, out):
                "pickup_flag_store_candidates": len(pickup_flag_store_refs),
                "mutual_exclusion_globally_proven": False,
                "action_message_enqueue_not_delivery": True,
+               "enqueue_callsite_count": len(enqueue_rows),
+               "enqueue_immediate_length_candidates": sum(length_counts.values()),
+               "enqueue_unresolved_length_candidates": len(enqueue_rows)-sum(length_counts.values()),
+               "enqueue_distinct_immediate_lengths": len(length_counts),
+               "send_queue_drain_proven": False,
+               "receive_to_action_message_proven": False,
                "raw_value_candidates": len(raw_value_refs),
                "state_writer_anchors_verified": len(STATE_WRITER_ANCHORS),
                "actor_source_anchors_verified": len(ACTOR_SOURCE_ANCHORS),
