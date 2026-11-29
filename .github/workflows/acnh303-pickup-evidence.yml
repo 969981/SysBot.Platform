@@ -32,6 +32,13 @@ jobs:
             /derived/3.0.3/ghidra12.2/c/3a/02673a50.c
             /derived/3.0.3/ghidra12.2/c/3d/02673de0.c
             /derived/3.0.3/ghidra12.2/c/44/02674420.c
+            /derived/3.0.3/ghidra12.2/c/c9/01c9c910.c
+            /derived/3.0.3/ghidra12.2/c/cc/01c9cc70.c
+            /derived/3.0.3/ghidra12.2/c/38/01c93860.c
+            /derived/3.0.3/ghidra12.2/c/a8/01c8a820.c
+            /derived/3.0.3/ghidra12.2/c/aa/01c8aa20.c
+            /derived/3.0.3/ghidra12.2/c/ad/01c8ad50.c
+            /derived/3.0.3/ghidra12.2/c/4e/01c94e4c.c
             /derived/3.0.3/ghidra12.2/c/fc/01dafcb0.c
             /derived/3.0.3/ghidra12.2/c/fe/01dafe10.c
             /derived/3.0.3/ghidra12.2/c/19/01db1970.c
@@ -114,10 +121,10 @@ jobs:
           import hashlib
           report = json.loads(Path('artifacts/acnh303-pickup/pickup_xrefs.json').read_text())
           refs = {row['va']: row for row in report['decompiler_refs']}
-          required = {'0x02582D8C', '0x02583354', '0x02673A50', '0x02673DE0', '0x02674420', '0x02582A24', '0x025830C0', '0x02669DE0', '0x02669CC0', '0x026EEC4C', '0x02582FE0', '0x0250B360', '0x0277DA10', '0x02649BF0', '0x012E5AF4', '0x012E5E20', '0x012E5290', '0x012E5870', '0x012E6150', '0x011F3520', '0x01A50CB0', '0x011F3880', '0x022C1A90', '0x022C0670', '0x0242E2CC', '0x01A50970', '0x022C04E0', '0x022C0370', '0x0122A4E0', '0x02328B10', '0x02546F34', '0x02374E74', '0x022C2B40', '0x022C2CD0', '0x022C6780', '0x022C6A80', '0x022AB010', '0x022C5084', '0x022C5210', '0x022C4210', '0x02372704', '0x02372864', '0x03EBB160', '0x03EBAF40', '0x02387054', '0x03EBB268', '0x03EBB114', '0x03EBAE78', '0x0242DD78', '0x0242DEA0', '0x0242ED14', '0x0242D8BC', '0x02559330', '0x02306630', '0x02327084', '0x02326C70', '0x01DB1DF0', '0x02558CE0', '0x0236CBA0', '0x0231EDDC', '0x023273F8', '0x0264B650', '0x025585CC', '0x02558820', '0x01DB1BD0', '0x01CAB720', '0x01CAB920', '0x01D7F8F4', '0x01DAFCB0', '0x01DAFE10', '0x01DB1970', '0x01CABC80', '0x01CABE80'}
-          assert report['schema'] == 'acnh303-pickup-xrefs-v13'
-          assert len(report['targets']) == 89 and len(report['focus']) == 75
-          assert report['known_direct_edges_verified'] == 67
+          required = {'0x02582D8C', '0x02583354', '0x02673A50', '0x02673DE0', '0x02674420', '0x02582A24', '0x025830C0', '0x02669DE0', '0x02669CC0', '0x026EEC4C', '0x02582FE0', '0x0250B360', '0x0277DA10', '0x02649BF0', '0x012E5AF4', '0x012E5E20', '0x012E5290', '0x012E5870', '0x012E6150', '0x011F3520', '0x01A50CB0', '0x011F3880', '0x022C1A90', '0x022C0670', '0x0242E2CC', '0x01A50970', '0x022C04E0', '0x022C0370', '0x0122A4E0', '0x02328B10', '0x02546F34', '0x02374E74', '0x022C2B40', '0x022C2CD0', '0x022C6780', '0x022C6A80', '0x022AB010', '0x022C5084', '0x022C5210', '0x022C4210', '0x02372704', '0x02372864', '0x03EBB160', '0x03EBAF40', '0x02387054', '0x03EBB268', '0x03EBB114', '0x03EBAE78', '0x0242DD78', '0x0242DEA0', '0x0242ED14', '0x0242D8BC', '0x02559330', '0x02306630', '0x02327084', '0x02326C70', '0x01DB1DF0', '0x02558CE0', '0x0236CBA0', '0x0231EDDC', '0x023273F8', '0x0264B650', '0x025585CC', '0x02558820', '0x01DB1BD0', '0x01CAB720', '0x01CAB920', '0x01D7F8F4', '0x01DAFCB0', '0x01DAFE10', '0x01DB1970', '0x01CABC80', '0x01CABE80', '0x01C9C910', '0x01C9CC70', '0x01C93860', '0x01C8A820', '0x01C8AA20', '0x01C8AD50', '0x01C94E4C'}
+          assert report['schema'] == 'acnh303-pickup-xrefs-v14'
+          assert len(report['targets']) == 96 and len(report['focus']) == 82
+          assert report['known_direct_edges_verified'] == 68
           assert report['pickup_post_call_branch_verified'] is True
           assert len(report['caller_windows']) == 10
           assert report['field_dispatch_sites_verified'] == 8
@@ -146,6 +153,11 @@ jobs:
           assert report['enqueue_callsite_classification']['complete_dataflow_proven'] is False
           assert report['send_queue_drain_proven'] is False
           assert report['message_handler_evidence']['direct_edges_verified'] == 10
+          assert report['net_init_evidence']['pointer_init_anchors_verified'] == 3
+          assert report['net_init_evidence']['registry_consumer_anchors_verified'] == 8
+          assert report['net_init_evidence']['identity_object_size_source_bytes'] == 0x230
+          assert report['net_init_evidence']['registry_registration_proven'] is False
+          assert report['net_init_evidence']['peer_tuple_write_lifecycle_proven'] is False
           assert len(report['message_handler_evidence']['caller_windows']) == 10
           assert report['message_handler_evidence']['identity_table_pointer_writers_complete'] is False
           assert report['message_handler_evidence']['same_enqueue_buffer_proven'] is False

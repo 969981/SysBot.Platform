@@ -102,6 +102,13 @@ TARGETS = {
     0x01DB1970: "channel_receive_message_dispatch",
     0x01CABC80: "receive_queue_select",
     0x01CABE80: "receive_queue_discard",
+    0x01C9C910: "net_system_manager_construct",
+    0x01C9CC70: "net_system_manager_initialize",
+    0x01C93860: "peer_table_context_initialize",
+    0x01C8A820: "peer_tuple_consumer_validation",
+    0x01C8AA20: "peer_tuple_consumer_a",
+    0x01C8AD50: "peer_tuple_consumer_b",
+    0x01C94E4C: "peer_slot_validity_predicate",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x02582D8C, 0x02583354, 0x012E5870, 0x022C0670,
@@ -112,7 +119,8 @@ FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x023B48FC, 0x023B4928, 0x023B4954, 0x0242DD78, 0x0242DEA0, 0x0242ED14, 0x0242D8BC, 0x02559330, 0x02306630,
          0x02327084, 0x02326C70, 0x01DB1DF0, 0x02558CE0, 0x0236CBA0, 0x0231EDDC, 0x023273F8, 0x0264B650,
          0x025585CC, 0x02558820, 0x01DB1BD0, 0x01CAB720, 0x01CAB920, 0x01D7F8F4,
-         0x01DAFCB0, 0x01DAFE10, 0x01DB1970, 0x01CABC80, 0x01CABE80)
+         0x01DAFCB0, 0x01DAFE10, 0x01DB1970, 0x01CABC80, 0x01CABE80,
+         0x01C9C910, 0x01C9CC70, 0x01C93860, 0x01C8A820, 0x01C8AA20, 0x01C8AD50, 0x01C94E4C)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -195,6 +203,18 @@ MESSAGE_EDGES = (
     (0x01DB19F4, 0x01CAB920), (0x01DB1CCC, 0x01D7F8F4),
 )
 EXPECTED_EDGES += MESSAGE_EDGES
+EXPECTED_EDGES += ((0x01C9DC58, 0x01C93860),)
+NET_INIT_ANCHORS = {
+    0x01C9CAC8: "7fc607f9", 0x01C9DC54: "60c607f9",
+    0x01C9DC58: "02d7ff97",
+}
+REGISTRY_CONSUMER_ANCHORS = {
+    0x01DB1A80: "8aae0190", 0x01DB1A84: "4aa11291",
+    0x01DB1A88: "4a0540f9", 0x01DB1A8C: "577969f8",
+    0x01DB1B68: "a9ae0190", 0x01DB1B6C: "29a12191",
+    0x01DB1B70: "290540f9", 0x01DB1B74: "20796af8",
+}
+REGISTRY_FIELDS = {0x053814A8, 0x053814B0, 0x05385868, 0x05385870}
 ACTOR_INSTRUCTION_ANCHORS = {0x023931C0: '68424cf9', 0x023931C4: '68820cf9',
                              0x023932C8: '1f01096b', 0x023932CC: '81000054',
                              0x023932D0: '68065cb9', 0x023932D4: '08050011',
@@ -270,7 +290,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 89 and len(FOCUS) == 75 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 96 and len(FOCUS) == 82 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -322,6 +342,8 @@ def run(root, out):
     cache_page_refs = []
     actor_store_refs = []
     identity_table_pointer_candidates = []
+    registry_address_candidates = []
+    registry_pages = {(x-BASE) & ~0xfff for x in REGISTRY_FIELDS}
     pickup_flag_store_refs = []
     function_address_refs = []
     indirect_rvas = {x-BASE for x in INDIRECT_TARGETS}
@@ -331,6 +353,25 @@ def run(root, out):
     for idx, (w,) in enumerate(struct.iter_unpack("<I", code)):
         pc = start + idx*4
         dest = direct(w, pc)
+        # A bounded syntactic ADRP+ADD/LDR/STR pairing, not reaching definitions.
+        if w & 0x9f000000 == 0x90000000:
+            page = adrp_page(w, pc)
+            if page in registry_pages:
+                rn = w & 31
+                for step in range(1, 5):
+                    if pc + step*4 >= end:
+                        break
+                    follow = struct.unpack_from("<I", code, idx*4+step*4)[0]
+                    address = adjacent_address(w, follow, pc)
+                    kind = "ADRP_ADD"
+                    if address is None and follow & 0xffc00000 in (0xf9400000, 0xf9000000, 0xb9400000, 0xb9000000) and (follow >> 5) & 31 == rn:
+                        scale = 8 if follow & 0x40000000 else 4
+                        address = page + ((follow >> 10) & 0xfff)*scale
+                        kind = "ADRP_LOAD" if follow & 0x00400000 else "ADRP_STORE"
+                    if address is not None and address+BASE in REGISTRY_FIELDS:
+                        registry_address_candidates.append({"adrp_va": va(pc), "site_va": va(pc+step*4),
+                            "address_va": va(address), "kind": kind,
+                            "distance_instructions": step, "context": window(pc, 8, 48)})
         # LDR/STR Xt unsigned immediate at +F88, no base ownership proof.
         if w & 0xffc00000 in (0xf9400000, 0xf9000000) and ((w >> 10) & 0xfff)*8 == 0xf88:
             identity_table_pointer_candidates.append({"site_va": va(pc),
@@ -651,8 +692,26 @@ def run(root, out):
         "network_delivery_proven": False,
         "limitations": "LDR/STR unsigned immediate offset candidates only; receiver ownership, pointer initialization, table entry writes, and network identity require separate proof."
     }
+    for address, expected in {**NET_INIT_ANCHORS, **REGISTRY_CONSUMER_ANCHORS}.items():
+        if raw(address-BASE, 4).hex() != expected:
+            raise ValueError(f"net init/registry anchor mismatch: {address:#x}")
+    if not {"0x01DB1A84", "0x01DB1B6C"} <= {x["site_va"] for x in registry_address_candidates}:
+        raise ValueError("known registry container address pairs missing")
+    identity_stores = {x["site_va"] for x in identity_table_pointer_candidates if x["kind"] == "store"}
+    if not {"0x01C9CAC8", "0x01C9DC54"} <= identity_stores:
+        raise ValueError("known net manager pointer stores missing")
+    net_init_evidence = {
+        "pointer_init_anchors_verified": len(NET_INIT_ANCHORS),
+        "registry_consumer_anchors_verified": len(REGISTRY_CONSUMER_ANCHORS),
+        "registry_address_candidates": registry_address_candidates,
+        "net_manager_identity_object_initialization_source_confirmed": True,
+        "identity_object_size_source_bytes": 0x230,
+        "peer_tuple_write_lifecycle_proven": False,
+        "registry_registration_proven": False,
+        "limitations": "Bounded syntactic ADRP pairing may include clobbered registers; no full dataflow, runtime contents or peer identity proof."
+    }
     report = {
-        "schema": "acnh303-pickup-xrefs-v13", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v14", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -690,6 +749,7 @@ def run(root, out):
                                            "complete_dataflow_proven": False},
         "send_queue_drain_proven": False,
         "message_handler_evidence": message_handler_evidence,
+        "net_init_evidence": net_init_evidence,
         "receive_to_action_message_proven": False,
         "raw_value_candidates": raw_value_refs,
         "state_writer_anchors_verified": len(STATE_WRITER_ANCHORS),
@@ -752,6 +812,10 @@ def run(root, out):
                "identity_pointer_candidates": len(identity_table_pointer_candidates),
                "identity_pointer_store_candidates": sum(x["kind"] == "store" for x in identity_table_pointer_candidates),
                "identity_table_pointer_writers_complete": False,
+               "net_init_anchors_verified": len(NET_INIT_ANCHORS),
+               "registry_consumer_anchors_verified": len(REGISTRY_CONSUMER_ANCHORS),
+               "registry_address_candidates": len(registry_address_candidates),
+               "registry_registration_proven": False,
                "receive_to_action_message_proven": False,
                "raw_value_candidates": len(raw_value_refs),
                "state_writer_anchors_verified": len(STATE_WRITER_ANCHORS),
