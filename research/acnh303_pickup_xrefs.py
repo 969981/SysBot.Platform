@@ -97,6 +97,11 @@ TARGETS = {
     0x01CAB720: "receive_queue_find",
     0x01CAB920: "receive_queue_pop",
     0x01D7F8F4: "receive_fragment_accumulate",
+    0x01DAFCB0: "message_buffer_and_receive_coordinator",
+    0x01DAFE10: "staging_record_dispatch",
+    0x01DB1970: "channel_receive_message_dispatch",
+    0x01CABC80: "receive_queue_select",
+    0x01CABE80: "receive_queue_discard",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x02582D8C, 0x02583354, 0x012E5870, 0x022C0670,
@@ -106,7 +111,8 @@ FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x022C2B40, 0x022C2CD0, 0x022C6780, 0x022C6A80, 0x022AB010, 0x022C5084, 0x022C5210, 0x022C4210, 0x0239324C, 0x02393130, 0x02372704, 0x02372864, 0x03EBB160, 0x03EBAF40, 0x02387054, 0x03EBB268, 0x03EBB114, 0x03EBAE78,
          0x023B48FC, 0x023B4928, 0x023B4954, 0x0242DD78, 0x0242DEA0, 0x0242ED14, 0x0242D8BC, 0x02559330, 0x02306630,
          0x02327084, 0x02326C70, 0x01DB1DF0, 0x02558CE0, 0x0236CBA0, 0x0231EDDC, 0x023273F8, 0x0264B650,
-         0x025585CC, 0x02558820, 0x01DB1BD0, 0x01CAB720, 0x01CAB920, 0x01D7F8F4)
+         0x025585CC, 0x02558820, 0x01DB1BD0, 0x01CAB720, 0x01CAB920, 0x01D7F8F4,
+         0x01DAFCB0, 0x01DAFE10, 0x01DB1970, 0x01CABC80, 0x01CABE80)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -180,6 +186,15 @@ PICKUP_FLAG_ANCHORS = {
     0x0242F2B4: "08790912", 0x0242F2B8: "68d217b9",
 }
 EXPECTED_EDGES += ((0x025587F4, 0x01DB1DF0),)
+# Verified from V12 inbound windows. These are callsites, not function entries.
+MESSAGE_EDGES = (
+    (0x02560AFC, 0x02558820), (0x01D60944, 0x025585CC),
+    (0x01DA7C28, 0x025585CC), (0x01DAFD1C, 0x01DB1BD0),
+    (0x01DAFD0C, 0x01DB1970), (0x01DAFD30, 0x01DB1970),
+    (0x01DB19B0, 0x01CAB720), (0x01DB19D8, 0x01CAB720),
+    (0x01DB19F4, 0x01CAB920), (0x01DB1CCC, 0x01D7F8F4),
+)
+EXPECTED_EDGES += MESSAGE_EDGES
 ACTOR_INSTRUCTION_ANCHORS = {0x023931C0: '68424cf9', 0x023931C4: '68820cf9',
                              0x023932C8: '1f01096b', 0x023932CC: '81000054',
                              0x023932D0: '68065cb9', 0x023932D4: '08050011',
@@ -255,7 +270,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 84 and len(FOCUS) == 70 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 89 and len(FOCUS) == 75 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -306,6 +321,7 @@ def run(root, out):
     inbound = collections.defaultdict(list)
     cache_page_refs = []
     actor_store_refs = []
+    identity_table_pointer_candidates = []
     pickup_flag_store_refs = []
     function_address_refs = []
     indirect_rvas = {x-BASE for x in INDIRECT_TARGETS}
@@ -315,6 +331,11 @@ def run(root, out):
     for idx, (w,) in enumerate(struct.iter_unpack("<I", code)):
         pc = start + idx*4
         dest = direct(w, pc)
+        # LDR/STR Xt unsigned immediate at +F88, no base ownership proof.
+        if w & 0xffc00000 in (0xf9400000, 0xf9000000) and ((w >> 10) & 0xfff)*8 == 0xf88:
+            identity_table_pointer_candidates.append({"site_va": va(pc),
+                "kind": "load" if w & 0x00400000 else "store", "base_register": (w >> 5) & 31,
+                "value_register": w & 31, "context": window(pc, 24, 32)})
         if w & 0x9f000000 == 0x10000000:
             target = adr_address(w, pc)
             if target in indirect_rvas:
@@ -612,8 +633,26 @@ def run(root, out):
         raise ValueError("enqueue bounded classification changed")
     if {r["site_va"] for r in enqueue_rows if r["length_candidate"] == 128} != {"0x025587F4", "0x025595EC"}:
         raise ValueError("128-byte enqueue candidates changed")
+    if not any(x["site_va"] == "0x01DB1A0C" and x["kind"] == "load"
+               for x in identity_table_pointer_candidates):
+        raise ValueError("known identity table pointer load missing")
+    message_caller_windows = []
+    for site, target in MESSAGE_EDGES:
+        instructions = window(site-BASE, 0x100, 0x140)
+        message_caller_windows.append({"site_va": va(site-BASE), "target_va": va(target-BASE),
+            "instructions": instructions, "function_boundary_proven": False})
+    message_handler_evidence = {
+        "direct_edges_verified": len(MESSAGE_EDGES),
+        "caller_windows": message_caller_windows,
+        "identity_table_pointer_candidates": identity_table_pointer_candidates,
+        "identity_table_pointer_writers_complete": False,
+        "staging_record_consumer_source_confirmed": True,
+        "same_enqueue_buffer_proven": False,
+        "network_delivery_proven": False,
+        "limitations": "LDR/STR unsigned immediate offset candidates only; receiver ownership, pointer initialization, table entry writes, and network identity require separate proof."
+    }
     report = {
-        "schema": "acnh303-pickup-xrefs-v12", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v13", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -650,6 +689,7 @@ def run(root, out):
                                            "unresolved": len(enqueue_rows)-sum(length_counts.values()),
                                            "complete_dataflow_proven": False},
         "send_queue_drain_proven": False,
+        "message_handler_evidence": message_handler_evidence,
         "receive_to_action_message_proven": False,
         "raw_value_candidates": raw_value_refs,
         "state_writer_anchors_verified": len(STATE_WRITER_ANCHORS),
@@ -707,6 +747,11 @@ def run(root, out):
                "enqueue_unresolved_length_candidates": len(enqueue_rows)-sum(length_counts.values()),
                "enqueue_distinct_immediate_lengths": len(length_counts),
                "send_queue_drain_proven": False,
+               "message_direct_edges_verified": len(MESSAGE_EDGES),
+               "message_caller_windows": len(message_caller_windows),
+               "identity_pointer_candidates": len(identity_table_pointer_candidates),
+               "identity_pointer_store_candidates": sum(x["kind"] == "store" for x in identity_table_pointer_candidates),
+               "identity_table_pointer_writers_complete": False,
                "receive_to_action_message_proven": False,
                "raw_value_candidates": len(raw_value_refs),
                "state_writer_anchors_verified": len(STATE_WRITER_ANCHORS),
