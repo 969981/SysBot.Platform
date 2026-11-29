@@ -91,23 +91,24 @@ public enum VisitorLifecyclePhase { AwaitBaseline, AwaitArrival, ArrivalTransiti
 public sealed class VisitorLifecycleMonitor
 {
     public VisitorLifecyclePhase Phase{get;private set;}=VisitorLifecyclePhase.AwaitBaseline;
-    public VisitorLifecyclePhase Observe(VisitorRosterEvidence evidence)
+    public VisitorLifecyclePhase Observe(VisitorRosterEvidence evidence)=>Phase=Next(Phase,evidence);
+    internal static VisitorLifecyclePhase Next(VisitorLifecyclePhase phase,VisitorRosterEvidence evidence)
     {
         ArgumentNullException.ThrowIfNull(evidence);
-        if(Phase is VisitorLifecyclePhase.DepartureObserved or VisitorLifecyclePhase.ReconciliationRequired)return Phase;
+        if(phase is VisitorLifecyclePhase.DepartureObserved or VisitorLifecyclePhase.ReconciliationRequired)return phase;
         if(!evidence.Stable||evidence.GuestCount is not (0 or 1)||
             evidence.Scene is not (AcnhSceneState.Overworld or AcnhSceneState.UserArriveLeaving))
-            return Phase=VisitorLifecyclePhase.ReconciliationRequired;
+            return VisitorLifecyclePhase.ReconciliationRequired;
         bool transition=evidence.Scene==AcnhSceneState.UserArriveLeaving, guest=evidence.GuestCount==1;
-        Phase=Phase switch{
+        return phase switch{
             VisitorLifecyclePhase.AwaitBaseline when !transition&&!guest=>VisitorLifecyclePhase.AwaitArrival,
-            VisitorLifecyclePhase.AwaitArrival when !transition&&!guest=>Phase,
+            VisitorLifecyclePhase.AwaitArrival when !transition&&!guest=>phase,
             VisitorLifecyclePhase.AwaitArrival when transition=>VisitorLifecyclePhase.ArrivalTransition,
-            VisitorLifecyclePhase.ArrivalTransition when transition=>Phase,
+            VisitorLifecyclePhase.ArrivalTransition when transition=>phase,
             VisitorLifecyclePhase.ArrivalTransition when guest=>VisitorLifecyclePhase.GuestPresent,
-            VisitorLifecyclePhase.GuestPresent when !transition&&guest=>Phase,
+            VisitorLifecyclePhase.GuestPresent when !transition&&guest=>phase,
             VisitorLifecyclePhase.GuestPresent when transition=>VisitorLifecyclePhase.DepartureTransition,
-            VisitorLifecyclePhase.DepartureTransition when transition=>Phase,
+            VisitorLifecyclePhase.DepartureTransition when transition=>phase,
             VisitorLifecyclePhase.DepartureTransition when !guest=>VisitorLifecyclePhase.DepartureObserved,
             _=>VisitorLifecyclePhase.ReconciliationRequired
         };

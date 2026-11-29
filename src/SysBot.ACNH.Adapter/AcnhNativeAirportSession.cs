@@ -15,6 +15,7 @@ public sealed class AcnhNativeAirportSession : IAsyncDisposable
     private readonly Sbp2FreezeDeviceKey key;
     private readonly SemaphoreSlim gate=new(1,1);
     private bool closed;
+    private readonly Guid visitorSessionId=Guid.NewGuid();
     private AcnhNativeAirportSession(Sbp2SwitchTransport transport,DeviceLifecycleCoordinator.DeviceLifecycleLease device,
         OrderCheckpointStore store,Sbp2DeviceIdentity expected,Sbp2FreezeDeviceKey key)
     {this.transport=transport;this.device=device;this.store=store;this.expected=expected;this.key=key;}
@@ -189,11 +190,16 @@ public sealed class AcnhNativeAirportSession : IAsyncDisposable
         var sceneChain=SafePointerResolver.Snapshot(sceneJumps);
         var rosterChain=SafePointerResolver.Snapshot(rosterJumps);
         int length=VisitorRosterVerifier.ReadLength(rosterStride);
-        return Run(async t=>{
+        return Run(t=>ObserveVisitorCore(sceneChain,rosterChain,rosterStride,length,onlineOffset,codeOffset,expectedCode,hostName,false,t),ct);
+    }
+    private async Task<VisitorRosterEvidence> ObserveVisitorCore(long[] sceneChain,long[] rosterChain,int rosterStride,int length,
+        uint onlineOffset,uint codeOffset,string expectedCode,string hostName,bool tracked,CancellationToken t)
+    {
             var order=store.Load(device.OrderId)??throw new InvalidOperationException("Order missing.");
             if(order.DeviceIdentity!=key.ToString()||order.Checkpoint!=DeliveryCheckpoint.DeliveryInProgress||
                 order.Freeze.State is not (FreezeLeaseState.None or FreezeLeaseState.Released))
                 throw new InvalidOperationException("Explicit delivery stage and resolved freeze required.");
+            if(tracked)order=store.ReserveVisitorObservation(order,visitorSessionId);
             var before=await Check(t).ConfigureAwait(false);
             async Task<string?> Identity(CancellationToken token)=>(await Check(token).ConfigureAwait(false))==before?key.ToString():null;
             var client=new SwitchClient(transport,false);
@@ -205,9 +211,40 @@ public sealed class AcnhNativeAirportSession : IAsyncDisposable
             var result=await reader.ObserveAsync(key.ToString(),expectedCode,hostName,t).ConfigureAwait(false);
             if(store.Load(device.OrderId)!=order||await Identity(t).ConfigureAwait(false)!=key.ToString())
                 throw new IOException("Order or device changed during visitor observation.");
+            t.ThrowIfCancellationRequested();
+            if(tracked)store.RecordVisitorObservation(order,visitorSessionId,order.Visitor!.PendingObservation!.Value,result);
             return result;
-        },ct);
     }
+    public Task<OrderCheckpointRecord> BeginTrackedDeliveryAsync(Guid recipientId,CancellationToken ct=default)
+        =>Run(t=>{
+            t.ThrowIfCancellationRequested();
+            var order=store.Load(device.OrderId)??throw new InvalidOperationException("Order missing.");
+            if(order.DeviceIdentity!=key.ToString())throw new IOException("Order identity changed.");
+            return Task.FromResult(store.BeginTrackedDelivery(order,recipientId,visitorSessionId));
+        },ct);
+    /// <summary>One native observation, persisted before and after I/O. Reopened
+    /// sessions cannot continue the old journal; explicitly quarantine on loss.</summary>
+    public Task<VisitorRosterEvidence> ObserveTrackedVisitorAsync(string buildId,IEnumerable<long> sceneJumps,
+        IEnumerable<long> rosterJumps,int rosterStride,uint onlineOffset,uint codeOffset,string expectedCode,string hostName,
+        CancellationToken ct=default)
+    {
+        if(!string.Equals(buildId,expected.BuildId,StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Exact game build required.");
+        if(onlineOffset==0||codeOffset==0||codeOffset>uint.MaxValue-4||
+            ((ulong)onlineOffset>=codeOffset&&(ulong)onlineOffset<(ulong)codeOffset+5))
+            throw new ArgumentException("Explicit valid Dodo offsets required.");
+        var sceneChain=SafePointerResolver.Snapshot(sceneJumps);
+        var rosterChain=SafePointerResolver.Snapshot(rosterJumps);
+        int length=VisitorRosterVerifier.ReadLength(rosterStride);
+        return Run(t=>ObserveVisitorCore(sceneChain,rosterChain,rosterStride,length,onlineOffset,codeOffset,expectedCode,hostName,true,t),ct);
+    }
+    public Task<OrderCheckpointRecord> CommitTrackedDeliveryAsync(VisitorCompletionReceipt receipt,CancellationToken ct=default)
+        =>Run(t=>{
+            t.ThrowIfCancellationRequested();
+            var order=store.Load(device.OrderId)??throw new InvalidOperationException("Order missing.");
+            if(order.DeviceIdentity!=key.ToString())throw new IOException("Order identity changed.");
+            return Task.FromResult(store.CommitTrackedDelivery(order,visitorSessionId,receipt));
+        },ct);
     public async ValueTask DisposeAsync(){
         await gate.WaitAsync().ConfigureAwait(false);
         try{if(!closed){closed=true;transport.Disconnect();}}finally{gate.Release();}

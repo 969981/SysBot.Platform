@@ -8,7 +8,11 @@ namespace SysBot.ACNH.Adapter;
 public enum FreezeLeaseState { None, AcquirePending, OwnedPaused, ReleasePending, Uncertain, Released }
 public sealed record FreezeLeaseRecord([property:JsonRequired] FreezeLeaseState State,[property:JsonRequired] string? Token);
 public sealed record OrderCheckpointRecord([property:JsonRequired] int Schema,[property:JsonRequired] string OrderId,[property:JsonRequired] string DeviceIdentity,[property:JsonRequired] long Revision,
-    [property:JsonRequired] DeliveryCheckpoint Checkpoint,[property:JsonRequired] int RecoveryAttempts,[property:JsonRequired] FreezeLeaseRecord Freeze,[property:JsonRequired] string Evidence,[property:JsonRequired] DateTimeOffset UpdatedUtc);
+    [property:JsonRequired] DeliveryCheckpoint Checkpoint,[property:JsonRequired] int RecoveryAttempts,[property:JsonRequired] FreezeLeaseRecord Freeze,[property:JsonRequired] string Evidence,[property:JsonRequired] DateTimeOffset UpdatedUtc)
+{
+    // Optional for compatibility with pre-tracking order records.
+    public VisitorLifecycleJournal? Visitor{get;init;}
+}
 
 /// <summary>Local filesystem checkpoint ledger. Exclusive per-order lock and revision CAS.
 /// Flushes temporary file before same-directory rename. No network filesystem, directory fsync,
@@ -127,6 +131,89 @@ public sealed class OrderCheckpointStore
         if(g.Publication!=intent)throw new InvalidOperationException("Publication intent changed.");
         SaveGuard(key,g with{Completed=true,PublicationConfirmed=true},true);
     }
+    /// <summary>Opt-in atomic transition after confirmed publication. Existing legacy
+    /// Advance callers remain compatible but do not gain tracked-delivery guarantees.</summary>
+    public OrderCheckpointRecord BeginTrackedDelivery(OrderCheckpointRecord expected,Guid recipientId,Guid sessionId)
+    {
+        if(recipientId==Guid.Empty||sessionId==Guid.Empty)throw new ArgumentException("Explicit recipient and session required.");
+        string key=Key(expected.OrderId);using var l=Lock(key);
+        var current=Read(key,expected.OrderId)??throw new InvalidOperationException("Order missing.");
+        RequireDialogueOrder(current,expected);
+        var g=ReadGuard(key,current);
+        if(g is not {Completed:true,PublicationConfirmed:true,Publication:{ } publication}||publication.RecipientId!=recipientId||
+            current.Visitor is not null)
+            throw new InvalidOperationException("Confirmed publication for this recipient required.");
+        var journal=new VisitorLifecycleJournal(Guid.NewGuid(),publication.OperationId,recipientId,sessionId,
+            VisitorLifecyclePhase.AwaitBaseline,0,null,null);
+        return SaveVisitor(key,current,journal,DeliveryCheckpoint.DeliveryInProgress,"Tracked delivery started");
+    }
+    private static OrderCheckpointRecord SaveVisitor(string key,OrderCheckpointRecord current,VisitorLifecycleJournal journal,
+        DeliveryCheckpoint checkpoint,string evidence)
+    {
+        var next=current with{Visitor=journal,Checkpoint=checkpoint,Revision=checked(current.Revision+1),
+            Evidence=evidence,UpdatedUtc=DateTimeOffset.UtcNow};
+        Save(key,next,true);return next;
+    }
+    private static VisitorLifecycleJournal RequireVisitor(OrderCheckpointRecord current,OrderCheckpointRecord expected)
+    {
+        if(current!=expected||current.Checkpoint!=DeliveryCheckpoint.DeliveryInProgress||
+            current.Freeze.State is not (FreezeLeaseState.None or FreezeLeaseState.Released)||current.Visitor is not {} j)
+            throw new InvalidOperationException("Tracked order missing, changed or not in progress.");
+        return j;
+    }
+    private static void RequireLiveVisitor(VisitorLifecycleJournal j,Guid sessionId)
+    {
+        if(sessionId==Guid.Empty||j.SessionId!=sessionId||j.Phase==VisitorLifecyclePhase.ReconciliationRequired)
+            throw new InvalidOperationException("Visitor observation continuity lost; reconciliation required.");
+    }
+    public OrderCheckpointRecord ReserveVisitorObservation(OrderCheckpointRecord expected,Guid sessionId)
+    {
+        string key=Key(expected.OrderId);using var l=Lock(key);
+        var current=Read(key,expected.OrderId)??throw new InvalidOperationException("Order missing.");
+        var j=RequireVisitor(current,expected);RequireLiveVisitor(j,sessionId);
+        if(j.PendingObservation.HasValue||j.Phase==VisitorLifecyclePhase.DepartureObserved)
+            throw new InvalidOperationException("Unresolved observation or terminal departure; no new sample.");
+        if(j.Observations>=10000)throw new InvalidOperationException("Observation budget exhausted; reconcile.");
+        return SaveVisitor(key,current,j with{PendingObservation=Guid.NewGuid()},current.Checkpoint,"Visitor observation intent");
+    }
+    public OrderCheckpointRecord RecordVisitorObservation(OrderCheckpointRecord expected,Guid sessionId,Guid observationId,VisitorRosterEvidence evidence)
+    {
+        string key=Key(expected.OrderId);using var l=Lock(key);
+        var current=Read(key,expected.OrderId)??throw new InvalidOperationException("Order missing.");
+        var j=RequireVisitor(current,expected);RequireLiveVisitor(j,sessionId);
+        if(observationId==Guid.Empty||j.PendingObservation!=observationId)
+            throw new InvalidOperationException("Observation intent mismatch.");
+        var phase=VisitorLifecycleMonitor.Next(j.Phase,evidence);
+        return SaveVisitor(key,current,j with{Phase=phase,Observations=checked(j.Observations+1),PendingObservation=null},
+            current.Checkpoint,"Visitor observation recorded");
+    }
+    /// <summary>Explicit quarantine after process/transport loss or missed sampling.
+    /// Never resumes a partial lifecycle or authorizes a new observation.</summary>
+    public OrderCheckpointRecord QuarantineTrackedDelivery(OrderCheckpointRecord expected)
+    {
+        string key=Key(expected.OrderId);using var l=Lock(key);
+        var current=Read(key,expected.OrderId)??throw new InvalidOperationException("Order missing.");
+        var j=RequireVisitor(current,expected);
+        if(j.Phase==VisitorLifecyclePhase.ReconciliationRequired)return current;
+        return SaveVisitor(key,current,j with{Phase=VisitorLifecyclePhase.ReconciliationRequired},current.Checkpoint,"Visitor continuity unresolved");
+    }
+    /// <summary>Trusted downstream assertion only. A receipt must be independently
+    /// persisted and verified by downstream, not manufactured from roster disappearance.</summary>
+    public OrderCheckpointRecord CommitTrackedDelivery(OrderCheckpointRecord expected,Guid sessionId,VisitorCompletionReceipt receipt)
+    {
+        ArgumentNullException.ThrowIfNull(receipt);
+        string key=Key(expected.OrderId);using var l=Lock(key);
+        var current=Read(key,expected.OrderId)??throw new InvalidOperationException("Order missing.");
+        var j=RequireVisitor(current,expected);RequireLiveVisitor(j,sessionId);
+        var g=ReadGuard(key,current);
+        if(g is not {Completed:true,PublicationConfirmed:true,Publication:{ } publication}||
+            publication.OperationId!=j.PublicationId||publication.RecipientId!=j.RecipientId||
+            j.Phase!=VisitorLifecyclePhase.DepartureObserved||j.PendingObservation.HasValue||
+            receipt.ReceiptId==Guid.Empty||receipt.TrackingId!=j.TrackingId||receipt.PublicationId!=j.PublicationId||
+            receipt.RecipientId!=j.RecipientId||!receipt.IdentityVerified||!receipt.CollectionVerified||!receipt.CompletionNotificationConfirmed)
+            throw new InvalidOperationException("Independent recipient, collection and completion receipt required.");
+        return SaveVisitor(key,current,j with{CompletionReceiptId=receipt.ReceiptId},DeliveryCheckpoint.DeliveryCommitted,"Downstream completion receipt confirmed");
+    }
     private static readonly JsonSerializerOptions Json=new(){
         WriteIndented=true,UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow,
         Converters={new JsonStringEnumConverter(allowIntegerValues:false)}
@@ -153,6 +240,17 @@ public sealed class OrderCheckpointStore
         Text(r.OrderId,256,"order ID");Text(r.DeviceIdentity,256,"device identity");Text(r.Evidence,1024,"evidence");
         if(r.Freeze.State==FreezeLeaseState.None){if(r.Freeze.Token!=null)throw new InvalidDataException("Unexpected freeze token.");}
         else if(!Guid.TryParseExact(r.Freeze.Token,"N",out _))throw new InvalidDataException("Missing freeze token.");
+        if(r.Visitor is {} j){
+            if(j.TrackingId==Guid.Empty||j.PublicationId==Guid.Empty||j.RecipientId==Guid.Empty||j.SessionId==Guid.Empty||
+                !Enum.IsDefined(j.Phase)||j.Observations is <0 or >10000||j.PendingObservation==Guid.Empty||
+                j.CompletionReceiptId==Guid.Empty||r.Checkpoint is not (DeliveryCheckpoint.DeliveryInProgress or DeliveryCheckpoint.DeliveryCommitted)||
+                r.Freeze.State is not (FreezeLeaseState.None or FreezeLeaseState.Released)||
+                (j.Phase==VisitorLifecyclePhase.AwaitBaseline&&j.Observations!=0)||
+                (j.Phase==VisitorLifecyclePhase.DepartureObserved&&(j.Observations<5||j.PendingObservation.HasValue))||
+                (j.CompletionReceiptId.HasValue!=(r.Checkpoint==DeliveryCheckpoint.DeliveryCommitted))||
+                (j.CompletionReceiptId.HasValue&&j.Phase!=VisitorLifecyclePhase.DepartureObserved))
+                throw new InvalidDataException("Invalid tracked visitor lifecycle.");
+        }
     }
     private static OrderCheckpointRecord? Read(string key,string id)
     {
@@ -195,6 +293,7 @@ public sealed class OrderCheckpointStore
         if(old.Revision!=revision||old.DeviceIdentity!=deviceIdentity)throw new InvalidOperationException("Checkpoint revision or device identity mismatch.");
         if(ReadGuard(key,old) is {Completed:false})
             throw new InvalidOperationException("Active dialogue guard; reconcile and verify Dodo before changing checkpoint.");
+        if(old.Visitor is not null)throw new InvalidOperationException("Tracked delivery requires dedicated observation or completion receipt API.");
         var next=update(old) with{Revision=checked(old.Revision+1),Evidence=evidence,UpdatedUtc=DateTimeOffset.UtcNow};
         Save(key,next,true);return next;
     }
