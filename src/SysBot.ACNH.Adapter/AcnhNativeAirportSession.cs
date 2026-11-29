@@ -19,6 +19,9 @@ public sealed class AcnhNativeAirportSession : IAsyncDisposable
     private Sbp2FreezeIdentity? visitorIdentity;
     // Secrets remain ephemeral. Do not serialize or log these fields.
     private string? visitorExpectedCode,visitorHostName,visitorProfileHash;
+    private long[]? visitorSceneChain;
+    private uint visitorOnlineOffset,visitorCodeOffset;
+    private DropSnapshotProfile? dropSnapshotProfile;
     private AcnhNativeAirportSession(Sbp2SwitchTransport transport,DeviceLifecycleCoordinator.DeviceLifecycleLease device,
         OrderCheckpointStore store,Sbp2DeviceIdentity expected,Sbp2FreezeDeviceKey key)
     {this.transport=transport;this.device=device;this.store=store;this.expected=expected;this.key=key;}
@@ -210,6 +213,7 @@ public sealed class AcnhNativeAirportSession : IAsyncDisposable
                     System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new{sceneChain,rosterChain,rosterStride,onlineOffset,codeOffset})));
                 if(visitorProfileHash is null){
                     visitorProfileHash=profileHash;visitorExpectedCode=expectedCode;visitorHostName=hostName;
+                    visitorSceneChain=sceneChain.ToArray();visitorOnlineOffset=onlineOffset;visitorCodeOffset=codeOffset;
                 }else if(visitorProfileHash!=profileHash||visitorExpectedCode!=expectedCode||visitorHostName!=hostName)
                     throw new InvalidOperationException("Tracked visitor profile changed; reconcile.");
                 order=store.ReserveVisitorObservation(order,visitorSessionId);
@@ -286,6 +290,46 @@ public sealed class AcnhNativeAirportSession : IAsyncDisposable
                 throw new IOException("Tracked visitor device or generation changed.");
             return store.CommitTrackedDelivery(order,visitorSessionId,receipt);
         },ct);
+    /// <summary>Read-only bounded snapshot within the same tracked visitor lifetime.
+    /// Stable byte evidence only; no automatic receipt acceptance, no freeze isolation
+    /// claim and no verification of actual visitor identity or collection.</summary>
+    public Task<DropNativeSnapshot> CaptureDropSnapshotAsync(DropSnapshotProfile profile,CancellationToken ct=default)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        if(!string.Equals(profile.BuildId,expected.BuildId,StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Exact game build required.");
+        return Run(async t=>{
+            var order=store.Load(device.OrderId)??throw new InvalidOperationException("Order missing.");
+            var j=order.Visitor;
+            if(order.DeviceIdentity!=key.ToString()||order.Checkpoint!=DeliveryCheckpoint.DeliveryInProgress||
+                order.Freeze.State is not (FreezeLeaseState.None or FreezeLeaseState.Released)||
+                j is null||j.SessionId!=visitorSessionId||j.Phase!=VisitorLifecyclePhase.GuestPresent||
+                j.PendingObservation.HasValue||j.DropBatch is not {} batch||batch.Phase==DropBatchPhase.CollectionConfirmed||
+                visitorIdentity is null||visitorSceneChain is null||visitorExpectedCode is null)
+                throw new InvalidOperationException("Active tracked guest/drop observation required.");
+            profile.Validate(visitorOnlineOffset,visitorCodeOffset);
+            if(transport.Negotiated is not {} n||(uint)profile.FieldBytes>n.MaxPayload||DropSnapshotVerifier.InventoryBytes>n.MaxPayload)
+                throw new NotSupportedException("Snapshot exceeds negotiated read limit.");
+            if(dropSnapshotProfile is not null&&dropSnapshotProfile!=profile)
+                throw new InvalidOperationException("Drop snapshot profile changed.");
+            dropSnapshotProfile=profile;
+            var before=await Check(t).ConfigureAwait(false);
+            if(before!=visitorIdentity)throw new IOException("Visitor identity changed.");
+            async Task<string?> Identity(CancellationToken token)=>(await Check(token).ConfigureAwait(false))==before?key.ToString():null;
+            Task<byte[]> Heap(uint offset,uint length,CancellationToken token)=>transport.ReadAsync(Sbp2Command.ReadHeap,
+                Sbp2PayloadCodec.EncodeRead(Sbp2MemoryBase.Heap,new(offset,length)),token);
+            var verifier=new DodoSessionVerifier(Identity,token=>Heap(visitorOnlineOffset,1,token),token=>Heap(visitorCodeOffset,5,token));
+            var scene=new SceneStateReader(new SwitchClient(transport,false),visitorSceneChain,maxAttempts:1);
+            var reader=new DropNativeSnapshotReader(async token=>(await verifier.VerifyAsync(key.ToString(),visitorExpectedCode,token).ConfigureAwait(false)).Verified,
+                async token=>(await scene.ReadAsync(token).ConfigureAwait(false)).State,
+                token=>Heap(profile.FieldOffset,(uint)profile.FieldBytes,token),
+                token=>Heap(profile.InventoryOffset,DropSnapshotVerifier.InventoryBytes,token));
+            var sample=await reader.ReadAsync(profile.FieldBytes,t).ConfigureAwait(false);
+            if(store.Load(device.OrderId)!=order||await Identity(t).ConfigureAwait(false)!=key.ToString())
+                throw new IOException("Order or device changed during drop snapshot.");
+            t.ThrowIfCancellationRequested();return new DropNativeSnapshot(j,order.Revision,profile,sample.Field,sample.Inventory);
+        },ct);
+    }
     public async ValueTask DisposeAsync(){
         await gate.WaitAsync().ConfigureAwait(false);
         try{if(!closed){closed=true;transport.Disconnect();}}finally{gate.Release();}
