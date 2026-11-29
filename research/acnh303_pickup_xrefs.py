@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Read-only, pinned ACNH 3.0.3 pickup research. No runtime hooks or offsets emitted."""
 import argparse
+import csv
+import re
 import collections
 import hashlib
 import json
@@ -68,13 +70,17 @@ TARGETS = {
     0x02372864: "actor_action_context_set_if_changed",
     0x03EBB160: "action_state_transition",
     0x03EBAF40: "action_label_registration",
+    0x02387054: "player_action_registration",
+    0x03EBB268: "action_state_tick",
+    0x03EBB114: "action_state_reset_to_default",
+    0x03EBAE78: "action_state_dispose",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x02582D8C, 0x02583354, 0x012E5870, 0x022C0670,
          0x02582A24, 0x025830C0, 0x02669DE0, 0x02669CC0, 0x026EEC4C, 0x02582FE0,
          0x0250B360, 0x0277DA10, 0x02649BF0, 0x012E5AF4, 0x012E5E20,
          0x011F3520, 0x01A50CB0, 0x011F3880, 0x022C1A90, 0x022C04E0, 0x022C0370, 0x0122A4E0, 0x02328B10,
-         0x022C2B40, 0x022C2CD0, 0x022C6780, 0x022C6A80, 0x022AB010, 0x022C5084, 0x022C5210, 0x022C4210, 0x0239324C, 0x02393130, 0x02372704, 0x02372864, 0x03EBB160, 0x03EBAF40)
+         0x022C2B40, 0x022C2CD0, 0x022C6780, 0x022C6A80, 0x022AB010, 0x022C5084, 0x022C5210, 0x022C4210, 0x0239324C, 0x02393130, 0x02372704, 0x02372864, 0x03EBB160, 0x03EBAF40, 0x02387054, 0x03EBB268, 0x03EBB114, 0x03EBAE78)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -193,7 +199,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 57 and len(FOCUS) == 43 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 61 and len(FOCUS) == 47 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -389,8 +395,86 @@ def run(root, out):
             data = p.read_bytes()
             source_refs.append({"va": va(address-BASE), "path": str(p.relative_to(root)),
                                 "sha256": sha(data), "bytes": len(data)})
+    # Pinned decompiler names and callback fields, independently checked against
+    # the 329-name-call cluster. The stores follow each name call, NOT the W1
+    # value loaded early for the next call in the pipelined registration code.
+    registration_path = root / "derived/3.0.3/ghidra12.2/c/70/02387054.c"
+    registration_text = registration_path.read_text(encoding="utf-8")
+    name_pattern = r'pcStack_38 = "([^"]+)";\s*local_40 = puVar1;\s*FUN_03ebaf40\([^;]*?,(0x[0-9a-f]+|\d+),&local_40\);'
+    names = list(re.finditer(name_pattern, registration_text))
+    name_sites = [int(e["site_va"], 16) for e in inbound[0x03EBAF40-BASE]
+                  if 0x02387094 <= int(e["site_va"], 16) <= 0x0238F084 and e["kind"] == "BL"]
+    if len(names) != 329 or len(name_sites) != 329:
+        raise ValueError("player registration count changed")
+    action_rows = []
+    for i, match in enumerate(names):
+        action_id = int(match[2], 0)
+        if action_id != i:
+            raise ValueError("non-contiguous player action IDs")
+        block = registration_text[match.end():names[i+1].start() if i+1 < len(names) else len(registration_text)]
+        callbacks = {}
+        for n in (2, 4, 6):
+            m = re.search(rf'puVar4\[{n}\] = &?(?:FUN|LAB)_([0-9a-f]+);', block)
+            if m is None:
+                raise ValueError(f"missing callback {n} for action {i:#x}")
+            callbacks[n*8] = int(m[1], 16)
+        site = name_sites[i]
+        # Cross-check exact original string bytes from adjacent code address construction.
+        name_bytes = match[1].encode("utf-8") + b"\x00"
+        name_address_candidates = []
+        for pc in range(site-BASE-0x24, site-BASE-4, 4):
+            pair = struct.unpack_from("<II", code, pc-start)
+            address = adjacent_address(*pair, pc)
+            if address is None:
+                continue
+            try:
+                if raw(address, len(name_bytes)) == name_bytes:
+                    name_address_candidates.append(va(address))
+            except ValueError:
+                pass
+        # Search for address construction in the row's own registration block.
+        # This is a local materialization check, not a generic dataflow proof.
+        lo = site-BASE+4
+        hi = (name_sites[i+1] if i+1 < len(name_sites) else 0x0238F0E0)-BASE
+        materialized = set()
+        for pc in range(lo, hi, 4):
+            word = struct.unpack_from("<I", code, pc-start)[0]
+            address = adr_address(word, pc)
+            if address is not None:
+                materialized.add(address+BASE)
+            if pc+8 <= hi:
+                address = adjacent_address(word, struct.unpack_from("<I", code, pc-start+4)[0], pc)
+                if address is not None:
+                    materialized.add(address+BASE)
+        action_rows.append({"id": i, "id_hex": hex(i), "name": match[1],
+                            "name_call_va": va(site-BASE),
+                            "callback_10": va(callbacks[16]-BASE),
+                            "callback_20": va(callbacks[32]-BASE),
+                            "callback_30": va(callbacks[48]-BASE),
+                            "name_string_candidates": name_address_candidates,
+                            "callback_address_matches": sum(a in materialized for a in callbacks.values()),
+                            "runtime_verified": False})
+    assert action_rows[0x23]["name"] == "State::cPickup"
+    assert action_rows[0x23]["callback_30"] == "0x02393130"
+    assert action_rows[0x24]["name"] == "State::cPickupGetDemo"
+    assert action_rows[0x24]["callback_20"] == "0x0239324C"
+    for i in (0x23, 0x24):
+        if not action_rows[i]["name_string_candidates"] or action_rows[i]["callback_address_matches"] != 3:
+            raise ValueError("pickup registration byte cross-check failed")
+    # The common entry object pointer is distinct from the stored member
+    # callbacks. Recover relocation evidence for its first three slots.
+    adapter_slots = []
+    for offset in (0, 8, 16):
+        slot = 0x04A80828 - BASE + offset
+        row = rel.get(slot)
+        raw_word = struct.unpack("<Q", raw(slot, 8))[0]
+        candidate = relative_target(row) if row is not None else None
+        adapter_slots.append({"slot_va": va(slot), "raw_word": hex(raw_word),
+                              "relocation": row, "relative_target_va": va(candidate) if candidate is not None else None,
+                              "target_in_text": candidate is not None and start <= candidate < end,
+                              "target_instructions": window(candidate, 0, 0x80) if candidate is not None and start <= candidate < end else []})
     report = {
-        "schema": "acnh303-pickup-xrefs-v8", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v9", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -416,6 +500,8 @@ def run(root, out):
         "registration_windows": registration_windows,
         "registration_anchors_verified": len(REGISTRATION_ANCHORS),
         "registration_address_store_proven": True,
+        "player_action_registry": action_rows,
+        "player_action_adapter_slots": adapter_slots,
         "raw_value_candidates": raw_value_refs,
         "state_writer_anchors_verified": len(STATE_WRITER_ANCHORS),
         "actor_source_anchors_verified": len(ACTOR_SOURCE_ANCHORS),
@@ -425,6 +511,10 @@ def run(root, out):
         "limitations": "Direct B/BL only; bounded linear windows may cross functions; stores and calls do not prove reachability, actor identity, mutation ownership, synchronization or persistence."
     }
     out.mkdir(parents=True, exist_ok=True)
+    with (out/"player_action_registry.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(action_rows[0]))
+        writer.writeheader()
+        writer.writerows(action_rows)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     summary = {"matched_text_bytes": len(code), "targets": len(targets),
                "direct_branch_candidates": sum(map(len, inbound.values())),
@@ -448,6 +538,10 @@ def run(root, out):
                "setter_argument_counts": dict(collections.Counter(x["argument_kind"] for x in setter_evidence)),
                "registration_anchors_verified": len(REGISTRATION_ANCHORS),
                "registration_address_store_proven": True,
+               "player_action_registry_count": len(action_rows),
+               "player_action_name_byte_matches": sum(bool(x["name_string_candidates"]) for x in action_rows),
+               "player_action_callback_address_matches": sum(x["callback_address_matches"] for x in action_rows),
+               "player_action_adapter_relocation_count": sum(x["relocation"] is not None for x in adapter_slots),
                "raw_value_candidates": len(raw_value_refs),
                "state_writer_anchors_verified": len(STATE_WRITER_ANCHORS),
                "actor_source_anchors_verified": len(ACTOR_SOURCE_ANCHORS),
