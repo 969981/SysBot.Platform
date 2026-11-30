@@ -209,6 +209,8 @@ TARGETS = {
     0x01393458: "field_action_slot_consumer",
     0x01394E84: "field_action_result_consumer",
     0x01394338: "field_action_slot_bind_and_state_register",
+    0x01391F64: "field_action_classification_writer",
+    0x01396898: "field_action_business_handler_dispatch",
     0x007F1330: "transfer_small_data_consumer",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
@@ -235,7 +237,7 @@ FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x0251D928, 0x0235AD50, 0x02543394, 0x02543510, 0x0254410C, 0x02543DDC, 0x02544858, 0x0242B478, 0x0242B9E8,
          0x027FA2DC, 0x0277B494, 0x027FB5C0, 0x027FB8E0, 0x02674F70, 0x01AF4104, 0x0369FE54, 0x036A0730, 0x02648C90,
          0x022BAF28, 0x022BBADC, 0x022BB6DC, 0x01392F28, 0x01398524, 0x01395654, 0x013925C4,
-         0x01391D70, 0x013922F4, 0x01392498, 0x0139208C, 0x0139534C, 0x01394080, 0x01393C20, 0x01393458, 0x01394E84, 0x01394338)
+         0x01391D70, 0x013922F4, 0x01392498, 0x0139208C, 0x0139534C, 0x01394080, 0x01393C20, 0x01393458, 0x01394E84, 0x01394338, 0x01391F64, 0x01396898)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -413,7 +415,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 197 and len(FOCUS) == 183 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 199 and len(FOCUS) == 185 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -2038,6 +2040,65 @@ def run(root, out):
         "factory_callsite_reachability_reverified":False,
         "group_zero_runtime_selection_proven":False,
         "group_zero_exact_wire_length_proven":False})
+    # V38: pin the exact six two-instruction accessor bodies from V37.
+    # These prove group-zero type-specific lengths, not every ID108 payload.
+    field_wire_rows = []
+    for role,object_size,wire_size,business_offset,accessors in (
+        ("selector_zero",0x38,0x30,0x10,(
+            (0x28,0x013AC148,"00400091c0035fd6"),
+            (0x30,0x013AC150,"00068052c0035fd6"),
+            (0x38,0x013AC158,"00200091c0035fd6"))),
+        ("selector_one",0x30,0x28,0xc,(
+            (0x28,0x013AC360,"00300091c0035fd6"),
+            (0x30,0x013AC368,"00058052c0035fd6"),
+            (0x38,0x013AC370,"00200091c0035fd6")))):
+        for offset,target,body_hex in accessors:
+            row = next(r for r in group_zero_type_rows if r["object_role"]==role and r["virtual_offset"]==offset)
+            assert row["slot"]["target_va"] == va(target-BASE)
+            assert raw(target-BASE,8) == bytes.fromhex(body_hex)
+        assert object_size == wire_size+8
+        field_wire_rows.append({"object_role":role,"object_size":object_size,"wire_size":wire_size,
+            "wire_pointer_object_offset":8,"business_pointer_object_offset":business_offset,
+            "business_pointer_wire_offset":business_offset-8,"business_size":object_size-business_offset,
+            "runtime_verified":False})
+    class_source = pinned_source(0x01391F64)
+    assert all(n in class_source for n in ("*(long **)(param_1 + 0x28)",
+        "*(undefined1 *)((long)puVar10 + 0x19) = param_2;",
+        "*(byte *)((long)puVar10 + 0x27) = bVar9;",
+        "if (7 < bVar9)"))
+    dispatch_source = pinned_source(0x01396898)
+    assert all(n in dispatch_source for n in ("*(long **)(param_1 + 0x90)",
+        "*(long **)(param_1 + 0x58)","local_34 = 2;",
+        "if (*(short *)PTR_DAT_04bb6298 != sVar4)","local_34 = 3;",
+        "(&DAT_04175390)[(ulong)uVar3 * 2]"))
+    # Confirm the five 16-byte dispatch records against original ELF data.
+    field_handler_dispatch_rows = []
+    for i in range(5):
+        site = 0x04175390+i*16
+        offset,companion = struct.unpack("<QQ",raw(site-BASE,16))
+        assert offset == 0x20+i*8 and companion == 1
+        target = resolve_slot(0x04A7EA18+offset)
+        field_handler_dispatch_rows.append({"classification":i,"table_va":va(site-BASE),
+            "virtual_offset":offset,"companion_word":companion,
+            "group_zero_target_va":target["target_va"],"runtime_verified":False})
+    # Layout: selector zero business pointer = object+10 = wire+8.
+    # Callback reads business+9 = object+19 = wire+11.
+    # Selector one producer writes a 36-byte record at object+c = wire+4.
+    field_wire_fields = [
+        {"selector":-1,"wire_offset":0,"size":3,"meaning":"three_level_action_indices"},
+        {"selector":-1,"wire_offset":3,"size":1,"meaning":"message_object_selector"},
+        {"selector":0,"wire_offset":0x11,"size":1,"meaning":"business_callback_class"},
+        {"selector":0,"wire_offset":0x1f,"size":1,"meaning":"clamped_player_slot_candidate"},
+        {"selector":1,"wire_offset":4,"size":36,"meaning":"type_specific_field_record"}]
+    for row in field_wire_fields:
+        row["runtime_verified"] = False
+    transport.update({"group_zero_exact_wire_length_proven":True,
+        "group_zero_wire_rows":field_wire_rows,"group_zero_wire_fields":field_wire_fields,
+        "group_zero_wire_accessor_bytes_verified":48,
+        "field_handler_dispatch_rows":field_handler_dispatch_rows,
+        "business_class_writer_va":"0x01391F64","business_handler_dispatch_va":"0x01396898",
+        "group_zero_all_message_ids_proven":False,
+        "group_zero_full_serialization_schema_proven":False})
     if len(handler_rows) != 7:
         raise ValueError("handler descriptor count mismatch")
     if len(extension_append_rows) != 7:
@@ -2088,7 +2149,7 @@ def run(root, out):
             raise ValueError("pending alias candidate mismatch")
         pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v37", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v38", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -2292,6 +2353,14 @@ def run(root, out):
         writer = csv.DictWriter(f,fieldnames=list(factory_site_rows[0]))
         writer.writeheader()
         writer.writerows(factory_site_rows)
+    with (out/"player_field_group_zero_wire_layout.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f,fieldnames=list(field_wire_rows[0]))
+        writer.writeheader()
+        writer.writerows(field_wire_rows)
+    with (out/"player_field_handler_dispatch.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f,fieldnames=list(field_handler_dispatch_rows[0]))
+        writer.writeheader()
+        writer.writerows(field_handler_dispatch_rows)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     summary = {"matched_text_bytes": len(code), "targets": len(targets),
                "direct_branch_candidates": sum(map(len, inbound.values())),
