@@ -271,6 +271,13 @@ TARGETS = {
     0x0027147C: "identity_index_key_match_consumer",
     0x002753D0: "identity_record_query_state_consumer",
     0x0389FA60: "identity_key_query_transport_consumer",
+    0x0387C92C: "root60_conditional_key_getter",
+    0x00223668: "identity_result_gate",
+    0x0029B330: "identity_state_classification",
+    0x0029BF00: "identity_alternate_key_getter",
+    0x002950B4: "identity_key_pair_writer",
+    0x002610A0: "identity_key_lookup",
+    0x002B43EC: "identity_descriptor_key_accessor",
     0x007F1330: "transfer_small_data_consumer",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
@@ -297,7 +304,7 @@ FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x0251D928, 0x0235AD50, 0x02543394, 0x02543510, 0x0254410C, 0x02543DDC, 0x02544858, 0x0242B478, 0x0242B9E8,
          0x027FA2DC, 0x0277B494, 0x027FB5C0, 0x027FB8E0, 0x02674F70, 0x01AF4104, 0x0369FE54, 0x036A0730, 0x02648C90,
          0x022BAF28, 0x022BBADC, 0x022BB6DC, 0x01392F28, 0x01398524, 0x01395654, 0x013925C4,
-         0x01391D70, 0x013922F4, 0x01392498, 0x0139208C, 0x0139534C, 0x01394080, 0x01393C20, 0x01393458, 0x01394E84, 0x01394338, 0x01391F64, 0x01396898, 0x022C8834, 0x022C89E0, 0x01A4F4BC, 0x026EED64, 0x02581B00, 0x02581A1C, 0x0250A6B0, 0x02509B80, 0x0250A000, 0x0250B014, 0x02582400, 0x00825CA0, 0x00824BE0, 0x00826090, 0x008134E0, 0x00813330, 0x00812DC0, 0x008122F0, 0x01C94F70, 0x01CAB2E0, 0x01DB0670, 0x0387E200, 0x0389DA58, 0x0388AB80, 0x038847A0, 0x0388D4F0, 0x0388DBE0, 0x0388DE70, 0x0388F4F0, 0x0388E130, 0x03894040, 0x038987C0, 0x038930B0, 0x0388EE40, 0x0388EAA0, 0x0388F180, 0x03883BA0, 0x0387EE00, 0x0387E7E0, 0x0387F604, 0x0387EF10, 0x03883970, 0x0389F3B8, 0x0388C7B0, 0x0389F540, 0x0389F100, 0x0389F20C, 0x0388E250, 0x0388F7A0, 0x0388F840, 0x03885A70, 0x0389EC60, 0x03887CA0, 0x03887EC0, 0x038880B0, 0x038882A0, 0x002BA790, 0x0027147C, 0x002753D0, 0x0389FA60)
+         0x01391D70, 0x013922F4, 0x01392498, 0x0139208C, 0x0139534C, 0x01394080, 0x01393C20, 0x01393458, 0x01394E84, 0x01394338, 0x01391F64, 0x01396898, 0x022C8834, 0x022C89E0, 0x01A4F4BC, 0x026EED64, 0x02581B00, 0x02581A1C, 0x0250A6B0, 0x02509B80, 0x0250A000, 0x0250B014, 0x02582400, 0x00825CA0, 0x00824BE0, 0x00826090, 0x008134E0, 0x00813330, 0x00812DC0, 0x008122F0, 0x01C94F70, 0x01CAB2E0, 0x01DB0670, 0x0387E200, 0x0389DA58, 0x0388AB80, 0x038847A0, 0x0388D4F0, 0x0388DBE0, 0x0388DE70, 0x0388F4F0, 0x0388E130, 0x03894040, 0x038987C0, 0x038930B0, 0x0388EE40, 0x0388EAA0, 0x0388F180, 0x03883BA0, 0x0387EE00, 0x0387E7E0, 0x0387F604, 0x0387EF10, 0x03883970, 0x0389F3B8, 0x0388C7B0, 0x0389F540, 0x0389F100, 0x0389F20C, 0x0388E250, 0x0388F7A0, 0x0388F840, 0x03885A70, 0x0389EC60, 0x03887CA0, 0x03887EC0, 0x038880B0, 0x038882A0, 0x002BA790, 0x0027147C, 0x002753D0, 0x0389FA60, 0x0387C92C, 0x00223668, 0x0029B330, 0x0029BF00, 0x002950B4, 0x002610A0, 0x002B43EC)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -475,7 +482,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 259 and len(FOCUS) == 245 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 266 and len(FOCUS) == 252 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -3103,6 +3110,63 @@ def run(root, out):
         "root60_intermediate":root60_intermediate["target_va"],"root60_key_slot":root60_key_slot["target_va"],
         "root60_slots":[{k:r[k] for k in ("offset","target_va","target_in_text")} for r in root60_slots],
         "getter_prefix":root60_key_getter_body[:16]},sort_keys=True))
+    # V58: verified V57 artifact and source-backed writers of second Key fields.
+    assert identity_global["target_va"]=="0x04C61168"
+    assert root60_intermediate["target_va"]=="0x04B600C0"
+    assert root60_key_slot["target_va"]=="0x0387C92C"
+    assert sum(r["target_in_text"] for r in root60_slots)==18
+    for address,expected in ((0x0387C93C,"339f0090"),(0x0387C940,"73223d91"),
+        (0x0387C944,"680240f9"),(0x0387C948,"480100b4"),(0x0387C94C,"089f00f0"),
+        (0x0387C950,"08c12e91"),(0x0387C954,"000140f9"),(0x0387C95C,"439b2697"),
+        (0x0387C960,"e80340b9"),(0x0387C964,"a8000034"),(0x0387C970,"e0031faa"),
+        (0x0387C97C,"6d7a2897"),(0x0387C988,"1f0d0071"),(0x0387C98C,"a1000054"),
+        (0x0387C99C,"597d2817"),(0x0387C9A0,"007c40f9"),(0x0387C9B0,"c0035fd6")):
+        actual=code[address-BASE-start:address-BASE-start+4].hex()
+        assert actual==expected, f"V58 anchor {address:#x}: {actual} != {expected}"
+    for address,needles in (
+        (0x00223668, ("FUN_002296c4(param_1,param_2 + 0x4c)",)),
+        (0x0029B330, ("*(int *)(param_1 + 0xd8) - 2U < 6", "*(int *)(param_1 + 0xd4) + -1",)),
+        (0x0029BF00, ("*(long *)(param_1 + 0x70) != 0", "*(undefined8 *)(param_1 + 0x100)",)),
+        (0x002950B4, ("*(long *)PTR_DAT_04bcb8b8", "FUN_002610a0(&local_f0,uVar11,local_e0,uVar10)", "*(undefined8 *)(lVar14 + 0x100) = 0", "*(long *)(lVar14 + 0xf8) = local_e0[0]", "*(long *)(lVar14 + 0x100) = local_e0[0]", "FUN_0029c5b4(lVar14,2)",)),
+        (0x002610A0, ("*(long *)(lVar2 + 0x10) != param_4", "*param_3 = *(undefined8 *)(lVar2 + 0x10)", "param_3[1] = uVar1", "*(undefined8 *)(lVar2 + 0x18)",)),
+        (0x002B43EC, ("return *(undefined8 *)(param_1 + 0x68);",)),
+    ):
+        source=pinned_source(address)
+        for needle in needles:
+            assert needle in source, f"V58 source {address:#x}: {needle}"
+    root60_session_global=resolve_slot(0x04BCB8B8)
+    root60_gate_global=resolve_slot(0x04BCB8C0)
+    assert root60_session_global["target_va"]=="0x04C60F48"
+    assert root60_gate_global["target_va"]=="0x04C5FBB0"
+    root60_return_rows=[
+        {"site_va":"0x0387C970","condition":"global null","source":"zero"},
+        {"site_va":"0x0387C9A0","condition":"result nonzero or classified state != 3","source":"session+0xf8"},
+        {"site_va":"0x0387C99C","condition":"result zero and classified state == 3","source":"0029bf00: session+0x100 if +0x70 nonnull else zero"}]
+    root60_writer_rows=[
+        {"entry_va":"0x002950B4","field":"0xf8","value_source":"local_e0[0] from 002610a0 lookup","condition":"changed ordinary key"},
+        {"entry_va":"0x002950B4","field":"0x100","value_source":"local_e0[0] from 002610a0 lookup","condition":"alternate branch"},
+        {"entry_va":"0x002950B4","field":"0x100","value_source":"zero","condition":"state+0x90 is 9 or 10"}]
+    root60_lookup_rows=[
+        {"entry_va":"0x002B43EC","operation":"descriptor+0x68 key read"},
+        {"entry_va":"0x002610A0","operation":"list node+0x10 equality with requested key, returns +0x10/+0x18 pair"},
+        {"entry_va":"0x002950B4","operation":"successful lookup feeds ordinary or alternate key field"}]
+    for row in root60_return_rows+root60_writer_rows+root60_lookup_rows: row["runtime_verified"]=False
+    key_writer_body=window(0x002950B4-BASE,0,0x700)
+    key_writer_store_candidates=[]
+    for ins in key_writer_body:
+        decoded=scalar_unsigned_store(int.from_bytes(bytes.fromhex(ins["bytes"]),"little"))
+        if decoded is not None and decoded[0] in (0xf8,0x100):
+            key_writer_store_candidates.append({"site_va":ins["va"],"bytes":ins["bytes"],"operands":ins["operands_rva"],
+                "offset":hex(decoded[0]),"base_register":decoded[2],"object_provenance_proven":False})
+    transport.update({"network_root60_key_getter_static_verified":True,
+        "network_root60_session_global":root60_session_global,"network_root60_gate_global":root60_gate_global,
+        "network_root60_return_rows":root60_return_rows,"network_root60_writer_rows":root60_writer_rows,
+        "network_root60_lookup_rows":root60_lookup_rows,"network_root60_writer_body":key_writer_body,
+        "network_root60_writer_store_candidates":key_writer_store_candidates,
+        "network_root60_key_pair_source_writer_confirmed":True,
+        "network_root60_original_key_generator_proven":False})
+    print("V58 key pair writer summary:",json.dumps({"session":root60_session_global["target_va"],
+        "gate":root60_gate_global["target_va"],"stores":key_writer_store_candidates},sort_keys=True))
     if len(handler_rows) != 7:
         raise ValueError("handler descriptor count mismatch")
     if len(extension_append_rows) != 7:
@@ -3153,7 +3217,7 @@ def run(root, out):
             raise ValueError("pending alias candidate mismatch")
         pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v57", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v58", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -3509,6 +3573,14 @@ def run(root, out):
         ("network_identity_consumers.csv",identity_consumer_rows,list(identity_consumer_rows[0]))):
         with (out/filename).open("w",encoding="utf-8",newline="") as f:
             writer=csv.DictWriter(f,fieldnames=fields,extrasaction="ignore")
+            writer.writeheader()
+            writer.writerows(rows)
+    for filename,rows in (
+        ("network_root60_key_return_paths.csv",root60_return_rows),
+        ("network_root60_key_writers.csv",root60_writer_rows),
+        ("network_root60_key_lookup_chain.csv",root60_lookup_rows)):
+        with (out/filename).open("w",encoding="utf-8",newline="") as f:
+            writer=csv.DictWriter(f,fieldnames=list(rows[0]))
             writer.writeheader()
             writer.writerows(rows)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
