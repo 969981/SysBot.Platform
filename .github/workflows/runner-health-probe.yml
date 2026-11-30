@@ -1,0 +1,17 @@
+name: Isolated runner health probe
+on:
+  push:
+    branches: [ci/runner-health-20261130]
+    paths: ['.github/workflows/runner-health-probe.yml']
+permissions: {}
+jobs:
+  ubuntu-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "Linux runner reached execution"
+  windows-probe:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - run: Write-Output "Windows runner reached execution"
