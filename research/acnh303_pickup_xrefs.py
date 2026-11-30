@@ -168,6 +168,9 @@ TARGETS = {
     0x0264E8E0: "pro_design_object_lookup",
     0x00706E58: "design_identifier_enum_initializer",
     0x007E4BB0: "design_resolved_type_predicate",
+    0x02561080: "action_message_descriptor_initializer",
+    0x02560374: "per_slot_action_message_internal_handler",
+    0x02559600: "action_message_state_consumer",
     0x007F1330: "transfer_small_data_consumer",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
@@ -188,7 +191,8 @@ FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x01D4BAB8, 0x020D85D4, 0x01D7FFB0,
          0x01D74E20, 0x007EC1A0, 0x007F11C4,
          0x007EF180, 0x007F1730, 0x007F1330,
-         0x027C1640, 0x027C1B80, 0x007E4920, 0x0264E170, 0x0264E8E0, 0x00706E58, 0x007E4BB0)
+         0x027C1640, 0x027C1B80, 0x007E4920, 0x0264E170, 0x0264E8E0, 0x00706E58, 0x007E4BB0,
+         0x02561080, 0x02560374, 0x02559600)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -366,7 +370,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 156 and len(FOCUS) == 142 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 159 and len(FOCUS) == 145 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -1334,6 +1338,71 @@ def run(root, out):
         "hash_seed": 0, "hash_source_bytes": [0x2a8,0x8a8],
         "format_identity_runtime_verified": False,
         "other_channel_two_payloads_excluded": False}
+    # V26: descriptor initialization and enqueue-object provenance.
+    # Pinned source describes two static descriptor groups; the GOT-like
+    # pointer symbols are resolved independently before matching IDs.
+    action_init = pinned_source(0x02561080)
+    action_descriptor_rows = []
+    for first, count, stride, first_id, vptr, aux_vptr, callback, group in (
+        (0x054F6AB8, 8, 0x30, 11, 0x04A84608, 0x04A84648, 0x02560374, "per_slot"),
+        (0x054F6888, 10, 0x38, 23, 0x04A84628, 0x04A84670, 0x02560674, "subtype")):
+        for i in range(count):
+            obj = first + i*stride
+            aux_name = "PTR_LAB" if group == "per_slot" else "DAT"
+            callback_name = "FUN" if group == "per_slot" else "&LAB"
+            needles = (f"DAT_{obj:08x} = &PTR_LAB_{vptr:08x};",
+                       f"DAT_{obj+8:08x} = 0xffffffff;",
+                       f"DAT_{obj+0x10:08x} = &{aux_name}_{aux_vptr:08x};",
+                       f"DAT_{obj+0x18:08x} = &DAT_{obj:08x};",
+                       f"DAT_{obj+0x20:08x} = {callback_name}_{callback:08x};",
+                       f"DAT_{obj+0x28:08x} = 0;")
+            if not all(x in action_init for x in needles):
+                raise ValueError(f"action descriptor constructor mismatch: {obj:#x}")
+            candidates = [r for r in registry_prefix if r["registry"] == "variable" and r["object_expression"] == f"&DAT_{obj:08x}"]
+            if len(candidates) != 1 or candidates[0]["id_candidate"] != first_id+i:
+                raise ValueError("action descriptor prefix mismatch")
+            action_descriptor_rows.append({"group": group, "group_index": i,
+                "object_va": va(obj-BASE), "id_field_offset": 8, "initial_id": -1,
+                "id_candidate": first_id+i, "stride": stride,
+                "vptr_va": va(vptr-BASE), "receive_slot": resolve_slot(vptr+8),
+                "aux_vptr_va": va(aux_vptr-BASE), "aux_slot": resolve_slot(aux_vptr),
+                "internal_callback_va": va(callback-BASE), "runtime_verified": False})
+    snapshot_source = pinned_source(0x025585CC)
+    context_source = pinned_source(0x02559330)
+    cache_source = pinned_source(0x02558CE0)
+    handler_source = pinned_source(0x02560374)
+    state_source = pinned_source(0x02559600)
+    for src, needles in (
+        (snapshot_source, ("PTR_DAT_04bc31c8 + 0xe8", "FUN_01db1df0(", "0x80,0", "local_14 = 4;")),
+        (context_source, ("PTR_DAT_04bc31c0", "* 0x30", "*(int *)(puVar1 + 8)", "FUN_01db1df0(", "0x80,0")),
+        (cache_source, ("DAT_054f5738 + 0x2e8", "* 0x80", "PTR_DAT_04bc31b0", "PTR_DAT_04bc31b8", "0x58")),
+        (handler_source, ("FUN_02559600(param_3)", "net_multiplay_dct_any", "param_3 + 3")),
+        (state_source, ("param_1 + 3", "FUN_0251d928(", "PTR_DAT_04bc31b0", "PTR_DAT_04bc31b8", "0x58"))):
+        if not all(x in src for x in needles):
+            raise ValueError("action message source mismatch")
+    action_sender_rows = []
+    for source, callsite, symbol, relative_offsets in (
+        (0x025585CC, 0x025587F4, 0x04BC31C8, [0xe8]),
+        (0x02559330, 0x025595EC, 0x04BC31C0, [8+i*0x30 for i in range(8)])):
+        if direct(struct.unpack("<I", raw(callsite-BASE,4))[0],callsite-BASE) != 0x01DB1DF0-BASE:
+            raise ValueError("action enqueue callsite mismatch")
+        pointer = resolve_slot(symbol)
+        for offset in relative_offsets:
+            field = int(pointer["target_va"],16)+offset if pointer["target_va"] else None
+            matches = [r for r in action_descriptor_rows if field is not None and int(r["object_va"],16)+8 == field]
+            action_sender_rows.append({"source_va": va(source-BASE), "callsite_va": va(callsite-BASE),
+                "pointer_symbol_va": va(symbol-BASE), "pointer_relocation": pointer["relocation"],
+                "pointer_target_va": pointer["target_va"], "id_field_relative_offset": offset,
+                "id_field_va": va(field-BASE) if field is not None else None,
+                "matched_descriptor_va": matches[0]["object_va"] if len(matches)==1 else None,
+                "id_candidate": matches[0]["id_candidate"] if len(matches)==1 else None,
+                "payload_size": 0x80, "network_delivery_proven": False, "runtime_verified": False})
+    action_message_registration = {"descriptor_rows": action_descriptor_rows, "sender_rows": action_sender_rows,
+        "common_handler_source_va": "0x02560374", "state_consumer_va": "0x02559600",
+        "subtype_handler_source_missing": True, "snapshot_builder_va": "0x025585CC",
+        "snapshot_enqueue_callsite_va": "0x025587F4", "local_cache_writer_va": "0x02558CE0",
+        "local_cache_stride": 0x80, "local_cache_owner_offset": 0x2e8,
+        "complete_receive_to_pickup_proven": False, "runtime_ids_proven": False}
     if len(handler_rows) != 7:
         raise ValueError("handler descriptor count mismatch")
     if len(extension_append_rows) != 7:
@@ -1355,6 +1424,7 @@ def run(root, out):
         "registered_handler_descriptors": handler_rows,
         "registered_handler_secondary_rows": secondary_rows,
         "registered_handler_member_adapter_rows": adapter_rows,
+        "action_message_registration": action_message_registration,
         "third_registry_evidence": third_evidence,
         "member_adapter_unique_bytes_verified": len(set(adapter_targets))*len(adapter_bytes),
         "receive_unique_body_bytes_verified": sum(len(bytes.fromhex(v[0])) for v in receive_bodies.values()),
@@ -1383,7 +1453,7 @@ def run(root, out):
             raise ValueError("pending alias candidate mismatch")
         pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v25", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v26", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -1513,6 +1583,18 @@ def run(root, out):
         writer = csv.DictWriter(f, fieldnames=list(design_rows[0]))
         writer.writeheader()
         writer.writerows(design_rows)
+    with (out/"message_registry_action_descriptors.csv").open("w", encoding="utf-8", newline="") as f:
+        rows = [{k:v for k,v in r.items() if k not in ("receive_slot","aux_slot")} |
+                {"receive_target_va": r["receive_slot"]["target_va"], "aux_target_va": r["aux_slot"]["target_va"]}
+                for r in action_descriptor_rows]
+        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+    with (out/"message_registry_action_sender_candidates.csv").open("w", encoding="utf-8", newline="") as f:
+        rows = [{k:v for k,v in r.items() if k != "pointer_relocation"} for r in action_sender_rows]
+        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     summary = {"matched_text_bytes": len(code), "targets": len(targets),
                "direct_branch_candidates": sum(map(len, inbound.values())),
@@ -1558,6 +1640,10 @@ def run(root, out):
                "identity_pointer_store_candidates": sum(x["kind"] == "store" for x in identity_table_pointer_candidates),
                "identity_table_pointer_writers_complete": False,
                "net_init_anchors_verified": len(NET_INIT_ANCHORS),
+               "action_message_descriptors": len(action_descriptor_rows),
+               "action_sender_rows": len(action_sender_rows),
+               "action_sender_matched_descriptors": sum(r["matched_descriptor_va"] is not None for r in action_sender_rows),
+               "action_sender_id_candidates": [r["id_candidate"] for r in action_sender_rows],
                "registry_consumer_anchors_verified": len(REGISTRY_CONSUMER_ANCHORS),
                "registry_address_candidates": len(registry_address_candidates),
                "registry_registration_proven": False,
