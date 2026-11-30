@@ -240,6 +240,10 @@ TARGETS = {
     0x0388DBE0: "network_member_list_sort",
     0x0388DE70: "network_member_remove_rebuild",
     0x0388F4F0: "network_member_readiness_rebuild",
+    0x0388E130: "network_member_group_remove",
+    0x03894040: "network_member_eligibility",
+    0x038987C0: "network_member_callback_buffer_reset",
+    0x038930B0: "network_member_ordinal_tuple_check",
     0x007F1330: "transfer_small_data_consumer",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
@@ -266,7 +270,7 @@ FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x0251D928, 0x0235AD50, 0x02543394, 0x02543510, 0x0254410C, 0x02543DDC, 0x02544858, 0x0242B478, 0x0242B9E8,
          0x027FA2DC, 0x0277B494, 0x027FB5C0, 0x027FB8E0, 0x02674F70, 0x01AF4104, 0x0369FE54, 0x036A0730, 0x02648C90,
          0x022BAF28, 0x022BBADC, 0x022BB6DC, 0x01392F28, 0x01398524, 0x01395654, 0x013925C4,
-         0x01391D70, 0x013922F4, 0x01392498, 0x0139208C, 0x0139534C, 0x01394080, 0x01393C20, 0x01393458, 0x01394E84, 0x01394338, 0x01391F64, 0x01396898, 0x022C8834, 0x022C89E0, 0x01A4F4BC, 0x026EED64, 0x02581B00, 0x02581A1C, 0x0250A6B0, 0x02509B80, 0x0250A000, 0x0250B014, 0x02582400, 0x00825CA0, 0x00824BE0, 0x00826090, 0x008134E0, 0x00813330, 0x00812DC0, 0x008122F0, 0x01C94F70, 0x01CAB2E0, 0x01DB0670, 0x0387E200, 0x0389DA58, 0x0388AB80, 0x038847A0, 0x0388D4F0, 0x0388DBE0, 0x0388DE70, 0x0388F4F0)
+         0x01391D70, 0x013922F4, 0x01392498, 0x0139208C, 0x0139534C, 0x01394080, 0x01393C20, 0x01393458, 0x01394E84, 0x01394338, 0x01391F64, 0x01396898, 0x022C8834, 0x022C89E0, 0x01A4F4BC, 0x026EED64, 0x02581B00, 0x02581A1C, 0x0250A6B0, 0x02509B80, 0x0250A000, 0x0250B014, 0x02582400, 0x00825CA0, 0x00824BE0, 0x00826090, 0x008134E0, 0x00813330, 0x00812DC0, 0x008122F0, 0x01C94F70, 0x01CAB2E0, 0x01DB0670, 0x0387E200, 0x0389DA58, 0x0388AB80, 0x038847A0, 0x0388D4F0, 0x0388DBE0, 0x0388DE70, 0x0388F4F0, 0x0388E130, 0x03894040, 0x038987C0, 0x038930B0)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -444,7 +448,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 228 and len(FOCUS) == 214 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 232 and len(FOCUS) == 218 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -2516,6 +2520,33 @@ def run(root, out):
         "network_member_readiness_va":"0x0388F4F0","network_member_rebuild_source_confirmed":True,
         "network_member_group_companion_b_confirmed":True,"network_member_rebuild_rows":member_rebuild_rows,
         "network_root_68_nonnull_writer_proven":False,"network_live_join_leave_proven":False})
+    # V47: internal removal and callback/reset evidence, not airport events.
+    for address, needles in (
+        (0x0388E130, ("(*plVar1 + 0x1f0)", "local_50 == puVar2[2]", "uStack_48._1_1_", "FUN_038987c0(uVar6,puVar2 + 2,1);", "FUN_038987c0(uVar6,plVar5,1);", "(**(code **)*param_2)(param_2);")),
+        (0x03894040, ("param_1 + 0x5a0", "param_1 + 0x568", "param_1 + 0x570", "local_34[0] == 0xff", "param_1 + 0x4d8", "lVar8 + 0x21", "lVar8 + 0x19")),
+        (0x038987C0, ("param_1 + 0xb0", "param_1 + 0xb8", "(*plVar2 + 0x78)", "(*plVar2 + 0x80)", "nn::os::LockMutex((MutexType *)(param_1 + 0x80));", "memset((void *)*puVar5,0", "piVar4[4] = 0;", "piVar4[5] = 0;", "param_1 + 0x18")),
+        (0x038930B0, ("lVar7 + 0x38", "lVar7 + 0x40", "param_1 + 0x4c8", "param_1 + 0x4b0", "lVar6 + 0x50", "lVar6 + 0x60", "lVar5 + 9")),
+    ):
+        assert all(n in pinned_source(address) for n in needles), f"network member cleanup fingerprint mismatch: {address:#x}"
+    member_cleanup_rows = [
+        {"va":"0x0388E130","stage":"child_virtual_1f0","offset":"root+68/vtable+1f0","meaning":"tuple callback before removal","runtime_verified":False},
+        {"va":"0x0388E130","stage":"related_member_match","offset":"member+10/18/19","meaning":"zero companion A triggers same key/B nonzero-A cleanup","runtime_verified":False},
+        {"va":"0x0388E130","stage":"member_virtual_0","offset":"member vtable+0","meaning":"associated and requested member invocation","runtime_verified":False},
+        {"va":"0x03894040","stage":"eligibility_gate","offset":"owner+5a0","meaning":"nonzero gate","runtime_verified":False},
+        {"va":"0x03894040","stage":"explicit_tuple_list","offset":"owner+568/570","meaning":"complete tuple match when count nonzero","runtime_verified":False},
+        {"va":"0x03894040","stage":"mask_tuple_list","offset":"owner+4d8 or +4b0","meaning":"ordinal bit and complete tuple match","runtime_verified":False},
+        {"va":"0x038987C0","stage":"callback_list","offset":"owner+b0/b8","meaning":"select virtual +78 or +80 by argument bit0","runtime_verified":False},
+        {"va":"0x038987C0","stage":"buffer_reset","offset":"owner+d0/d8","meaning":"zero per-entry buffers and counters under mutex+80","runtime_verified":False},
+        {"va":"0x038987C0","stage":"mask_clear","offset":"owner+18","meaning":"clear selected ordinal bit","runtime_verified":False},
+        {"va":"0x038930B0","stage":"ordinal_tuple_validation","offset":"member manager+38/40","meaning":"scan state-2 members and validate indexed full tuple","runtime_verified":False},
+    ]
+    # Capture relocation evidence separately; do not infer a non-null child binding.
+    root_pointer_slot = resolve_slot(0x04BCB7D8)
+    transport.update({"network_member_cleanup_rows":member_cleanup_rows,
+        "network_member_group_remove_source_confirmed":True,"network_member_eligibility_source_confirmed":True,
+        "network_member_callback_reset_source_confirmed":True,"network_member_ordinal_tuple_check_source_confirmed":True,
+        "network_root_pointer_slot":root_pointer_slot,"network_child_1f0_target_proven":False,
+        "network_cleanup_callback_targets_proven":False,"network_airport_leave_event_proven":False})
     if len(handler_rows) != 7:
         raise ValueError("handler descriptor count mismatch")
     if len(extension_append_rows) != 7:
@@ -2566,7 +2597,7 @@ def run(root, out):
             raise ValueError("pending alias candidate mismatch")
         pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v46", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v47", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -2830,6 +2861,10 @@ def run(root, out):
         writer = csv.DictWriter(f,fieldnames=list(member_rebuild_rows[0]))
         writer.writeheader()
         writer.writerows(member_rebuild_rows)
+    with (out/"player_network_member_cleanup.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f,fieldnames=list(member_cleanup_rows[0]))
+        writer.writeheader()
+        writer.writerows(member_cleanup_rows)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     summary = {"matched_text_bytes": len(code), "targets": len(targets),
                "direct_branch_candidates": sum(map(len, inbound.values())),
