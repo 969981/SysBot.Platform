@@ -189,6 +189,9 @@ TARGETS = {
     0x027FB8E0: "inventory_full_recovery_second",
     0x02674F70: "inventory_item_ring_metadata",
     0x01AF4104: "inventory_merge_and_remainder",
+    0x0369FE54: "item_history_normalize",
+    0x036A0730: "item_history_bounded_list_update",
+    0x02648C90: "alternate_acquisition_processing",
     0x007F1330: "transfer_small_data_consumer",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
@@ -213,7 +216,7 @@ FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x02561080, 0x02560374, 0x02559600,
          0x02377260, 0x0235B0E0, 0x02559100,
          0x0251D928, 0x0235AD50, 0x02543394, 0x02543510, 0x0254410C, 0x02543DDC, 0x02544858, 0x0242B478, 0x0242B9E8,
-         0x027FA2DC, 0x0277B494, 0x027FB5C0, 0x027FB8E0, 0x02674F70, 0x01AF4104)
+         0x027FA2DC, 0x0277B494, 0x027FB5C0, 0x027FB8E0, 0x02674F70, 0x01AF4104, 0x0369FE54, 0x036A0730, 0x02648C90)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -391,7 +394,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 177 and len(FOCUS) == 163 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 180 and len(FOCUS) == 166 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -1707,6 +1710,59 @@ def run(root, out):
         "slot_writer_source_va":"0x0277B494","runtime_verified":False,
         "collection_success_proven":False}
     action_message_registration["inventory_insert_evidence"] = inventory_insert_evidence
+    # V32: separate acquisition bookkeeping from coordinate-based grid removal.
+    # These are independently reachable static paths, not a joint transaction.
+    for address, needles in (
+        (0x02306630, ('"PickUpFirst"', '"PickUpFruitsCount"', '"GetShellDriftCount"', '"HarvestVegetableCount"', '"GatherMushroom"', '"FenceEditCount"', '"MoveFurnitureFieldCount"', '"PE_GetSeasonTraditionItem"')),
+        (0x02327084, ("FUN_0369fe54(", "FUN_016e49e4(", "FUN_0264b650(", "FUN_026738b0(", "0xa12", "0x515", "return 1;")),
+        (0x02326C70, ("FUN_02327084(", "FUN_026738b0(", "FUN_02648c90(", "FUN_0267b890(", "FUN_0369fe54(", "return uVar6 & 1;")),
+        (0x0242D8BC, ("FUN_023273f8(", "FUN_02327084(", "FUN_02326c70(", "param_2 + 0x20", "param_2 + 0x38", "param_2 + 0x37")),
+        (0x0369FE54, ("FUN_0277d6c4(", "FUN_01afd600(", "FUN_036a0730(")),
+        (0x036A0730, ("local_34 * 0xd0", "FUN_0277d7b4(", "memmove(", "*piVar2 = *piVar2 + 1;")),
+        (0x02648C90, ('"HasGottenMarinesuit"', '"HasGottenToolChangeStick"', "FUN_0279ed90(")),
+        (0x022C04E0, ("param_1 + 0x16", "param_1 + 0x14", "FUN_022c0670(param_1,&local_38);")),
+        (0x022C0670, ("switch(*(undefined1 *)(param_1 + 0x16))", "case 1:", "FUN_01a5033c(&local_d0", "FUN_011f3520(param_2,*(byte *)(param_1 + 0x19) & 7,&local_78);", "param_1 + 0xc", "param_1 + 0xe")),
+        (0x011F3520, ("FUN_01a50cb0(param_1,param_2,param_3);", "return uVar8 & 1;")),
+        (0x01A50CB0, ("FUN_01a4f798(", "FUN_012e5af4(", "return uVar4 & 1;")),
+        (0x012E5AF4, ("!= -2", "== -3", "FUN_0277da10(", "FUN_012e5e20(")),
+        (0x012E5E20, ("FUN_012e5518(", "FUN_012e5870(param_1,PTR_DAT_04bb37e0,&local_98);", "PTR_DAT_04bbc188")),
+        (0x012E5870, ("*puVar1 = *param_2;", "*(undefined4 *)(puVar1 + 2) = *(undefined4 *)(param_2 + 2);", "uStack_58 = 8;", "param_1 + 0x108"))):
+        if not all(n in pinned_source(address) for n in needles):
+            raise ValueError(f"acquisition/field source fingerprint mismatch: {address:#x}")
+    acquisition_source = pinned_source(0x02326C70)
+    assert acquisition_source.index("FUN_02327084(param_1,param_2,param_3);") < acquisition_source.index("FUN_026738b0(param_1,&local_48,1,0);")
+    field_source = pinned_source(0x022C0670)
+    case_one = field_source[field_source.index("case 1:"):field_source.index("case 2:")]
+    assert case_one.index("FUN_01a5033c(") < case_one.index("FUN_011f3520(")
+    # Branch 1 can also place a record again; it is not a guaranteed final empty cell.
+    assert "FUN_011f3880(" in case_one
+    field_path_rows = [
+        {"source_va":"0x02306630","role":"pickup_statistics","target_va":None,"returns_receipt":False},
+        {"source_va":"0x02327084","role":"special_acquisition","target_va":"0x0369FE54","returns_receipt":False},
+        {"source_va":"0x02326C70","role":"conditional_acquisition","target_va":"0x026738B0","returns_receipt":False},
+        {"source_va":"0x0369FE54","role":"normalize_item_record","target_va":"0x036A0730","returns_receipt":False},
+        {"source_va":"0x022C04E0","role":"scene_dispatch","target_va":"0x022C0670","returns_receipt":False},
+        {"source_va":"0x022C0670","role":"type_1_field_remove","target_va":"0x011F3520","returns_receipt":False},
+        {"source_va":"0x011F3520","role":"field_remove_wrapper","target_va":"0x01A50CB0","returns_receipt":False},
+        {"source_va":"0x01A50CB0","role":"scene_layer_remove","target_va":"0x012E5AF4","returns_receipt":False},
+        {"source_va":"0x012E5AF4","role":"coordinate_and_extension_resolve","target_va":"0x012E5E20","returns_receipt":False},
+        {"source_va":"0x012E5E20","role":"footprint_remove","target_va":"0x012E5870","returns_receipt":False},
+        {"source_va":"0x012E5870","role":"eight_byte_grid_write","target_va":None,"returns_receipt":False}]
+    for row in field_path_rows:
+        row["runtime_verified"] = False
+    action_message_registration["acquisition_field_separation"] = {
+        "rows":field_path_rows,"statistics_not_removal":True,
+        "special_acquisition_returns_one_without_insert_possible":True,
+        "normal_acquisition_returns_one_without_insert_possible":True,
+        "exit_item_processing_ignores_acquisition_return":True,
+        "item_history_bounded_list_not_grid":True,
+        "field_record_type_offset":0x16,"field_remove_type":1,
+        "field_record_coordinate_offsets":[0xc,0xe],"field_scene_index_offset":0x14,
+        "field_actor_index_offset":0x17,"field_layer_offset":0x19,
+        "field_type_one_reads_before_remove":True,"field_type_one_can_replace_after_remove":True,
+        "grid_write_bytes":8,"field_remove_wrapper_return_is_receipt":False,
+        "joint_order_proven":False,"remote_recipient_inventory_proven":False,
+        "runtime_verified":False,"collection_success_proven":False}
     if len(handler_rows) != 7:
         raise ValueError("handler descriptor count mismatch")
     if len(extension_append_rows) != 7:
@@ -1757,7 +1813,7 @@ def run(root, out):
             raise ValueError("pending alias candidate mismatch")
         pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v31", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v32", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -1923,6 +1979,10 @@ def run(root, out):
         writer = csv.DictWriter(f,fieldnames=list(inventory_layout_rows[0]))
         writer.writeheader()
         writer.writerows(inventory_layout_rows)
+    with (out/"player_acquisition_field_paths.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f,fieldnames=list(field_path_rows[0]))
+        writer.writeheader()
+        writer.writerows(field_path_rows)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     summary = {"matched_text_bytes": len(code), "targets": len(targets),
                "direct_branch_candidates": sum(map(len, inbound.values())),
