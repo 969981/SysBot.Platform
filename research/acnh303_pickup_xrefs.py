@@ -248,6 +248,9 @@ TARGETS = {
     0x0388EAA0: "network_member_slot_swap",
     0x0388F180: "network_member_readiness_begin",
     0x03883BA0: "network_member_state_fanout",
+    0x0387EE00: "network_root_child_bind_candidate",
+    0x0387E7E0: "network_root_child_clear_candidate_a",
+    0x0387F604: "network_root_child_clear_candidate_b",
     0x007F1330: "transfer_small_data_consumer",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
@@ -274,7 +277,7 @@ FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x0251D928, 0x0235AD50, 0x02543394, 0x02543510, 0x0254410C, 0x02543DDC, 0x02544858, 0x0242B478, 0x0242B9E8,
          0x027FA2DC, 0x0277B494, 0x027FB5C0, 0x027FB8E0, 0x02674F70, 0x01AF4104, 0x0369FE54, 0x036A0730, 0x02648C90,
          0x022BAF28, 0x022BBADC, 0x022BB6DC, 0x01392F28, 0x01398524, 0x01395654, 0x013925C4,
-         0x01391D70, 0x013922F4, 0x01392498, 0x0139208C, 0x0139534C, 0x01394080, 0x01393C20, 0x01393458, 0x01394E84, 0x01394338, 0x01391F64, 0x01396898, 0x022C8834, 0x022C89E0, 0x01A4F4BC, 0x026EED64, 0x02581B00, 0x02581A1C, 0x0250A6B0, 0x02509B80, 0x0250A000, 0x0250B014, 0x02582400, 0x00825CA0, 0x00824BE0, 0x00826090, 0x008134E0, 0x00813330, 0x00812DC0, 0x008122F0, 0x01C94F70, 0x01CAB2E0, 0x01DB0670, 0x0387E200, 0x0389DA58, 0x0388AB80, 0x038847A0, 0x0388D4F0, 0x0388DBE0, 0x0388DE70, 0x0388F4F0, 0x0388E130, 0x03894040, 0x038987C0, 0x038930B0, 0x0388EE40, 0x0388EAA0, 0x0388F180, 0x03883BA0)
+         0x01391D70, 0x013922F4, 0x01392498, 0x0139208C, 0x0139534C, 0x01394080, 0x01393C20, 0x01393458, 0x01394E84, 0x01394338, 0x01391F64, 0x01396898, 0x022C8834, 0x022C89E0, 0x01A4F4BC, 0x026EED64, 0x02581B00, 0x02581A1C, 0x0250A6B0, 0x02509B80, 0x0250A000, 0x0250B014, 0x02582400, 0x00825CA0, 0x00824BE0, 0x00826090, 0x008134E0, 0x00813330, 0x00812DC0, 0x008122F0, 0x01C94F70, 0x01CAB2E0, 0x01DB0670, 0x0387E200, 0x0389DA58, 0x0388AB80, 0x038847A0, 0x0388D4F0, 0x0388DBE0, 0x0388DE70, 0x0388F4F0, 0x0388E130, 0x03894040, 0x038987C0, 0x038930B0, 0x0388EE40, 0x0388EAA0, 0x0388F180, 0x03883BA0, 0x0387EE00, 0x0387E7E0, 0x0387F604)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -452,7 +455,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 236 and len(FOCUS) == 222 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 239 and len(FOCUS) == 225 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -2677,6 +2680,58 @@ def run(root, out):
         "network_root_vtable_prefix_rows":root_vtable_rows,
         "network_root_method_store_candidates":root_method_store_rows,
         "network_root_vtable_extent_proven":False})
+    # V50: pin the three actual V49 sites; retain disassembly and candidate definitions.
+    # No C export is available for these targets in the pinned source tree.
+    expected_root_sites = {
+        ("0x0387EE00","0x0387EED8","0xa8",8,False),
+        ("0x0387E7E0","0x0387E8A4","0x70",31,True),
+        ("0x0387F604","0x0387F6FC","0xc8",31,True)}
+    for vptr in (0x04B60680,0x04B61D08):
+        actual = {(r["target_va"],r["site_va"],r["slot_offset"],r["value_register"],r["zero_register_source"])
+                  for r in root_method_store_rows if r["root_vptr"] == hex(vptr)}
+        assert actual == expected_root_sites
+    root_lifecycle_rows = []
+    root_register_rows = []
+    root_callee_rows = []
+    detail_cs = Cs(CS_ARCH_ARM64, CS_MODE_ARM)
+    detail_cs.detail = True
+    for target, site, slot_offset, value_reg, zero_source in sorted(expected_root_sites):
+        entry = int(target,16)-BASE
+        write_pc = int(site,16)-BASE
+        instructions = window(entry,0,write_pc-entry+4)
+        assert instructions and instructions[-1]["va"] == site
+        if value_reg == 8:
+            assert instructions[-1]["mnemonic"] == "str"
+            assert instructions[-1]["operands_rva"] == "x8, [x20, #0x68]"
+        else:
+            assert instructions[-1]["mnemonic"] == "stp"
+        root_lifecycle_rows.append({"entry_va":target,"site_va":site,"slot_offset":slot_offset,
+            "value_register":value_reg,"zero_register_source":zero_source,
+            "instruction_bytes":instructions[-1]["bytes"],"instruction_operands":instructions[-1]["operands_rva"],
+            "linear_prefix":instructions,"direct_inbound":inbound[entry],
+            "register_provenance_proven":False,"runtime_verified":False})
+        for ins in detail_cs.disasm(code[entry-start:write_pc-start+4],entry):
+            reads,writes=ins.regs_access()
+            written={ins.reg_name(r) for r in writes}
+            tracked=sorted(written & {"x0","w0","x8","w8","x20","w20"})
+            # Calls and branch barriers are listed even without explicit tracked registers.
+            barrier=ins.mnemonic in ("bl","blr","br","ret","b") or ins.mnemonic.startswith(("b.","cb","tb"))
+            if tracked or barrier:
+                root_register_rows.append({"entry_va":target,"site_va":va(ins.address),
+                    "mnemonic":ins.mnemonic,"operands_rva":ins.op_str,"bytes":bytes(ins.bytes).hex(),
+                    "tracked_register_writes":",".join(tracked),"control_flow_barrier":barrier,
+                    "register_provenance_proven":False})
+            dest=direct(int.from_bytes(bytes(ins.bytes),"little"),ins.address)
+            if dest is not None and start <= dest < end and dest % 4 == 0:
+                root_callee_rows.append({"entry_va":target,"site_va":va(ins.address),
+                    "target_va":va(dest),"kind":ins.mnemonic,
+                    "callee_prefix":window(dest,0,0x180),"function_boundary_proven":False})
+    transport.update({"network_root_lifecycle_sites":root_lifecycle_rows,
+        "network_root_register_definition_candidates":root_register_rows,
+        "network_root_lifecycle_direct_callee_candidates":root_callee_rows,
+        "network_root_bind_candidate_instruction_verified":True,
+        "network_root_bind_value_proven_nonnull":False,
+        "network_root_bind_value_proven_constructor":False})
     if len(handler_rows) != 7:
         raise ValueError("handler descriptor count mismatch")
     if len(extension_append_rows) != 7:
@@ -2727,7 +2782,7 @@ def run(root, out):
             raise ValueError("pending alias candidate mismatch")
         pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v49", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v50", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -3015,6 +3070,18 @@ def run(root, out):
         writer=csv.DictWriter(f,fieldnames=["root_vptr","slot_offset","target_va","site_va","store_kind","base_register","value_register","zero_register_source","register_provenance_proven"])
         writer.writeheader()
         writer.writerows(root_method_store_rows)
+    with (out/"network_root_lifecycle_sites.csv").open("w", encoding="utf-8", newline="") as f:
+        writer=csv.DictWriter(f,fieldnames=["entry_va","site_va","slot_offset","value_register","zero_register_source","instruction_bytes","instruction_operands","register_provenance_proven","runtime_verified"],extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(root_lifecycle_rows)
+    with (out/"network_root_register_definition_candidates.csv").open("w", encoding="utf-8", newline="") as f:
+        writer=csv.DictWriter(f,fieldnames=["entry_va","site_va","mnemonic","operands_rva","bytes","tracked_register_writes","control_flow_barrier","register_provenance_proven"])
+        writer.writeheader()
+        writer.writerows(root_register_rows)
+    with (out/"network_root_lifecycle_direct_callee_candidates.csv").open("w", encoding="utf-8", newline="") as f:
+        writer=csv.DictWriter(f,fieldnames=["entry_va","site_va","target_va","kind","function_boundary_proven"],extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(root_callee_rows)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     summary = {"matched_text_bytes": len(code), "targets": len(targets),
                "direct_branch_candidates": sum(map(len, inbound.values())),
