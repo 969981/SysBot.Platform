@@ -159,6 +159,9 @@ TARGETS = {
     0x01D74E20: "transfer_owner_category_queue",
     0x007EC1A0: "transfer_owner_pending_identifier_consumer",
     0x007F11C4: "transfer_owner_identifier_request",
+    0x007EF180: "transfer_identifier_type_predicate",
+    0x007F1730: "transfer_large_data_consumer",
+    0x007F1330: "transfer_small_data_consumer",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x02582D8C, 0x02583354, 0x012E5870, 0x022C0670,
@@ -176,7 +179,8 @@ FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x01D73FA0, 0x01D7462C, 0x01D72444, 0x008A2AB8, 0x01D75C4C, 0x014B26A4, 0x01D74708, 0x01D7251C, 0x008A2B90,
          0x01DBCAF0, 0x01DAF8E0, 0x01D7574C, 0x01D75684, 0x008A2FC8,
          0x01D4BAB8, 0x020D85D4, 0x01D7FFB0,
-         0x01D74E20, 0x007EC1A0, 0x007F11C4)
+         0x01D74E20, 0x007EC1A0, 0x007F11C4,
+         0x007EF180, 0x007F1730, 0x007F1330)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -354,7 +358,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 146 and len(FOCUS) == 132 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 149 and len(FOCUS) == 135 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -1231,6 +1235,53 @@ def run(root, out):
         "queue_capacity_offset": 0x4870, "queue_head_offset": 0x4874, "queue_count_offset": 0x4878,
         "active_selector_offset": 0x48a8, "request_source": "0x007F11C4", "consumer_source": "0x007EC1A0",
         "identifier_meaning_proven": False, "receive_to_queue_proven": False, "runtime_verified": False}
+    # V23 verified artifact SHA256 e50428f6ade76eb1bca3357f1d19a77476072cd298507a8e88597ffb36611387.
+    # Complete callback bodies; the LAB exports themselves are unavailable.
+    transfer_v24_bodies = (
+        (0x1D75188, "08e848b908001279c0035fd6", 12),
+        (0x1D75194, "fd7bbda9f65701a9f44f02a9fd030091f67101d013002491d6ba40f908005279c90240791f01096b00020054f50300aae00313aaf40301aaede7a997e97101d0e803002a298543f9a3220091e10314aa200140f9e20313aa6800003650f1a997020000144ef0a997c802407968020079f44f42a9f65741a9fd7bc3a8c0035fd6", 128),
+        (0x1D7FC94, "c0035fd6", 4),
+        (0x1D7FA4C, "ff8300d1fd7b01a9fd43009128004039a11300d1a8c31f38022c40b9088c44f8080140f900013fd6fd7b41a9ff830091c0035fd6", 52),
+    )
+    for address, expected_hex, size in transfer_v24_bodies:
+        expected = bytes.fromhex(expected_hex)
+        if len(expected) != size or raw(address-BASE, size) != expected:
+            raise ValueError("transfer V24 callback body mismatch")
+    if [r["business_slot"]["target_va"] for r in transfer_business_rows] != ["0x01D75188", "0x01D75194"]:
+        raise ValueError("embedded business callback relocation mismatch")
+    for address, target in ((0x01D751CC, 0x007EF180), (0x01D751F0, 0x007F1730), (0x01D751F8, 0x007F1330)):
+        if direct(struct.unpack("<I", raw(address-BASE, 4))[0], address-BASE) != target-BASE:
+            raise ValueError("embedded business direct call mismatch")
+    other_descriptor = third_evidence["other_seed_transfer_descriptor"]
+    if (other_descriptor["primary_vptr_va"] != "0x04A5A608" or
+            other_descriptor["begin_slot"]["target_va"] != "0x01D7FC94" or
+            other_descriptor["complete_slot"]["target_va"] != "0x01D7FA4C"):
+        raise ValueError("independent transfer callback relocation mismatch")
+    other_descriptor["begin_no_op_proven_static"] = True
+    other_descriptor["complete_embedded_adapter_offset"] = 0x48
+    other_descriptor["complete_length_offset"] = 0x2c
+    other_descriptor["complete_adapter_slot"] = resolve_slot(0x04A5A0C8)
+    type_source = pinned_source(0x007EF180)
+    large_source = pinned_source(0x007F1730)
+    small_source = pinned_source(0x007F1330)
+    if not all(x in type_source for x in ("uVar8 >> 0xb", "0x11a76d5U", "0x780")):
+        raise ValueError("transfer type predicate mismatch")
+    if not all(x in large_source for x in ("local_58 = 0x8a8;", "0xa5", "0x800", "FUN_027c1b80(puVar1)", "FUN_007e4920(")):
+        raise ValueError("large transfer consumer mismatch")
+    if not all(x in small_source for x in ("local_58 = 0x2a8;", "FUN_027c1640(", "FUN_007e4920(")):
+        raise ValueError("small transfer consumer mismatch")
+    transfer_data_rows = [
+        {"predicate_result": False, "consumer_va": "0x007F1330", "data_size_source": 0x2a8,
+         "downstream_va": "0x027C1640", "payload_semantics_proven": False, "runtime_verified": False},
+        {"predicate_result": True, "consumer_va": "0x007F1730", "data_size_source": 0x8a8,
+         "downstream_va": "0x027C1B80", "payload_semantics_proven": False, "runtime_verified": False}]
+    third_evidence["embedded_business_dispatch"] = {
+        "begin_va": "0x01D75188", "complete_va": "0x01D75194",
+        "identifier_source_offset": 0x8e8, "identifier_snapshot_offset": 0x900,
+        "classification_function": "0x007EF180", "buffer_context_offset": 8,
+        "data_rows": transfer_data_rows, "identifier_reset_proven_static": True,
+        "wrapper_body_bytes_verified": sum(n for _, _, n in transfer_v24_bodies),
+        "receive_to_pickup_proven": False, "runtime_verified": False}
     if len(handler_rows) != 7:
         raise ValueError("handler descriptor count mismatch")
     if len(extension_append_rows) != 7:
@@ -1280,7 +1331,7 @@ def run(root, out):
             raise ValueError("pending alias candidate mismatch")
         pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v23", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v24", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -1402,6 +1453,10 @@ def run(root, out):
         writer = csv.DictWriter(f, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
+    with (out/"message_registry_transfer_data_consumers.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(transfer_data_rows[0]))
+        writer.writeheader()
+        writer.writerows(transfer_data_rows)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     summary = {"matched_text_bytes": len(code), "targets": len(targets),
                "direct_branch_candidates": sum(map(len, inbound.values())),
@@ -1481,6 +1536,9 @@ def run(root, out):
                "third_registry_complete_target": third_evidence["large_owner_complete_slot"]["target_va"],
                "transfer_wrapper_bytes_verified": sum(r["wrapper_body_bytes_verified"] for r in transfer_business_rows),
                "transfer_business_targets": {r["phase"]: r["business_slot"]["target_va"] for r in transfer_business_rows},
+               "transfer_v24_body_bytes_verified": sum(n for _, _, n in transfer_v24_bodies),
+               "transfer_data_sizes": [r["data_size_source"] for r in transfer_data_rows],
+               "other_transfer_adapter_target": other_descriptor["complete_adapter_slot"]["target_va"],
                "other_seed_transfer_descriptor": {k: third_evidence["other_seed_transfer_descriptor"][k] for k in ("primary_vptr_va", "internal_callback_candidate")},
                "shared_list_slot_target_map": [{"owner": r["owner"], "offset": r["vtable_offset"], "target": r["slot"]["target_va"]} for r in shared_slots],
                "fixed_extension_consumers": len(fixed_list_consumers),
