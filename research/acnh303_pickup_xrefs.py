@@ -3368,6 +3368,55 @@ def run(root, out):
         "network_session_queue_overflow_safe_proven":False,
         "network_session_airport_lifecycle_proven":False})
     print("V61 queue summary:",json.dumps({"queues":queue_rows,"early_events":early_event_rows},sort_keys=True))
+    # V62: independently audited V61 artifact; keep numeric mapping separate from event semantics.
+    assert callback_map_values==(0,1,2,10,2,10,10,10,10,10,10,4,5,4,5,4,5,6,7,6,7,10,10,10,9)
+    assert sha(callback_map_raw)=="e7be4c638fc2246a0c776270239571f0d0d3dae3f4e5318d0ccdee9ecef83773"
+    for address,expected in ((0x0387A14C,"1f600071"),(0x0387A154,"a8000054"),
+        (0x0387A158,"e84800f0"),(0x0387A15C,"08710d91"),(0x0387A160,"08d960b8"),
+        (0x0387A168,"48018052"),(0x0387A178,"96050094"),
+        (0x03884808,"769e40f9"),(0x0388480C,"68c20491"),(0x0388481C,"d5a201d1"),
+        (0x03884824,"df7e00a9"),(0x0388482C,"684241b9"),(0x03884834,"684201b9"),
+        (0x03884838,"68a640f9"),(0x0388483C,"a80200f9"),(0x03884840,"75a600f9"),
+        (0x03884850,"d70640f9"),(0x0388485C,"85040094"),
+        (0x038892A8,"a84241b9"),(0x038892AC,"a95a41b9"),(0x038892C8,"a9a600f9"),
+        (0x03889340,"a84201b9"),(0x03889348,"f8031faa"),(0x03889358,"09230079"),
+        (0x03889A68,"a87241b9"),(0x03889A6C,"a98a41b9"),(0x03889A88,"a9be00f9"),
+        (0x03889B00,"a87201b9"),(0x03889B08,"f8031faa"),(0x03889B18,"09230079"),
+        (0x03889478,"88ce00f9"),(0x03889484,"88aa01b9")):
+        actual=code[address-BASE-start:address-BASE-start+4].hex()
+        assert actual==expected, f"V62 anchor {address:#x}: {actual} != {expected}"
+    drain_source=pinned_source(0x038847A0)
+    for needle in ("FUN_03885a70(param_1,plVar11);",
+        "*(int *)(param_1 + 0x28) = (int)param_1[0x28] + -1;",
+        "*plVar11 = param_1[0x29];","param_1[0x29] = (long)plVar11;",
+        "*(int *)(param_1 + 0x22) = (int)param_1[0x22] + -1;",
+        "param_1[0x23] = (long)plVar11;",
+        "*(int *)(param_1 + 0x2e) = (int)param_1[0x2e] + -1;",
+        "param_1[0x2f] = (long)plVar11;",
+        "((int)plVar11[-10] != 3)","FUN_0388d4f0(param_1[0x1f]);"):
+        assert needle in drain_source, f"V62 drain source: {needle}"
+    pool_drain_rows=[
+        {"pool":"second","consumer":"0x038847A0","head":"0x130/0x138","count":"0x140","free_head":"0x148",
+            "record_link_offset":"0x68","policy":"dispatch 03885a70 then unlink and recycle each traversed record","runtime_verified":False},
+        {"pool":"first","consumer":"0x038847A0","head":"0x100/0x108","count":"0x110","free_head":"0x118",
+            "record_link_offset":"0x68","policy":"conditional virtual dispatch or matching tuple cleanup except type3","runtime_verified":False},
+        {"pool":"third","consumer":"0x038847A0","head":"0x160/0x168","count":"0x170","free_head":"0x178",
+            "record_link_offset":"0x68","policy":"conditional full tuple match cleanup","runtime_verified":False}]
+    pool_drain_body=window(0x038847A0-BASE,0,0x12B0)
+    pool_drain_stores=[]
+    for ins in pool_drain_body:
+        decoded=scalar_unsigned_store(int.from_bytes(bytes.fromhex(ins["bytes"]),"little"))
+        if decoded is not None and decoded[0] in (0x110,0x118,0x140,0x148,0x170,0x178):
+            pool_drain_stores.append({"site_va":ins["va"],"bytes":ins["bytes"],"operands":ins["operands_rva"],
+                "offset":hex(decoded[0]),"base_register":decoded[2],"object_provenance_proven":False})
+    transport.update({"network_session_callback_map_values_static_verified":True,
+        "network_session_pool_drain_rows":pool_drain_rows,
+        "network_session_pool_drain_body":pool_drain_body,
+        "network_session_pool_drain_store_candidates":pool_drain_stores,
+        "network_session_second_pool_recycle_static_verified":True,
+        "network_session_full_pool_null_path_static_verified":True,
+        "network_session_queue_overflow_runtime_verified":False})
+    print("V62 drain summary:",json.dumps({"stores":pool_drain_stores,"map":callback_map_values},sort_keys=True))
     if len(handler_rows) != 7:
         raise ValueError("handler descriptor count mismatch")
     if len(extension_append_rows) != 7:
@@ -3418,7 +3467,7 @@ def run(root, out):
             raise ValueError("pending alias candidate mismatch")
         pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v61", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v62", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -3806,6 +3855,14 @@ def run(root, out):
             writer=csv.DictWriter(f,fieldnames=list(rows[0]))
             writer.writeheader()
             writer.writerows(rows)
+    with (out/"network_session_pool_drain.csv").open("w",encoding="utf-8",newline="") as f:
+        writer=csv.DictWriter(f,fieldnames=list(pool_drain_rows[0]))
+        writer.writeheader()
+        writer.writerows(pool_drain_rows)
+    with (out/"network_session_pool_drain_store_candidates.csv").open("w",encoding="utf-8",newline="") as f:
+        writer=csv.DictWriter(f,fieldnames=["site_va","bytes","operands","offset","base_register","object_provenance_proven"])
+        writer.writeheader()
+        writer.writerows(pool_drain_stores)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     summary = {"matched_text_bytes": len(code), "targets": len(targets),
                "direct_branch_candidates": sum(map(len, inbound.values())),
