@@ -229,6 +229,9 @@ TARGETS = {
     0x00813330: "subplayer_tracking_add",
     0x00812DC0: "subplayer_elapsed_activity_seconds",
     0x008122F0: "player_activity_statistics_flush",
+    0x01C94F70: "peer_group_representative_slot",
+    0x01CAB2E0: "peer_destination_group_mask_enqueue",
+    0x01DB0670: "fixed_registry_peer_send",
     0x007F1330: "transfer_small_data_consumer",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
@@ -255,7 +258,7 @@ FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x0251D928, 0x0235AD50, 0x02543394, 0x02543510, 0x0254410C, 0x02543DDC, 0x02544858, 0x0242B478, 0x0242B9E8,
          0x027FA2DC, 0x0277B494, 0x027FB5C0, 0x027FB8E0, 0x02674F70, 0x01AF4104, 0x0369FE54, 0x036A0730, 0x02648C90,
          0x022BAF28, 0x022BBADC, 0x022BB6DC, 0x01392F28, 0x01398524, 0x01395654, 0x013925C4,
-         0x01391D70, 0x013922F4, 0x01392498, 0x0139208C, 0x0139534C, 0x01394080, 0x01393C20, 0x01393458, 0x01394E84, 0x01394338, 0x01391F64, 0x01396898, 0x022C8834, 0x022C89E0, 0x01A4F4BC, 0x026EED64, 0x02581B00, 0x02581A1C, 0x0250A6B0, 0x02509B80, 0x0250A000, 0x0250B014, 0x02582400, 0x00825CA0, 0x00824BE0, 0x00826090, 0x008134E0, 0x00813330, 0x00812DC0, 0x008122F0)
+         0x01391D70, 0x013922F4, 0x01392498, 0x0139208C, 0x0139534C, 0x01394080, 0x01393C20, 0x01393458, 0x01394E84, 0x01394338, 0x01391F64, 0x01396898, 0x022C8834, 0x022C89E0, 0x01A4F4BC, 0x026EED64, 0x02581B00, 0x02581A1C, 0x0250A6B0, 0x02509B80, 0x0250A000, 0x0250B014, 0x02582400, 0x00825CA0, 0x00824BE0, 0x00826090, 0x008134E0, 0x00813330, 0x00812DC0, 0x008122F0, 0x01C94F70, 0x01CAB2E0, 0x01DB0670)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -433,7 +436,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 217 and len(FOCUS) == 203 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 220 and len(FOCUS) == 206 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -2390,6 +2393,49 @@ def run(root, out):
         "tracked_record_previous_seconds_offset":16,
         "tracked_qword_is_activity_seconds":True,"tracked_qword_is_network_id":False,
         "stable_recipient_identity_proven":False})
+    # V44: distinguish session member rows from the separate peer
+    # current/pending record banks used by the network destination grouping.
+    for address, needles in (
+        (0x02582D8C, ("lVar10 + 0x48", "* 0x80", "pbVar11 + 0x7c",
+            "lVar10 + 0x44c + (ulong)bVar3 * 4 + 2",
+            "*(int *)(lVar6 + uVar12 * 4) = (int)uVar7;",
+            "(*puVar1 & 8) != 0", "(*pbVar11 & 1) != 0")),
+        (0x01DB0670, ("*DAT_0537d558 + 0x48", "* 0x20",
+            "*DAT_0537d558 + (ulong)bVar3 * 4 + 0x44e",
+            "(*puVar2 >> 1 & 1) != 0", "FUN_01cab2e0(")),
+        (0x01C94F70, ("param_1 + 0x18", "param_1 + 0x120",
+            "plVar1 + ((long)(char)bVar3 & 0xffffffffU) * 4",
+            "if (lVar6 == 0)", "(char)plVar2[1] != '\\0'",
+            "plVar1[4] == lVar6 && (char)plVar1[5] == '\\0'",
+            "param_2 = &DAT_0548e168 + lVar5;")),
+        (0x01C94580, ("param_1 + 0x225", "DAT_05ae6a60 + 0x68",
+            "param_1 + 0x228", "*(char *)(param_1 + 0x20) == cVar2")),
+        (0x01CAB2E0, ("PTR_DAT_04bb21d0 + 0xf88", "lVar11 + 0x225",
+            "lVar11 + 0x18 + (ulong)*param_5 * 0x20",
+            "PTR_DAT_04bcb7d8 + 0x68", "FUN_01c94f70(lVar11,puVar4 + iVar12,1)",
+            "bVar2 != bVar3", "iVar12 != 8", "uVar13 == 0",
+            "*puVar8 = uVar13;", "memcpy((void *)puVar8[2],param_3,(ulong)param_4);"))):
+        assert all(n in pinned_source(address) for n in needles), f"network grouping fingerprint mismatch: {address:#x}"
+    network_member_rows = [{"index":i,"session_member_offset":0x48+i*0x80,
+        "session_mapping_offset":0x44c+i*4,"peer_current_offset":0x18+i*0x20,
+        "peer_pending_offset":0x120+i*0x20,"runtime_verified":False} for i in range(8)]
+    network_group_rows = [
+        {"function_va":"0x02582D8C","role":"membership_gate_and_cached_record_index","scope":"session"},
+        {"function_va":"0x01DB0670","role":"mapped_peer_flag_bit1_send_gate","scope":"session"},
+        {"function_va":"0x01C94F70","role":"same_qword_zero_companion_representative","scope":"peer"},
+        {"function_va":"0x01C94580","role":"local_qword_companion_match_and_group_count","scope":"peer"},
+        {"function_va":"0x01CAB2E0","role":"destination_mask_grouping_and_local_exclusion","scope":"peer"}]
+    for row in network_group_rows:
+        row["runtime_verified"] = False
+    transport.update({"network_member_rows":network_member_rows,
+        "network_group_rows":network_group_rows,
+        "session_member_stride":0x80,"session_mapping_stride":4,
+        "peer_record_stride":0x20,"peer_current_bank_offset":0x18,"peer_pending_bank_offset":0x120,
+        "peer_group_key_size":8,"peer_group_companion_offset":8,
+        "peer_group_representative_va":"0x01C94F70","peer_destination_enqueue_va":"0x01CAB2E0",
+        "peer_group_mask_static_source_confirmed":True,
+        "peer_group_key_is_stable_network_id_proven":False,
+        "session_member_constructor_proven":False,"session_mapping_all_writers_proven":False})
     if len(handler_rows) != 7:
         raise ValueError("handler descriptor count mismatch")
     if len(extension_append_rows) != 7:
@@ -2440,7 +2486,7 @@ def run(root, out):
             raise ValueError("pending alias candidate mismatch")
         pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v43", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v44", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -2684,6 +2730,14 @@ def run(root, out):
         writer = csv.DictWriter(f,fieldnames=list(activity_stat_rows[0]))
         writer.writeheader()
         writer.writerows(activity_stat_rows)
+    with (out/"player_network_member_layout.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f,fieldnames=list(network_member_rows[0]))
+        writer.writeheader()
+        writer.writerows(network_member_rows)
+    with (out/"player_network_group_paths.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f,fieldnames=list(network_group_rows[0]))
+        writer.writeheader()
+        writer.writerows(network_group_rows)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     summary = {"matched_text_bytes": len(code), "targets": len(targets),
                "direct_branch_candidates": sum(map(len, inbound.values())),
