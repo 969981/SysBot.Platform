@@ -2810,6 +2810,61 @@ def run(root, out):
         "vptr_relocation_target":child_vptr_relocation["target_va"],
         "slots":[{k:r[k] for k in ("kind","vptr","offset","target_va","target_in_text")} for r in child_slot_rows],
         "pool_rows":child_pool_rows},sort_keys=True))
+    # V53: independent V52 artifact shows the final vptr differs from the intermediate one.
+    for address,expected in (
+        (0x0387EF38,"f30300aa"),(0x0387EF8C,"f40300aa"),(0x0387EFE4,"880200f9"),
+        (0x0387F310,"802601f9"),(0x0387F370,"802a01f9"),(0x0387F37C,"882201f9"),
+        (0x0387F384,"953e02b9"),(0x0387F388,"689a0090"),(0x0387F390,"082145f9"),
+        (0x0387F3A0,"08410091"),(0x0387F3A4,"880200f9"),(0x0387F45C,"997202b9"),
+        (0x0387F460,"803e01f9"),(0x0387F464,"743600f9"),(0x0387F468,"e00314aa"),
+        (0x0387F46C,"880240f9"),(0x0387F474,"010940f9"),(0x0387F488,"20001fd6"),
+        (0x0388BFD8,"087c40f9"),(0x0388BFF4,"8d854039"),(0x0388C01C,"800541a9"),
+        (0x0388BE98,"c0854039"),(0x0388C258,"c0814039"),
+        (0x0388B4D0,"14600891"),(0x0388B504,"ab1241b9"),(0x0388B518,"aa8e00f9")):
+        actual=code[address-BASE-start:address-BASE-start+4].hex()
+        assert actual == expected, f"child final factory anchor {address:#x}: {actual} != {expected}"
+    assert child_vptr_relocation["target_va"] == "0x04B60E90"
+    assert child_publication_candidates == [{"site_va":"0x0387F464","bytes":"743600f9",
+        "operands":"x20, [x19, #0x68]","value_register":20,"runtime_verified":False}]
+    final_vptr_relocation=resolve_slot(0x04BCBA40)
+    assert final_vptr_relocation["target_va"] is not None
+    final_vptr=int(final_vptr_relocation["target_va"],16)+0x10
+    child_final_slots=[]
+    for offset in (0,0x10,0x28,0x80,0xA0,0xA8,0x100,0x108,0x130,0x158,0x160,0x1B8,0x1D8,0x1F0,0x260):
+        final=resolve_slot(final_vptr+offset)
+        intermediate=resolve_slot(0x04B60EA0+offset)
+        child_final_slots.append({"offset":hex(offset),"final_vptr":hex(final_vptr),
+            "final_slot_va":final["slot_va"],"final_target_va":final["target_va"],
+            "final_target_in_text":final["target_in_text"],"intermediate_target_va":intermediate["target_va"],
+            "same_target":final["target_va"]==intermediate["target_va"] and final["target_va"] is not None,
+            "runtime_dispatch_proven":False,"instructions":final["instructions"]})
+    # Correct historical buffer/head labels: removal path pushes reclaimed records into +118.
+    pool_corrected_rows=[{"pool":i,"free_head_offset":hex(a),"buffer_offset":hex(b),
+        "capacity_offset":hex(c),"record_stride":0x78,"runtime_role_proven":False}
+        for i,(a,b,c) in enumerate(((0x118,0x120,0x128),(0x148,0x150,0x158),(0x178,0x180,0x188)),1)]
+    child_other_allocations=[
+        {"buffer_offset":"0x248","secondary_pointer_offset":"0x250","boundary_pointer_offset":"0x240",
+            "count_offset":"0x23c","allocation_size_expression":"n*0x70","link_stride":0x68,"runtime_role_proven":False},
+        {"buffer_offset":"0x278","secondary_pointer_offset":"","boundary_pointer_offset":"",
+            "count_offset":"0x270","allocation_size_expression":"(n+1)*0x10","link_stride":0x10,"runtime_role_proven":False}]
+    intermediate_semantics=[
+        {"offset":"0x130","target_va":"0x0388BFD0","meaning":"ordinal +21 lookup in manager +28/+30 list; fallback +78 record; returns tuple in X0/X1","runtime_verified":False},
+        {"offset":"0x108","target_va":"0x0388BE00","meaning":"full tuple lookup returns member +21","runtime_verified":False},
+        {"offset":"0x160","target_va":"0x0388C1C0","meaning":"full tuple lookup returns member +20","runtime_verified":False},
+        {"offset":"0x1f0","target_va":"0x0388B4C0","meaning":"under mutex +218 unlink matching first-list records and recycle into +118","runtime_verified":False}]
+    transport.update({"network_root_child_publication_static_verified":True,
+        "network_root_child_publication_site_va":"0x0387F464",
+        "network_child_intermediate_vptr_va":"0x04B60EA0",
+        "network_child_final_vptr_relocation":final_vptr_relocation,
+        "network_child_final_vptr_va":hex(final_vptr),
+        "network_child_final_slot_rows":child_final_slots,
+        "network_child_final_vptr_install_static_verified":True,
+        "network_child_intermediate_semantics":intermediate_semantics,
+        "network_child_pool_corrected_rows":pool_corrected_rows,
+        "network_child_other_allocations":child_other_allocations,
+        "network_child_final_slot_runtime_verified":False})
+    print("V53 final vptr summary:",json.dumps({"publication":"0x0387F464",
+        "final_vptr":hex(final_vptr),"slots":[{k:r[k] for k in ("offset","final_target_va","intermediate_target_va","same_target")} for r in child_final_slots]},sort_keys=True))
     if len(handler_rows) != 7:
         raise ValueError("handler descriptor count mismatch")
     if len(extension_append_rows) != 7:
@@ -2860,7 +2915,7 @@ def run(root, out):
             raise ValueError("pending alias candidate mismatch")
         pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v52", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v53", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -3176,6 +3231,16 @@ def run(root, out):
         writer=csv.DictWriter(f,fieldnames=list(child_pool_rows[0]))
         writer.writeheader()
         writer.writerows(child_pool_rows)
+    for filename,rows,fields in (
+        ("network_child_final_vtable_slots.csv",child_final_slots,
+         ["offset","final_vptr","final_slot_va","final_target_va","final_target_in_text","intermediate_target_va","same_target","runtime_dispatch_proven"]),
+        ("network_child_pool_corrected_layout.csv",pool_corrected_rows,list(pool_corrected_rows[0])),
+        ("network_child_other_allocations.csv",child_other_allocations,list(child_other_allocations[0])),
+        ("network_child_intermediate_semantics.csv",intermediate_semantics,list(intermediate_semantics[0]))):
+        with (out/filename).open("w",encoding="utf-8",newline="") as f:
+            writer=csv.DictWriter(f,fieldnames=fields,extrasaction="ignore")
+            writer.writeheader()
+            writer.writerows(rows)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     summary = {"matched_text_bytes": len(code), "targets": len(targets),
                "direct_branch_candidates": sum(map(len, inbound.values())),
