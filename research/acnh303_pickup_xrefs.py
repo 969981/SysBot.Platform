@@ -227,6 +227,8 @@ TARGETS = {
     0x00826090: "subplayer_list_reset",
     0x008134E0: "subplayer_tracking_remove",
     0x00813330: "subplayer_tracking_add",
+    0x00812DC0: "subplayer_elapsed_activity_seconds",
+    0x008122F0: "player_activity_statistics_flush",
     0x007F1330: "transfer_small_data_consumer",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
@@ -253,7 +255,7 @@ FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x0251D928, 0x0235AD50, 0x02543394, 0x02543510, 0x0254410C, 0x02543DDC, 0x02544858, 0x0242B478, 0x0242B9E8,
          0x027FA2DC, 0x0277B494, 0x027FB5C0, 0x027FB8E0, 0x02674F70, 0x01AF4104, 0x0369FE54, 0x036A0730, 0x02648C90,
          0x022BAF28, 0x022BBADC, 0x022BB6DC, 0x01392F28, 0x01398524, 0x01395654, 0x013925C4,
-         0x01391D70, 0x013922F4, 0x01392498, 0x0139208C, 0x0139534C, 0x01394080, 0x01393C20, 0x01393458, 0x01394E84, 0x01394338, 0x01391F64, 0x01396898, 0x022C8834, 0x022C89E0, 0x01A4F4BC, 0x026EED64, 0x02581B00, 0x02581A1C, 0x0250A6B0, 0x02509B80, 0x0250A000, 0x0250B014, 0x02582400, 0x00825CA0, 0x00824BE0, 0x00826090, 0x008134E0, 0x00813330)
+         0x01391D70, 0x013922F4, 0x01392498, 0x0139208C, 0x0139534C, 0x01394080, 0x01393C20, 0x01393458, 0x01394E84, 0x01394338, 0x01391F64, 0x01396898, 0x022C8834, 0x022C89E0, 0x01A4F4BC, 0x026EED64, 0x02581B00, 0x02581A1C, 0x0250A6B0, 0x02509B80, 0x0250A000, 0x0250B014, 0x02582400, 0x00825CA0, 0x00824BE0, 0x00826090, 0x008134E0, 0x00813330, 0x00812DC0, 0x008122F0)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -431,7 +433,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 215 and len(FOCUS) == 201 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 217 and len(FOCUS) == 203 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -2352,6 +2354,42 @@ def run(root, out):
         "allocation_counter_reset_source_proven":False,
         "allocation_counter_all_writers_proven":False,
         "subplayer_lifecycle_is_remote_visitor_proof":False})
+    # V43: exclude the tracked qword from identity evidence. The original
+    # reader and writer both use nanosecond elapsed time and an accumulated
+    # seconds value. This is activity accounting, not a remote identifier.
+    for address, needles in (
+        (0x00812DC0, ("nn::oe::GetProgramTotalActiveTime()",
+            "(lVar5 - *(long *)(piVar6 + 2)) / 1000000000 + *(long *)(piVar6 + 4)",
+            "lVar5 + 0x194b0", "lVar4 + 0x2a728", "lVar4 + 0x2a710", "lVar4 + 0x2a708")),
+        (0x008122F0, ("nn::oe::GetProgramTotalActiveTime()",
+            "*(long *)(*(long *)(lVar8 + 0x2a710) + *plVar9) = (lVar16 - lVar17) / 1000000000 + lVar5;",
+            "plVar9 = (long *)(lVar8 + 0x2a708);",
+            "lVar8 + 0x2a728", "lVar17 = *(long *)(lVar5 + 8);",
+            "lVar5 = *(long *)(lVar14 + 0x10);", '"Player (index:%d)"',
+            '"MainPlayer Total (index:%d)"', '"MainPlayer Daily (index:%d)"',
+            '"Wherearen Total (index:%d)"', '"Wherearen Daily (index:%d)"',
+            "lVar5 + 0x276e78", "lVar5 + 0x276e80", "lVar5 + 0x276e98")),
+        (0x00813330, ("*(undefined8 *)(piVar7 + 2) = uVar2;",
+            "*(undefined8 *)(piVar7 + 4) =", "lVar4 + 0x2a710", "lVar4 + 0x2a708"))):
+        assert all(n in pinned_source(address) for n in needles), f"activity accounting fingerprint mismatch: {address:#x}"
+    activity_stat_rows = [
+        {"scope":"shared_data","offset":0x276e78,"base_offset":0x276e80,"callback_offset":0x276e98,"label":"unlabeled_elapsed_seconds"},
+        {"scope":"player_data","offset":0x2a6d0,"base_offset":0x2a6d8,"callback_offset":0x2a6f0,"label":"MainPlayer Total"},
+        {"scope":"player_data","offset":0x2a708,"base_offset":0x2a710,"callback_offset":0x2a728,"label":"Player"},
+        {"scope":"player_data","offset":0x2a740,"base_offset":0x2a748,"callback_offset":0x2a760,"label":"MainPlayer Daily"},
+        {"scope":"player_data","offset":0x2a778,"base_offset":0x2a780,"callback_offset":0x2a798,"label":"Wherearen Total"},
+        {"scope":"player_data","offset":0x2a7b0,"base_offset":0x2a7b8,"callback_offset":0x2a7d0,"label":"Wherearen Daily"}]
+    for row in activity_stat_rows:
+        row["unit"] = "seconds"
+        row["runtime_verified"] = False
+        row["identity_evidence"] = False
+    transport.update({"activity_stat_rows":activity_stat_rows,
+        "activity_seconds_reader_va":"0x00812DC0","activity_seconds_writer_va":"0x008122F0",
+        "activity_time_divisor":1000000000,
+        "tracked_record_local_index_offset":0,"tracked_record_start_time_offset":8,
+        "tracked_record_previous_seconds_offset":16,
+        "tracked_qword_is_activity_seconds":True,"tracked_qword_is_network_id":False,
+        "stable_recipient_identity_proven":False})
     if len(handler_rows) != 7:
         raise ValueError("handler descriptor count mismatch")
     if len(extension_append_rows) != 7:
@@ -2402,7 +2440,7 @@ def run(root, out):
             raise ValueError("pending alias candidate mismatch")
         pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v42", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v43", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -2642,6 +2680,10 @@ def run(root, out):
         writer = csv.DictWriter(f,fieldnames=list(subplayer_lifecycle_rows[0]))
         writer.writeheader()
         writer.writerows(subplayer_lifecycle_rows)
+    with (out/"player_activity_stat_fields.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f,fieldnames=list(activity_stat_rows[0]))
+        writer.writeheader()
+        writer.writerows(activity_stat_rows)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     summary = {"matched_text_bytes": len(code), "targets": len(targets),
                "direct_branch_candidates": sum(map(len, inbound.values())),
