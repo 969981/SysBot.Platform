@@ -183,6 +183,12 @@ TARGETS = {
     0x02544858: "subtype_slot_status_consumer",
     0x0242B478: "pickup_enter_handler",
     0x0242B9E8: "pickup_update_handler",
+    0x027FA2DC: "inventory_existing_slot_update",
+    0x0277B494: "inventory_bounded_slot_write",
+    0x027FB5C0: "inventory_full_recovery_first",
+    0x027FB8E0: "inventory_full_recovery_second",
+    0x02674F70: "inventory_item_ring_metadata",
+    0x01AF4104: "inventory_merge_and_remainder",
     0x007F1330: "transfer_small_data_consumer",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
@@ -206,7 +212,8 @@ FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x027C1640, 0x027C1B80, 0x007E4920, 0x0264E170, 0x0264E8E0, 0x00706E58, 0x007E4BB0,
          0x02561080, 0x02560374, 0x02559600,
          0x02377260, 0x0235B0E0, 0x02559100,
-         0x0251D928, 0x0235AD50, 0x02543394, 0x02543510, 0x0254410C, 0x02543DDC, 0x02544858, 0x0242B478, 0x0242B9E8)
+         0x0251D928, 0x0235AD50, 0x02543394, 0x02543510, 0x0254410C, 0x02543DDC, 0x02544858, 0x0242B478, 0x0242B9E8,
+         0x027FA2DC, 0x0277B494, 0x027FB5C0, 0x027FB8E0, 0x02674F70, 0x01AF4104)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -384,7 +391,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 171 and len(FOCUS) == 157 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 177 and len(FOCUS) == 163 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -1637,6 +1644,69 @@ def run(root, out):
         "flag_16E483F0_distribution":{"0":328,"1":1},"flag_16E483F0_set_state_ids":flag_set_rows,
         "flag_16E483F0_semantics_proven":False,"global_mutual_exclusion_proven":False,
         "runtime_verified":False,"collection_success_proven":False}
+    # V31: inventory insertion, stack splitting and slot metadata.
+    # The decompiler types param_1 in 027faa50 as short*, so its offsets
+    # are in units of two bytes. Normalize against long-based helpers.
+    insert_source = pinned_source(0x027FAA50)
+    existing_source = pinned_source(0x027FA2DC)
+    write_source = pinned_source(0x0277B494)
+    recovery_first = pinned_source(0x027FB5C0)
+    recovery_second = pinned_source(0x027FB8E0)
+    merge_source = pinned_source(0x01AF4104)
+    mode_one_source = pinned_source(0x02673DE0)
+    ring_source = pinned_source(0x02674F70)
+    for source, needles in (
+        (insert_source,("FUN_01af0020(", "param_1 + 0xbc", "uVar3 != 1", "uVar3 != 2",
+            "uVar8 = 0x1e;", "uVar8 = 0x14;", "uVar10 = 0x28;", "param_1 + 0xac",
+            "param_1 + 0x50", "param_1 + 0x5c", "param_1 + 0x52",
+            "iVar4 = FUN_01af02d0(", "iVar5 = FUN_01af2610(", "sVar12 == -2",
+            "iVar7 = (iVar7 + iVar5) - iVar6;", "if (iVar4 <= iVar7)",
+            "FUN_01af4104(", "FUN_027fa2dc(", "iVar4 = iVar4 - iVar7;",
+            "FUN_027fb5c0(param_1);", "FUN_027fb8e0(param_1,&local_90);",
+            "DAT_0559bc2c", "FUN_0277e788(", "FUN_0277e8b4(", "FUN_0277b494(")),
+        (existing_source,("param_1 + 0x158","param_1 + 0xa0","param_1 + 0xb8",
+            "param_1 + 0xa4","0x15c) = 0xff;", "FUN_0277b494(")),
+        (write_source,("bVar1 = -1 < (int)param_1 && param_1 < param_3;",
+            "puVar5 = (undefined2 *)(**(code **)*param_4)(param_4,param_1);",
+            "*puVar5 = (short)local_60;", "*(undefined4 *)(puVar5 + 2) = local_5c;",
+            "return bVar1;")),
+        (merge_source,("FUN_01af28ac(", "uVar2 = iVar4 + iVar3;",
+            "FUN_01af2bc0(&local_68,uVar6);", "FUN_01af2bc0(auStack_98,uVar2 - uVar6);",
+            "*param_2 = local_90;", "*param_1 = local_60;")),
+        (recovery_first,("param_1 + 0x158","param_1 + 0xa0","FUN_0277cb20(")),
+        (recovery_second,("param_1 + 0x178","param_1 + 0x158","param_1 + 0xa0")),
+        (mode_one_source,("param_2 < 0x28", "lVar9 + 0x158", "lVar9 + 0xa4",
+            "0x15c", "*puVar2 = 0xff;", "FUN_02674f70(")),
+        (ring_source,('"ItemRingEnable"', "param_2 < 0x28", "*puVar2 = (char)param_3;"))):
+        if not all(n in source for n in needles):
+            raise ValueError("inventory insertion source fingerprint mismatch")
+    assert insert_source.index("FUN_027fb5c0(param_1);") < insert_source.index("FUN_027fb8e0(param_1,&local_90);")
+    inventory_layout_rows = [
+        {"offset":0,"width":160,"meaning":"array_a_20_items"},
+        {"offset":0xa0,"width":4,"meaning":"array_a_count"},
+        {"offset":0xa4,"width":20,"meaning":"array_a_slot_metadata"},
+        {"offset":0xb8,"width":160,"meaning":"array_b_20_items"},
+        {"offset":0x158,"width":4,"meaning":"array_b_count"},
+        {"offset":0x15c,"width":20,"meaning":"array_b_slot_metadata"},
+        {"offset":0x178,"width":1,"meaning":"capacity_grade"}]
+    for row in inventory_layout_rows:
+        row["runtime_verified"] = False
+    inventory_insert_evidence = {
+        "layout_rows":inventory_layout_rows,
+        "item_stride":8,"empty_item_id":0xfffe,"capacity_by_grade":{"0":20,"1":30,"2":40},
+        "invalid_grade_fallback":0,"max_slots_per_array":20,
+        "stack_capacity_scan_source_confirmed":True,
+        "preflight_failure_is_terminal":False,
+        "merge_remainder_source_confirmed":True,
+        "partial_write_before_final_result_possible_static":True,
+        "failure_implies_no_mutation":False,
+        "full_inventory_recovery_calls":["0x027FB5C0","0x027FB8E0"],
+        "recovery_business_semantics_proven":False,
+        "output_slot_and_metadata_written_before_final_success_possible":True,
+        "mode_one_metadata_clear_value":255,"mode_one_item_ring_condition_source_confirmed":True,
+        "slot_writer_source_va":"0x0277B494","runtime_verified":False,
+        "collection_success_proven":False}
+    action_message_registration["inventory_insert_evidence"] = inventory_insert_evidence
     if len(handler_rows) != 7:
         raise ValueError("handler descriptor count mismatch")
     if len(extension_append_rows) != 7:
@@ -1687,7 +1757,7 @@ def run(root, out):
             raise ValueError("pending alias candidate mismatch")
         pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v30", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v31", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -1849,6 +1919,10 @@ def run(root, out):
         writer = csv.DictWriter(f,fieldnames=list(lifecycle_rows[0]))
         writer.writeheader()
         writer.writerows(lifecycle_rows)
+    with (out/"player_inventory_layout_evidence.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f,fieldnames=list(inventory_layout_rows[0]))
+        writer.writeheader()
+        writer.writerows(inventory_layout_rows)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     summary = {"matched_text_bytes": len(code), "targets": len(targets),
                "direct_branch_candidates": sum(map(len, inbound.values())),

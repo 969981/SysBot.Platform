@@ -108,6 +108,13 @@ jobs:
             /derived/3.0.3/ghidra12.2/c/48/02544858.c
             /derived/3.0.3/ghidra12.2/c/b4/0242b478.c
             /derived/3.0.3/ghidra12.2/c/b9/0242b9e8.c
+            /derived/3.0.3/ghidra12.2/c/a2/027fa2dc.c
+            /derived/3.0.3/ghidra12.2/c/b4/0277b494.c
+            /derived/3.0.3/ghidra12.2/c/b5/027fb5c0.c
+            /derived/3.0.3/ghidra12.2/c/b8/027fb8e0.c
+            /derived/3.0.3/ghidra12.2/c/4f/02674f70.c
+            /derived/3.0.3/ghidra12.2/c/41/01af4104.c
+            /derived/3.0.3/ghidra12.2/c/aa/027faa50.c
             /derived/3.0.3/ghidra12.2/c/17/007f1730.c
             /derived/3.0.3/ghidra12.2/c/13/007f1330.c
             /derived/3.0.3/ghidra12.2/c/c9/01c9c910.c
@@ -199,9 +206,9 @@ jobs:
           import hashlib
           report = json.loads(Path('artifacts/acnh303-pickup/pickup_xrefs.json').read_text())
           refs = {row['va']: row for row in report['decompiler_refs']}
-          required = {'0x02582D8C', '0x02583354', '0x02673A50', '0x02673DE0', '0x02674420', '0x02582A24', '0x025830C0', '0x02669DE0', '0x02669CC0', '0x026EEC4C', '0x02582FE0', '0x0250B360', '0x0277DA10', '0x02649BF0', '0x012E5AF4', '0x012E5E20', '0x012E5290', '0x012E5870', '0x012E6150', '0x011F3520', '0x01A50CB0', '0x011F3880', '0x022C1A90', '0x022C0670', '0x0242E2CC', '0x01A50970', '0x022C04E0', '0x022C0370', '0x0122A4E0', '0x02328B10', '0x02546F34', '0x02374E74', '0x022C2B40', '0x022C2CD0', '0x022C6780', '0x022C6A80', '0x022AB010', '0x022C5084', '0x022C5210', '0x022C4210', '0x02372704', '0x02372864', '0x03EBB160', '0x03EBAF40', '0x02387054', '0x03EBB268', '0x03EBB114', '0x03EBAE78', '0x0242DD78', '0x0242DEA0', '0x0242ED14', '0x0242D8BC', '0x02559330', '0x02306630', '0x02327084', '0x02326C70', '0x01DB1DF0', '0x02558CE0', '0x0236CBA0', '0x0231EDDC', '0x023273F8', '0x0264B650', '0x025585CC', '0x02558820', '0x01DB1BD0', '0x01CAB720', '0x01CAB920', '0x01D7F8F4', '0x01DAFCB0', '0x01DAFE10', '0x01DB1970', '0x01CABC80', '0x01CABE80', '0x01C9C910', '0x01C9CC70', '0x01C93860', '0x01C8A820', '0x01C8AA20', '0x01C8AD50', '0x01C94E4C', '0x01DD6AB0', '0x01DE7320', '0x0255F070', '0x0255F270', '0x0255F470', '0x0255FF38', '0x02560138', '0x01D4B980', '0x01C939D8', '0x01C93BA0', '0x01C94580', '0x01E2F188', '0x02068208', '0x0218818C', '0x02A2D67C', '0x006F91CC', '0x009C2A9C', '0x01CA4B40', '0x01C950BC', '0x00AD8904', '0x01189040', '0x018DA87C', '0x013D6CD0', '0x02935420', '0x013D8A60', '0x013D6300', '0x02971A60', '0x029377C0', '0x01D75860', '0x01DBC4E8', '0x01D73FA0', '0x01D7462C', '0x01D72444', '0x008A2AB8', '0x01D75C4C', '0x014B26A4', '0x01D74708', '0x01D7251C', '0x008A2B90', '0x01DBCAF0', '0x01DAF8E0', '0x01D7574C', '0x01D75684', '0x008A2FC8', '0x01D4BAB8', '0x020D85D4', '0x01D7FFB0', '0x01D74E20', '0x007EC1A0', '0x007F11C4', '0x007EF180', '0x007F1730', '0x007F1330', '0x027C1640', '0x027C1B80', '0x007E4920', '0x0264E170', '0x0264E8E0', '0x00706E58', '0x007E4BB0', '0x02561080', '0x02560374', '0x02559600', '0x02377260', '0x0235B0E0', '0x02559100', '0x0251D928', '0x0235AD50', '0x02543394', '0x02543510', '0x0254410C', '0x02543DDC', '0x02544858', '0x0242B478', '0x0242B9E8'}
-          assert report['schema'] == 'acnh303-pickup-xrefs-v30'
-          assert len(report['targets']) == 171 and len(report['focus']) == 157
+          required = {'0x02582D8C', '0x02583354', '0x02673A50', '0x02673DE0', '0x02674420', '0x02582A24', '0x025830C0', '0x02669DE0', '0x02669CC0', '0x026EEC4C', '0x02582FE0', '0x0250B360', '0x0277DA10', '0x02649BF0', '0x012E5AF4', '0x012E5E20', '0x012E5290', '0x012E5870', '0x012E6150', '0x011F3520', '0x01A50CB0', '0x011F3880', '0x022C1A90', '0x022C0670', '0x0242E2CC', '0x01A50970', '0x022C04E0', '0x022C0370', '0x0122A4E0', '0x02328B10', '0x02546F34', '0x02374E74', '0x022C2B40', '0x022C2CD0', '0x022C6780', '0x022C6A80', '0x022AB010', '0x022C5084', '0x022C5210', '0x022C4210', '0x02372704', '0x02372864', '0x03EBB160', '0x03EBAF40', '0x02387054', '0x03EBB268', '0x03EBB114', '0x03EBAE78', '0x0242DD78', '0x0242DEA0', '0x0242ED14', '0x0242D8BC', '0x02559330', '0x02306630', '0x02327084', '0x02326C70', '0x01DB1DF0', '0x02558CE0', '0x0236CBA0', '0x0231EDDC', '0x023273F8', '0x0264B650', '0x025585CC', '0x02558820', '0x01DB1BD0', '0x01CAB720', '0x01CAB920', '0x01D7F8F4', '0x01DAFCB0', '0x01DAFE10', '0x01DB1970', '0x01CABC80', '0x01CABE80', '0x01C9C910', '0x01C9CC70', '0x01C93860', '0x01C8A820', '0x01C8AA20', '0x01C8AD50', '0x01C94E4C', '0x01DD6AB0', '0x01DE7320', '0x0255F070', '0x0255F270', '0x0255F470', '0x0255FF38', '0x02560138', '0x01D4B980', '0x01C939D8', '0x01C93BA0', '0x01C94580', '0x01E2F188', '0x02068208', '0x0218818C', '0x02A2D67C', '0x006F91CC', '0x009C2A9C', '0x01CA4B40', '0x01C950BC', '0x00AD8904', '0x01189040', '0x018DA87C', '0x013D6CD0', '0x02935420', '0x013D8A60', '0x013D6300', '0x02971A60', '0x029377C0', '0x01D75860', '0x01DBC4E8', '0x01D73FA0', '0x01D7462C', '0x01D72444', '0x008A2AB8', '0x01D75C4C', '0x014B26A4', '0x01D74708', '0x01D7251C', '0x008A2B90', '0x01DBCAF0', '0x01DAF8E0', '0x01D7574C', '0x01D75684', '0x008A2FC8', '0x01D4BAB8', '0x020D85D4', '0x01D7FFB0', '0x01D74E20', '0x007EC1A0', '0x007F11C4', '0x007EF180', '0x007F1730', '0x007F1330', '0x027C1640', '0x027C1B80', '0x007E4920', '0x0264E170', '0x0264E8E0', '0x00706E58', '0x007E4BB0', '0x02561080', '0x02560374', '0x02559600', '0x02377260', '0x0235B0E0', '0x02559100', '0x0251D928', '0x0235AD50', '0x02543394', '0x02543510', '0x0254410C', '0x02543DDC', '0x02544858', '0x0242B478', '0x0242B9E8', '0x027FA2DC', '0x0277B494', '0x027FB5C0', '0x027FB8E0', '0x02674F70', '0x01AF4104', '0x027FAA50'}
+          assert report['schema'] == 'acnh303-pickup-xrefs-v31'
+          assert len(report['targets']) == 177 and len(report['focus']) == 163
           assert report['known_direct_edges_verified'] == 68
           assert report['pickup_post_call_branch_verified'] is True
           assert len(report['caller_windows']) == 10
@@ -364,6 +371,14 @@ jobs:
           assert life['flag_16E483F0_set_state_ids'] == [52]
           assert not life['runtime_verified'] and not life['collection_success_proven']
           assert Path('artifacts/acnh303-pickup/player_pickup_lifecycle_evidence.csv').is_file()
+          inv = action['inventory_insert_evidence']
+          assert inv['capacity_by_grade'] == {'0':20,'1':30,'2':40}
+          assert inv['item_stride'] == 8 and inv['empty_item_id'] == 0xfffe
+          assert len(inv['layout_rows']) == 7
+          assert inv['partial_write_before_final_result_possible_static']
+          assert not inv['failure_implies_no_mutation'] and not inv['preflight_failure_is_terminal']
+          assert not inv['runtime_verified'] and not inv['collection_success_proven']
+          assert Path('artifacts/acnh303-pickup/player_inventory_layout_evidence.csv').is_file()
           assert report['peer_mismatch_predicate_source_confirmed'] is True
           assert len(report['pending_alias_candidates']) == 2
           assert all(not r['object_alias_proven'] for r in report['pending_alias_candidates'])
