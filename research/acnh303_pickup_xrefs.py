@@ -258,6 +258,10 @@ TARGETS = {
     0x0389F540: "network_final_ordinal_to_tuple",
     0x0389F100: "network_child_fourth_pool_consumer",
     0x0389F20C: "network_final_type_token_query",
+    0x0388E250: "network_manager_event_update_candidate",
+    0x0388F7A0: "network_manager_group_query",
+    0x0388F840: "network_manager_mask_query",
+    0x03885A70: "network_child_event_dispatch",
     0x007F1330: "transfer_small_data_consumer",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
@@ -284,7 +288,7 @@ FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x0251D928, 0x0235AD50, 0x02543394, 0x02543510, 0x0254410C, 0x02543DDC, 0x02544858, 0x0242B478, 0x0242B9E8,
          0x027FA2DC, 0x0277B494, 0x027FB5C0, 0x027FB8E0, 0x02674F70, 0x01AF4104, 0x0369FE54, 0x036A0730, 0x02648C90,
          0x022BAF28, 0x022BBADC, 0x022BB6DC, 0x01392F28, 0x01398524, 0x01395654, 0x013925C4,
-         0x01391D70, 0x013922F4, 0x01392498, 0x0139208C, 0x0139534C, 0x01394080, 0x01393C20, 0x01393458, 0x01394E84, 0x01394338, 0x01391F64, 0x01396898, 0x022C8834, 0x022C89E0, 0x01A4F4BC, 0x026EED64, 0x02581B00, 0x02581A1C, 0x0250A6B0, 0x02509B80, 0x0250A000, 0x0250B014, 0x02582400, 0x00825CA0, 0x00824BE0, 0x00826090, 0x008134E0, 0x00813330, 0x00812DC0, 0x008122F0, 0x01C94F70, 0x01CAB2E0, 0x01DB0670, 0x0387E200, 0x0389DA58, 0x0388AB80, 0x038847A0, 0x0388D4F0, 0x0388DBE0, 0x0388DE70, 0x0388F4F0, 0x0388E130, 0x03894040, 0x038987C0, 0x038930B0, 0x0388EE40, 0x0388EAA0, 0x0388F180, 0x03883BA0, 0x0387EE00, 0x0387E7E0, 0x0387F604, 0x0387EF10, 0x03883970, 0x0389F3B8, 0x0388C7B0, 0x0389F540, 0x0389F100, 0x0389F20C)
+         0x01391D70, 0x013922F4, 0x01392498, 0x0139208C, 0x0139534C, 0x01394080, 0x01393C20, 0x01393458, 0x01394E84, 0x01394338, 0x01391F64, 0x01396898, 0x022C8834, 0x022C89E0, 0x01A4F4BC, 0x026EED64, 0x02581B00, 0x02581A1C, 0x0250A6B0, 0x02509B80, 0x0250A000, 0x0250B014, 0x02582400, 0x00825CA0, 0x00824BE0, 0x00826090, 0x008134E0, 0x00813330, 0x00812DC0, 0x008122F0, 0x01C94F70, 0x01CAB2E0, 0x01DB0670, 0x0387E200, 0x0389DA58, 0x0388AB80, 0x038847A0, 0x0388D4F0, 0x0388DBE0, 0x0388DE70, 0x0388F4F0, 0x0388E130, 0x03894040, 0x038987C0, 0x038930B0, 0x0388EE40, 0x0388EAA0, 0x0388F180, 0x03883BA0, 0x0387EE00, 0x0387E7E0, 0x0387F604, 0x0387EF10, 0x03883970, 0x0389F3B8, 0x0388C7B0, 0x0389F540, 0x0389F100, 0x0389F20C, 0x0388E250, 0x0388F7A0, 0x0388F840, 0x03885A70)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -462,7 +466,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 246 and len(FOCUS) == 232 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 250 and len(FOCUS) == 236 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -2928,6 +2932,56 @@ def run(root, out):
         "network_child_fourth_pool_consumer_source_confirmed":True})
     print("V54 manager summary:",json.dumps({"publish":manager_publish[0],"initialize":manager_init_calls[0],
         "slots":[{k:r[k] for k in ("offset","target_va","target_in_text")} for r in manager_slots]},sort_keys=True))
+    # V55: verify V54 manager publication and event dispatch source fingerprints.
+    assert manager_publish[0]["va"] == "0x0389F510"
+    assert manager_init_calls[0]["va"] == "0x0389F51C"
+    for address,expected in ((0x0389F510,"747e00f9"),(0x0389F51C,"a5b4ff17"),
+        (0x0388E274,"38cc40a9"),(0x0388E2C0,"2c0b40f9"),
+        (0x0388E2CC,"2c634039"),(0x0388E2D8,"2c674039"),
+        (0x0388F7A8,"2a0040f9"),(0x0388F7CC,"0c015ff8"),
+        (0x0388F7D8,"0c815f38"),(0x0388F884,"ad818039")):
+        assert code[address-BASE-start:address-BASE-start+4].hex() == expected, f"V55 anchor {address:#x}"
+    dispatch_source=pinned_source(0x03885A70)
+    for needle in ("switch(*(undefined4 *)(param_2 + 0x18))","*param_1 + 0x278",
+        "*param_1 + 0x288","*param_1 + 0x298","*param_1 + 0x2a8","*param_1 + 0x2b0",
+        "*param_1 + 0x2b8","*param_1 + 0x2c0","*param_1 + 0x2c8","*param_1 + 0x2d8",
+        "*param_1 + 0x2e0","FUN_0388d4f0(param_1[0x1f])","(*pcVar5)(param_1,param_2)"):
+        assert needle in dispatch_source, f"V55 dispatch source: {needle}"
+    update_source=pinned_source(0x038847A0)
+    for needle in ("switch((int)plVar19[-10])","*param_1 + 0x280","*param_1 + 0x290",
+                   "*param_1 + 0x2a0","FUN_03885a70(param_1,plVar11)"):
+        assert needle in update_source, f"V55 update source: {needle}"
+    event_dispatch_rows=[]
+    for event,offset in ((0,0x278),(1,0x278),(2,0x278),(3,0x288),(5,0x298),(6,0x2a8),
+                         (7,0x2b0),(8,0x2b8),(9,0x2c0),(10,0x2c8),(11,0x2d8),(12,0x2e0)):
+        slot=resolve_slot(final_vptr+offset)
+        event_dispatch_rows.append({"dispatcher_va":"0x03885A70","event_type":event,"slot_offset":hex(offset),
+            "target_va":slot["target_va"],"target_in_text":slot["target_in_text"],
+            "conditional_preprocessing":event in (0,1),"runtime_event_semantics_proven":False,
+            "instructions":slot["instructions"]})
+    for event,offset in ((0,0x280),(1,0x280),(3,0x290),(5,0x2a0)):
+        slot=resolve_slot(final_vptr+offset)
+        event_dispatch_rows.append({"dispatcher_va":"0x038847A0","event_type":event,"slot_offset":hex(offset),
+            "target_va":slot["target_va"],"target_in_text":slot["target_in_text"],
+            "conditional_preprocessing":True,"runtime_event_semantics_proven":False,"instructions":slot["instructions"]})
+    event_slot_prefix=[]
+    for offset in range(0x270,0x2e8,8):
+        slot=resolve_slot(final_vptr+offset)
+        event_slot_prefix.append({"offset":hex(offset),"target_va":slot["target_va"],"target_in_text":slot["target_in_text"],
+            "instructions":slot["instructions"],"class_extent_proven":False})
+    # The manager update prefix reads an incoming event tuple, not an initial key producer.
+    manager_query_rows=[
+        {"entry_va":"0x0388E250","slot":"0x10","meaning":"reads input+8/+16 tuple; matches member+10/+18/+19","key_origin_proven":False},
+        {"entry_va":"0x0388F7A0","slot":"0x18","meaning":"group lookup key and B, local full-tuple fallback","key_origin_proven":False},
+        {"entry_va":"0x0388F840","slot":"0x20","meaning":"build mask from member+20 and local fallback","key_origin_proven":False}]
+    manager_event_body=window(0x0388E250-BASE,0,0x800)
+    manager_event_stores=[i for i in manager_event_body if i["mnemonic"].startswith(("str","stp","stur"))]
+    transport.update({"network_member_manager_publication_instruction_verified":True,
+        "network_event_dispatch_rows":event_dispatch_rows,"network_event_slot_prefix":event_slot_prefix,
+        "network_manager_query_rows":manager_query_rows,"network_manager_event_body":manager_event_body,
+        "network_manager_event_store_candidates":manager_event_stores,
+        "network_member_initial_key_producer_proven":False,"network_airport_event_type_mapping_proven":False})
+    print("V55 event dispatch summary:",json.dumps({"rows":[{k:r[k] for k in ("dispatcher_va","event_type","slot_offset","target_va","target_in_text")} for r in event_dispatch_rows]},sort_keys=True))
     if len(handler_rows) != 7:
         raise ValueError("handler descriptor count mismatch")
     if len(extension_append_rows) != 7:
@@ -2978,7 +3032,7 @@ def run(root, out):
             raise ValueError("pending alias candidate mismatch")
         pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v54", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v55", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -3308,6 +3362,14 @@ def run(root, out):
         ("network_member_manager_layout.csv",manager_rows,list(manager_rows[0])),
         ("network_member_manager_slot_prefix.csv",manager_slots,["offset","slot_va","target_va","target_in_text","class_extent_proven"]),
         ("network_final_ordinal_lookup.csv",final_ordinal_rows,list(final_ordinal_rows[0]))):
+        with (out/filename).open("w",encoding="utf-8",newline="") as f:
+            writer=csv.DictWriter(f,fieldnames=fields,extrasaction="ignore")
+            writer.writeheader()
+            writer.writerows(rows)
+    for filename,rows,fields in (
+        ("network_event_dispatch_slots.csv",event_dispatch_rows,["dispatcher_va","event_type","slot_offset","target_va","target_in_text","conditional_preprocessing","runtime_event_semantics_proven"]),
+        ("network_event_slot_prefix.csv",event_slot_prefix,["offset","target_va","target_in_text","class_extent_proven"]),
+        ("network_manager_query_roles.csv",manager_query_rows,list(manager_query_rows[0]))):
         with (out/filename).open("w",encoding="utf-8",newline="") as f:
             writer=csv.DictWriter(f,fieldnames=fields,extrasaction="ignore")
             writer.writeheader()
