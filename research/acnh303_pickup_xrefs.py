@@ -222,6 +222,11 @@ TARGETS = {
     0x0250A000: "player_record_snapshot_reset",
     0x0250B014: "player_record_restore_candidate",
     0x02582400: "player_action_slot_refresh",
+    0x00825CA0: "subplayer_record_rebuild",
+    0x00824BE0: "shareplay_state_update",
+    0x00826090: "subplayer_list_reset",
+    0x008134E0: "subplayer_tracking_remove",
+    0x00813330: "subplayer_tracking_add",
     0x007F1330: "transfer_small_data_consumer",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
@@ -248,7 +253,7 @@ FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x0251D928, 0x0235AD50, 0x02543394, 0x02543510, 0x0254410C, 0x02543DDC, 0x02544858, 0x0242B478, 0x0242B9E8,
          0x027FA2DC, 0x0277B494, 0x027FB5C0, 0x027FB8E0, 0x02674F70, 0x01AF4104, 0x0369FE54, 0x036A0730, 0x02648C90,
          0x022BAF28, 0x022BBADC, 0x022BB6DC, 0x01392F28, 0x01398524, 0x01395654, 0x013925C4,
-         0x01391D70, 0x013922F4, 0x01392498, 0x0139208C, 0x0139534C, 0x01394080, 0x01393C20, 0x01393458, 0x01394E84, 0x01394338, 0x01391F64, 0x01396898, 0x022C8834, 0x022C89E0, 0x01A4F4BC, 0x026EED64, 0x02581B00, 0x02581A1C, 0x0250A6B0, 0x02509B80, 0x0250A000, 0x0250B014, 0x02582400)
+         0x01391D70, 0x013922F4, 0x01392498, 0x0139208C, 0x0139534C, 0x01394080, 0x01393C20, 0x01393458, 0x01394E84, 0x01394338, 0x01391F64, 0x01396898, 0x022C8834, 0x022C89E0, 0x01A4F4BC, 0x026EED64, 0x02581B00, 0x02581A1C, 0x0250A6B0, 0x02509B80, 0x0250A000, 0x0250B014, 0x02582400, 0x00825CA0, 0x00824BE0, 0x00826090, 0x008134E0, 0x00813330)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -426,7 +431,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 210 and len(FOCUS) == 196 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 215 and len(FOCUS) == 201 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -2307,6 +2312,46 @@ def run(root, out):
         "action_refresh_is_full_mapping_cache_reset_proven":False,
         "all_mapping_cache_writers_proven":False,
         "visitor_join_leave_lifecycle_proven":False})
+    # V42: the shared bank rebuild has a concrete sub-player consumer.
+    # Do not equate SharePlay with a remote island visitor transition.
+    for address, needles in (
+        (0x00825CA0, ("FUN_02582fe0(local_74)", "FUN_008134e0(",
+            "FUN_0250a000(*(undefined8 *)PTR_DAT_04bb4fb8);",
+            "FUN_0250b014(uVar9,0,uVar3);", "FUN_0250b014(uVar9,1,uVar3);",
+            '"sys_join_sub_player"', "FUN_00813330(uVar9,uVar11);",
+            "param_1 + 0xf8", "param_1 + 0x100")),
+        (0x00824BE0, ("FUN_00825ca0(param_1);", '"PE_SharePlay"',
+            "FUN_00826090(param_1);", "FUN_02509b80(*(undefined8 *)PTR_DAT_04bb4fb8);")),
+        (0x00826090, ("param_1 + 0x158", "FUN_02582fe0(local_24)",
+            "param_1 + 0x108", "*(undefined4 *)(param_1 + 0xf8) = 0;",
+            "piVar4[1] = piVar4[1] & 0xfffffffe;")),
+        (0x008134E0, ("FUN_02582d8c(param_2,1)", "0x13f0", "0x13d5",
+            "param_1 + 0x38", "memmove(", "param_1 + 0x48")),
+        (0x00813330, ("param_1 + 0x38", "param_1 + 0x3c", "param_1 + 0x48",
+            "nn::oe::GetProgramTotalActiveTime()", "FUN_026eec4c(DAT_05574040,param_2)",
+            "0x2a710", "0x2a708"))):
+        assert all(n in pinned_source(address) for n in needles), f"subplayer lifecycle fingerprint mismatch: {address:#x}"
+    rebuild = pinned_source(0x00825CA0)
+    assert rebuild.index("FUN_008134e0(") < rebuild.index("FUN_0250a000(") < rebuild.index("FUN_0250b014(uVar9,0,uVar3);")
+    assert rebuild.index("FUN_00813330(") < rebuild.index('"sys_join_sub_player"')
+    subplayer_lifecycle_rows = [
+        {"caller":"0x00824BE0","callee":"0x00825CA0","role":"shareplay_rebuild","scope":"subplayer"},
+        {"caller":"0x00825CA0","callee":"0x008134E0","role":"remove_missing_tracking_entry","scope":"subplayer"},
+        {"caller":"0x00825CA0","callee":"0x0250A000","role":"snapshot_and_reset_primary","scope":"record_bank"},
+        {"caller":"0x00825CA0","callee":"0x0250B014","role":"restore_category_zero_or_one","scope":"record_bank"},
+        {"caller":"0x00825CA0","callee":"0x00813330","role":"add_new_tracking_entry","scope":"subplayer"},
+        {"caller":"0x00824BE0","callee":"0x00826090","role":"reset_list","scope":"subplayer"},
+        {"caller":"0x00824BE0","callee":"0x02509B80","role":"reset_both_record_banks","scope":"record_bank"}]
+    for row in subplayer_lifecycle_rows:
+        row["runtime_verified"] = False
+    transport.update({"subplayer_lifecycle_rows":subplayer_lifecycle_rows,
+        "subplayer_rebuild_va":"0x00825CA0","shareplay_update_va":"0x00824BE0",
+        "subplayer_join_event_source":"sys_join_sub_player","shareplay_event_source":"PE_SharePlay",
+        "snapshot_restore_has_subplayer_consumer":True,
+        "allocation_counter_writer_source_va":"0x0250A6B0",
+        "allocation_counter_reset_source_proven":False,
+        "allocation_counter_all_writers_proven":False,
+        "subplayer_lifecycle_is_remote_visitor_proof":False})
     if len(handler_rows) != 7:
         raise ValueError("handler descriptor count mismatch")
     if len(extension_append_rows) != 7:
@@ -2357,7 +2402,7 @@ def run(root, out):
             raise ValueError("pending alias candidate mismatch")
         pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v41", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v42", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -2593,6 +2638,10 @@ def run(root, out):
         writer = csv.DictWriter(f,fieldnames=list(player_record_lifecycle_rows[0]))
         writer.writeheader()
         writer.writerows(player_record_lifecycle_rows)
+    with (out/"player_subplayer_lifecycle.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f,fieldnames=list(subplayer_lifecycle_rows[0]))
+        writer.writeheader()
+        writer.writerows(subplayer_lifecycle_rows)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     summary = {"matched_text_bytes": len(code), "targets": len(targets),
                "direct_branch_candidates": sum(map(len, inbound.values())),
