@@ -2099,6 +2099,75 @@ def run(root, out):
         "business_class_writer_va":"0x01391F64","business_handler_dispatch_va":"0x01396898",
         "group_zero_all_message_ids_proven":False,
         "group_zero_full_serialization_schema_proven":False})
+    # V39: re-check independently downloaded ACNH_Resources artifact 14899082049
+    # switch bytes, and distinguish type-one direct removal from the common mask.
+    field_switch_specs = [
+        (0x022C543C,0x022C54B0,0x0407A4CC,0x022C54B4,7,27,
+         "c50026014d018e04c80163006300ec01f1019e009e008e048e048e048e04900416028e040000000000008e04490259008e0459005900"),
+        (0x022C6F50,0x022C6F9C,0x0407A502,0x022C6FA0,8,6,
+         "ca00e800a0010000a0010000"),
+        (0x022C7940,0x022C7B78,0x0407A50E,0x022C7B7C,1,35,
+         "a600ca00e8000e000e000e00bc02bc02bc02bc02bc02bc02bc0200000000000000000301350157018701bc02bc02bc0298009800bc02bc02bc02bc02bc02bc02bc02bc02a301")]
+    field_switch_rows = []
+    for handler,branch,table_rva,base_va,minimum,count,expected_hex in field_switch_specs:
+        data = bytes.fromhex(expected_hex)
+        assert len(data)==count*2 and raw(table_rva,len(data))==data
+        for i,value in enumerate(struct.unpack("<"+"H"*count,data)):
+            target = base_va+value*4
+            assert start <= target-BASE < end
+            field_switch_rows.append({"handler_va":va(handler-BASE),"branch_va":va(branch-BASE),
+                "record_type":minimum+i,"table_va":va(table_rva+i*2),"halfword":value,
+                "target_va":va(target-BASE),"runtime_verified":False})
+    assert len(field_switch_rows)==68
+    assert next(r for r in field_switch_rows if r["handler_va"]=="0x022C7940" and r["record_type"]==1)["target_va"]=="0x022C7E14"
+    field_type_one_signatures = {
+        0x022C7B54:"885a4039080500511f8900716858005489f500f0293914918a0000102b7968784a090b8b40011fd6",
+        0x022C7E14:"88624039a84220374a4701f0815e4039e2a30091881ac079e00316aa891ec0794a0940f9e827062959410091f91700f97c020094484701f008e943f9080140f9080140f908d951391f09007163400054e0a30091951dde97684701f0e0a30091083541f9891ac079a26300d1b9831ef88a1ec07908410091a92b3e29e81700f988664039010940928523de97f3010014",
+        0x022C86E8:"885a40391f8d007148010054e803082a290080522821c89a890e80d20901c0f21f0109ea60000054e00314aa73dfff97",
+        0x022C8E00:"685a40391f49007181000054e00313aa5cf6ff97685a40391f4d0071e1150054e00313aaafddff97"}
+    for site,expected in field_type_one_signatures.items():
+        data = bytes.fromhex(expected)
+        assert raw(site-BASE,len(data))==data
+    for site,target in ((0x022C7E9C,0x01A50CB0),(0x022C8714,0x022C04E0),
+                        (0x022C86E0,0x022C2B40),(0x022C8E24,0x022C04E0)):
+        assert direct(struct.unpack("<I",raw(site-BASE,4))[0],site-BASE)==target-BASE
+    common_mask = 0x800000074
+    common_types = [i for i in range(36) if common_mask>>i&1]
+    assert common_types == [2,4,5,6,35] and 1 not in common_types
+    # 36-byte map record: only name fields supported by source/producer evidence.
+    field_record_layout = [
+        (0,4,"initial key; multi-type use","producer zero; other consumers read key"),
+        (4,8,"item record","source copies eight bytes"),
+        (0xc,2,"signed coordinate A","type-one reads signed halfword"),
+        (0xe,2,"signed coordinate B","type-one reads signed halfword"),
+        (0x10,4,"unknown","not assigned a semantic name"),
+        (0x14,2,"scene selector","compared with scene global"),
+        (0x16,1,"field operation type","type dispatch"),
+        (0x17,1,"player slot candidate","producer context+10; fallback ff"),
+        (0x18,1,"type-dependent flags","type-one bit4 gate; other types use high bits"),
+        (0x19,1,"layer and other flags","low3 layer; secondary consumer uses bits3..4 and high3"),
+        (0x1a,1,"type-dependent flags","secondary consumer uses bits4..6"),
+        (0x1b,1,"type-dependent flags","secondary consumer uses bits0/1"),
+        (0x1c,1,"type-dependent flags","consumer tests bits0/1 and 5..6"),
+        (0x1d,1,"packed coordinate displacement candidate","low/high nibble minus8 in secondary consumer"),
+        (0x1e,1,"type-dependent selector","022C8D48 reads for types14..17"),
+        (0x1f,1,"type-dependent byte","main consumer reads; semantic name unknown"),
+        (0x20,4,"unknown","not assigned a semantic name")]
+    field_record_rows = [{"record_offset":o,"wire_offset_group_zero_selector_one":o+4,
+        "size":n,"meaning":m,"evidence":e,"runtime_verified":False} for o,n,m,e in field_record_layout]
+    assert [b for r in field_record_rows for b in range(r["record_offset"],r["record_offset"]+r["size"])]==list(range(36))
+    assert all(n in pinned_source(0x022C0670) for n in ("param_1 + 0x18","param_1 + 0x1a","param_1 + 0x1c","param_1 + 0x1d","param_1 + 0x1f"))
+    assert all(n in pinned_source(0x022C2CD0) for n in ("param_1 + 0x1b","param_1 + 0x19) >> 3 & 3","param_1 + 0x19) >> 5"))
+    transport.update({"field_switch_rows":field_switch_rows,"field_switch_count":3,
+        "field_switch_bytes_verified":136,"type_one_group_zero_branch_va":"0x022C7E14",
+        "type_one_direct_remove_callsite":"0x022C7E9C",
+        "type_one_direct_remove_target":"0x01A50CB0",
+        "type_one_direct_remove_gate_bit4_clear":True,"type_one_direct_remove_session_byte_min":2,
+        "common_dispatch_mask":hex(common_mask),"common_dispatch_mask_types":common_types,
+        "type_one_common_mask_allows":False,
+        "handler_022c8d48_authenticated_switch_proven":False,
+        "field_record_layout_rows":field_record_rows,"field_record_layout_bytes":36,
+        "field_record_semantics_complete":False,"type_one_runtime_execution_proven":False})
     if len(handler_rows) != 7:
         raise ValueError("handler descriptor count mismatch")
     if len(extension_append_rows) != 7:
@@ -2149,7 +2218,7 @@ def run(root, out):
             raise ValueError("pending alias candidate mismatch")
         pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v38", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v39", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -2361,6 +2430,14 @@ def run(root, out):
         writer = csv.DictWriter(f,fieldnames=list(field_handler_dispatch_rows[0]))
         writer.writeheader()
         writer.writerows(field_handler_dispatch_rows)
+    with (out/"player_field_type_switches.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f,fieldnames=list(field_switch_rows[0]))
+        writer.writeheader()
+        writer.writerows(field_switch_rows)
+    with (out/"player_field_record_layout.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f,fieldnames=list(field_record_rows[0]))
+        writer.writeheader()
+        writer.writerows(field_record_rows)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     summary = {"matched_text_bytes": len(code), "targets": len(targets),
                "direct_branch_candidates": sum(map(len, inbound.values())),
