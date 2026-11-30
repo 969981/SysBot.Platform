@@ -527,7 +527,7 @@ def run(root, out):
             if page in root_pages:
                 rn = w & 31
                 if rn != 31:
-                    for step in range(1, 13):
+                    for step in range(1, 33):
                         site = pc + step*4
                         if site >= end:
                             break
@@ -2623,6 +2623,60 @@ def run(root, out):
         "network_member_readiness_begin_source_confirmed":True,"network_member_state_fanout_source_confirmed":True,
         "network_root_refs":network_root_refs,"network_root_store_candidates":network_root_store_candidates,
         "network_root_scan_complete_proven":False,"network_member_state_airport_semantics_proven":False})
+    # V49: known publication is thirteen instructions after ADRP; V48 missed it.
+    publication = [r for r in network_root_refs if r["adrp_va"] == "0x0387E228"
+        and r["site_va"] == "0x0387E25C" and r["address_va"] == "0x05AE6A60" and r["kind"] == "store"]
+    assert len(publication) == 1 and publication[0]["distance_instructions"] == 13
+    for address, expected in ((0x0387E228,"48130190"),(0x0387E248,"1f7c06a9"),
+                              (0x0387E25C,"003105f9"),(0x0389DB0C,"bd81ff97"),
+                              (0x0389DB18,"880200f9")):
+        assert code[address-BASE-start:address-BASE-start+4].hex() == expected
+    assert root_pointer_slot["target_va"] == "0x05AE6A60"
+    # The two root vptrs are known, but their table ends and the child vptr are not.
+    # Scan a fixed prefix as relocation candidates, not as a recovered class layout.
+    root_vtable_rows = []
+    root_method_store_rows = []
+    for vptr in (0x04B60680,0x04B61D08):
+        for offset in range(0,0x100,8):
+            slot = resolve_slot(vptr+offset)
+            root_vtable_rows.append({"root_vptr":hex(vptr),"slot_offset":hex(offset),
+                "slot_va":slot["slot_va"],"target_va":slot["target_va"],
+                "target_in_text":slot["target_in_text"],"class_extent_proven":False})
+            if not slot["target_in_text"]:
+                continue
+            target = int(slot["target_va"],16)-BASE
+            # Syntactic prefix only: X0 and MOV aliases; branches/calls/clobbers not resolved.
+            aliases = {0}
+            for pc in range(target,min(target+0x100,end),4):
+                word = struct.unpack_from("<I",code,pc-start)[0]
+                if word == 0xd65f03c0:
+                    break
+                if word & 0xffe0ffe0 == 0xaa0003e0 and ((word>>16)&31) in aliases and word&31 != 31:
+                    aliases.add(word&31)
+                store = scalar_unsigned_store(word)
+                if store is not None:
+                    imm,size,rn = store
+                    if rn in aliases and imm <= 0x68 < imm+size:
+                        root_method_store_rows.append({"root_vptr":hex(vptr),"slot_offset":hex(offset),
+                            "target_va":slot["target_va"],"site_va":va(pc),"store_kind":"scalar",
+                            "base_register":rn,"value_register":word&31,
+                            "zero_register_source":word&31==31,"register_provenance_proven":False})
+                # STP Xt,Xt2,[Xn,#imm] signed offset (no writeback).
+                if word & 0xffc00000 == 0xa9000000 and ((word>>5)&31) in aliases:
+                    imm=(word>>15)&127
+                    imm=(imm-128 if imm&64 else imm)*8
+                    if imm in (0x60,0x68):
+                        reg=(word>>10)&31 if imm==0x60 else word&31
+                        root_method_store_rows.append({"root_vptr":hex(vptr),"slot_offset":hex(offset),
+                            "target_va":slot["target_va"],"site_va":va(pc),"store_kind":"pair",
+                            "base_register":(word>>5)&31,"value_register":reg,
+                            "zero_register_source":reg==31,"register_provenance_proven":False})
+    transport.update({"network_root_publication_instruction_verified":True,
+        "network_root_initial_68_pair_clear_verified":True,
+        "network_root_pointer_relocation_verified":True,
+        "network_root_vtable_prefix_rows":root_vtable_rows,
+        "network_root_method_store_candidates":root_method_store_rows,
+        "network_root_vtable_extent_proven":False})
     if len(handler_rows) != 7:
         raise ValueError("handler descriptor count mismatch")
     if len(extension_append_rows) != 7:
@@ -2673,7 +2727,7 @@ def run(root, out):
             raise ValueError("pending alias candidate mismatch")
         pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v48", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v49", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -2953,6 +3007,14 @@ def run(root, out):
         writer = csv.DictWriter(f,fieldnames=["site_va","root_load_va","root_reference_va","base_register","value_register","zero_register_source","register_provenance_proven"],extrasaction="ignore")
         writer.writeheader()
         writer.writerows(network_root_store_candidates)
+    with (out/"network_root_vtable_prefix_candidates.csv").open("w", encoding="utf-8", newline="") as f:
+        writer=csv.DictWriter(f,fieldnames=list(root_vtable_rows[0]))
+        writer.writeheader()
+        writer.writerows(root_vtable_rows)
+    with (out/"network_root_method_68_store_candidates.csv").open("w", encoding="utf-8", newline="") as f:
+        writer=csv.DictWriter(f,fieldnames=["root_vptr","slot_offset","target_va","site_va","store_kind","base_register","value_register","zero_register_source","register_provenance_proven"])
+        writer.writeheader()
+        writer.writerows(root_method_store_rows)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     summary = {"matched_text_bytes": len(code), "targets": len(targets),
                "direct_branch_candidates": sum(map(len, inbound.values())),
