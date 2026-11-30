@@ -1543,6 +1543,50 @@ def run(root, out):
             "actor_pointer_offset":0x70,"state_index_offset":0x280,
             "fallback_resource_source":"DAT_054f0b60","resource_name_mapping_proven":False},
         "snapshot_subtype_consumer_source_confirmed":True})
+    # V29: independently cross-check the already recovered ELF state registry
+    # against the pinned PlayerStateParam export and original BCSV row bytes.
+    # No runtime memory access or collection-success inference.
+    state_dir = root / "UnPack/1/Bcsv"
+    state_csv = state_dir / "PlayerStateParam.csv"
+    state_meta = json.loads((state_dir / "PlayerStateParam.json").read_text(encoding="utf-8"))
+    state_raw_path = root / "e10617820db06889e1638499478da0de_NCA/1/Bcsv/PlayerStateParam.bcsv"
+    state_raw = state_raw_path.read_bytes()
+    with state_csv.open(encoding="utf-8-sig", newline="") as f:
+        state_params = list(csv.DictReader(f))
+    name_col = next(c for c in state_meta["columns"] if c["crc32"] == "2AE273E3")
+    assert (state_meta["row_count"],state_meta["row_size"],state_meta["column_count"]) == (329,116,42)
+    assert (name_col["offset"],name_col["width_hint"]) == (62,48)
+    assert len(state_params) == len(action_rows) == 329
+    assert len(state_raw) == 364+329*116
+    state_crosscheck_rows = []
+    for i,(param,action) in enumerate(zip(state_params,action_rows)):
+        offset = 364+i*116
+        assert int(param["_row_index"]) == action["id"] == i
+        assert int(param["_row_offset_raw"]) == offset
+        name_raw = state_raw[offset+62:offset+110].split(b"\x00",1)[0].decode("utf-8")
+        assert name_raw == param["hash_2AE273E3"] == action["name"].removeprefix("State::c")
+        assert action["name_string_candidates"] and action["callback_address_matches"] == 3
+        # Field 16E483F0 appears in the action state consumer; keep its
+        # original hash and do not guess its semantic name.
+        flag_raw = state_raw[offset+42]
+        assert flag_raw == int(param["hash_16E483F0"])
+        state_crosscheck_rows.append({"id":i,"id_hex":hex(i),"name":name_raw,
+            "bcsv_row_offset":offset,"hash_16E483F0":flag_raw,
+            "enter_callback":action["enter_callback"],"update_callback":action["update_callback"],
+            "exit_callback":action["exit_callback"],"source_and_elf_name_match":True,
+            "runtime_verified":False,"collection_success_proven":False})
+    expected_state_names = {34:"PickupWait",35:"Pickup",36:"PickupGetDemo",37:"FtrPickup",
+        168:"FencePickup",195:"DoorDecorationPickupReady",196:"DoorDecorationPickupReadyWait",
+        197:"DoorDecorationPickupAction",312:"CafeAmiiboPhonePickUp"}
+    assert all(state_crosscheck_rows[i]["name"] == name for i,name in expected_state_names.items())
+    assert state_crosscheck_rows[35]["exit_callback"] == "0x02393130"
+    assert state_crosscheck_rows[36]["update_callback"] == "0x0239324C"
+    action_message_registration["state_param_crosscheck"] = {
+        "row_count":len(state_crosscheck_rows),"callback_slot_count":len(state_crosscheck_rows)*3,
+        "original_bcsv_sha256":sha(state_raw),"csv_sha256":sha(state_csv.read_bytes()),
+        "row_size":116,"name_offset":62,"name_width":48,"first_row_offset":364,
+        "pickup_named_states":[state_crosscheck_rows[i] for i in expected_state_names],
+        "all_names_match":True,"runtime_verified":False,"collection_success_proven":False}
     if len(handler_rows) != 7:
         raise ValueError("handler descriptor count mismatch")
     if len(extension_append_rows) != 7:
@@ -1593,7 +1637,7 @@ def run(root, out):
             raise ValueError("pending alias candidate mismatch")
         pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v28", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v29", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -1747,6 +1791,10 @@ def run(root, out):
         writer = csv.DictWriter(f,fieldnames=list(subtype_jump_rows[0]))
         writer.writeheader()
         writer.writerows(subtype_jump_rows)
+    with (out/"player_state_param_crosscheck.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f,fieldnames=list(state_crosscheck_rows[0]))
+        writer.writeheader()
+        writer.writerows(state_crosscheck_rows)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     summary = {"matched_text_bytes": len(code), "targets": len(targets),
                "direct_branch_candidates": sum(map(len, inbound.values())),
@@ -1800,6 +1848,8 @@ def run(root, out):
                "action_receiver_adapter_bytes_verified": action_message_registration["unique_receiver_adapter_bytes_verified"],
                "action_subtype_direct_call_candidates": len(subtype_edges),
                "action_payload_field_candidates": len(action_payload_fields),
+               "state_param_crosscheck_rows": len(state_crosscheck_rows),
+               "state_param_callback_slots": len(state_crosscheck_rows)*3,
                "action_subtype_jump_targets": [r["branch_entry_va"] for r in subtype_jump_rows],
                "action_snapshot_subtype_consumer": subtype_jump_rows[4]["direct_consumer_candidate"],
                "registry_consumer_anchors_verified": len(REGISTRY_CONSUMER_ANCHORS),
