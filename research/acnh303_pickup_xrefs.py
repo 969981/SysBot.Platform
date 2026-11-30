@@ -288,6 +288,16 @@ TARGETS = {
     0x0026C89C: "identity_list_accessor",
     0x002B415C: "identity_descriptor_copy",
     0x002415C4: "identity_descriptor_copy_adapter",
+    0x0029C204: "session_callback_register",
+    0x0387A040: "session_callback_registration_caller",
+    0x0387A140: "session_notification_mapper",
+    0x0029C25C: "session_callback_unregister",
+    0x0387AC90: "session_callback_teardown_caller",
+    0x0387B7D0: "mapped_session_event_consumer",
+    0x00299698: "session_zero_initializer",
+    0x0029C6B4: "session_index_notification_adapter",
+    0x002BA324: "session_index_to_key_query",
+    0x00298AF4: "session_global_initialization",
     0x007F1330: "transfer_small_data_consumer",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
@@ -314,7 +324,7 @@ FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x0251D928, 0x0235AD50, 0x02543394, 0x02543510, 0x0254410C, 0x02543DDC, 0x02544858, 0x0242B478, 0x0242B9E8,
          0x027FA2DC, 0x0277B494, 0x027FB5C0, 0x027FB8E0, 0x02674F70, 0x01AF4104, 0x0369FE54, 0x036A0730, 0x02648C90,
          0x022BAF28, 0x022BBADC, 0x022BB6DC, 0x01392F28, 0x01398524, 0x01395654, 0x013925C4,
-         0x01391D70, 0x013922F4, 0x01392498, 0x0139208C, 0x0139534C, 0x01394080, 0x01393C20, 0x01393458, 0x01394E84, 0x01394338, 0x01391F64, 0x01396898, 0x022C8834, 0x022C89E0, 0x01A4F4BC, 0x026EED64, 0x02581B00, 0x02581A1C, 0x0250A6B0, 0x02509B80, 0x0250A000, 0x0250B014, 0x02582400, 0x00825CA0, 0x00824BE0, 0x00826090, 0x008134E0, 0x00813330, 0x00812DC0, 0x008122F0, 0x01C94F70, 0x01CAB2E0, 0x01DB0670, 0x0387E200, 0x0389DA58, 0x0388AB80, 0x038847A0, 0x0388D4F0, 0x0388DBE0, 0x0388DE70, 0x0388F4F0, 0x0388E130, 0x03894040, 0x038987C0, 0x038930B0, 0x0388EE40, 0x0388EAA0, 0x0388F180, 0x03883BA0, 0x0387EE00, 0x0387E7E0, 0x0387F604, 0x0387EF10, 0x03883970, 0x0389F3B8, 0x0388C7B0, 0x0389F540, 0x0389F100, 0x0389F20C, 0x0388E250, 0x0388F7A0, 0x0388F840, 0x03885A70, 0x0389EC60, 0x03887CA0, 0x03887EC0, 0x038880B0, 0x038882A0, 0x002BA790, 0x0027147C, 0x002753D0, 0x0389FA60, 0x0387C92C, 0x00223668, 0x0029B330, 0x0029BF00, 0x002950B4, 0x002610A0, 0x002B43EC, 0x0029C5B4, 0x002212E4, 0x0029D210, 0x00294D70, 0x0023D010, 0x0023D7EC, 0x002BA788, 0x0026C89C, 0x002B415C, 0x002415C4)
+         0x01391D70, 0x013922F4, 0x01392498, 0x0139208C, 0x0139534C, 0x01394080, 0x01393C20, 0x01393458, 0x01394E84, 0x01394338, 0x01391F64, 0x01396898, 0x022C8834, 0x022C89E0, 0x01A4F4BC, 0x026EED64, 0x02581B00, 0x02581A1C, 0x0250A6B0, 0x02509B80, 0x0250A000, 0x0250B014, 0x02582400, 0x00825CA0, 0x00824BE0, 0x00826090, 0x008134E0, 0x00813330, 0x00812DC0, 0x008122F0, 0x01C94F70, 0x01CAB2E0, 0x01DB0670, 0x0387E200, 0x0389DA58, 0x0388AB80, 0x038847A0, 0x0388D4F0, 0x0388DBE0, 0x0388DE70, 0x0388F4F0, 0x0388E130, 0x03894040, 0x038987C0, 0x038930B0, 0x0388EE40, 0x0388EAA0, 0x0388F180, 0x03883BA0, 0x0387EE00, 0x0387E7E0, 0x0387F604, 0x0387EF10, 0x03883970, 0x0389F3B8, 0x0388C7B0, 0x0389F540, 0x0389F100, 0x0389F20C, 0x0388E250, 0x0388F7A0, 0x0388F840, 0x03885A70, 0x0389EC60, 0x03887CA0, 0x03887EC0, 0x038880B0, 0x038882A0, 0x002BA790, 0x0027147C, 0x002753D0, 0x0389FA60, 0x0387C92C, 0x00223668, 0x0029B330, 0x0029BF00, 0x002950B4, 0x002610A0, 0x002B43EC, 0x0029C5B4, 0x002212E4, 0x0029D210, 0x00294D70, 0x0023D010, 0x0023D7EC, 0x002BA788, 0x0026C89C, 0x002B415C, 0x002415C4, 0x0029C204, 0x0387A040, 0x0387A140, 0x0029C25C, 0x0387AC90, 0x0387B7D0, 0x00299698, 0x0029C6B4, 0x002BA324, 0x00298AF4)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -492,7 +502,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 276 and len(FOCUS) == 262 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 286 and len(FOCUS) == 272 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -3234,6 +3244,74 @@ def run(root, out):
         "network_session_callback_registration_proven":False,"network_descriptor_initial_key_proven":False,
         "network_session_event_runtime_verified":False})
     print("V59 notification summary:",json.dumps({"notifications":notification_rows,"descriptor":descriptor_rows},sort_keys=True))
+    # V60: source-backed callback registration, teardown, index adapter and mapper.
+    for address,needles in (
+        (0x0029C204, ("*(long *)(param_2 + 0xa0) == 0", "*(undefined8 *)(param_2 + 0xa0) = param_3;", "*(undefined8 *)(param_2 + 0xa8) = param_4;", "local_24 = 0x10c08;",)),
+        (0x0387A040, ("FUN_00298af4(local_40,&local_30)", "FUN_0029c204(local_40,*(undefined8 *)PTR_DAT_04bcb8b8,FUN_0387a140,0)", "FUN_0029c7a0(*(undefined8 *)puVar1,PTR_LAB_04bcb858)",)),
+        (0x0387A140, ("param_1 < 0x19", "&DAT_0419935c", "local_1c = 10", "FUN_0387b7d0(&local_1c,&local_18)",)),
+        (0x0029C25C, ("*(undefined8 *)(param_1 + 0xa0) = 0;", "*(undefined8 *)(param_1 + 0xa8) = 0;",)),
+        (0x0387AC90, ("FUN_0029c25c(DAT_04c60f48)", "FUN_0029962c()",)),
+        (0x0387B7D0, ("switch(*param_1)", "FUN_0389f100(*(undefined8 *)(*(long *)puVar7 + 0x68))", "FUN_03889280(uVar15,&local_f8)", "FUN_0387b7d0(&local_80,&local_70)", "FUN_0029cb54(&local_f8,*(undefined8 *)puVar8,*param_2)",)),
+        (0x00299698, ("*(undefined8 *)(param_1 + 0xa0) = 0;", "*(undefined8 *)(param_1 + 0xa8) = 0;", "*(undefined8 *)(param_1 + 0xf8) = 0;", "*(undefined8 *)(param_1 + 0x100) = 0;",)),
+        (0x0029C6B4, ("FUN_002ba324(local_40,*(undefined8 *)PTR_DAT_04bc1510,&local_28,param_2)", "(**(code **)(lVar1 + 0xa0))(param_1,uVar2,*(undefined8 *)(lVar1 + 0xa8))",)),
+        (0x002BA324, ("uVar1 == 0xff", "uVar1 == 0xfe", "uVar1 == 0xfd", "*(long **)(param_2 + 0x68)", "*plVar2 + 0x80",)),
+        (0x00298AF4, ("FUN_00299698(pbVar9,param_2)", "DAT_04c60f48 = pbVar9;",)),
+    ):
+        source=pinned_source(address)
+        for needle in needles:
+            assert needle in source, f"V60 source {address:#x}: {needle}"
+    # Independent V59 artifact pins the callback calling convention and descriptor copy.
+    for address,expected in ((0x0029C5C0,"f30302aa"),(0x0029C5C4,"f403012a"),
+        (0x0029C5C8,"f50300aa"),(0x0029C634,"a35240f9"),(0x0029C638,"030100b4"),
+        (0x0029C63C,"a25640f9"),(0x0029C640,"e003142a"),(0x0029C644,"e10313aa"),
+        (0x0029C654,"60001fd6"),(0x002B4198,"883640f9"),(0x002B419C,"683600f9"),
+        (0x002B41A0,"883a40f9"),(0x002B41A4,"683a00f9"),(0x002B41A8,"887a40b9"),
+        (0x002B41AC,"687a00b9")):
+        actual=code[address-BASE-start:address-BASE-start+4].hex()
+        assert actual==expected, f"V60 anchor {address:#x}: {actual} != {expected}"
+    callback_map_va=0x0419935C
+    callback_map_raw=get_bytes_va(elf,es,base+callback_map_va-BASE,25*4)
+    assert callback_map_raw is not None and len(callback_map_raw)==100
+    callback_map_values=struct.unpack("<25I",callback_map_raw)
+    callback_map_rows=[{"input_notification":i,"mapped_event":v,
+        "table_entry_va":va(callback_map_va-BASE+i*4),"runtime_event_semantics_proven":False}
+        for i,v in enumerate(callback_map_values)]
+    callback_map_rows.append({"input_notification":">=25","mapped_event":10,
+        "table_entry_va":"","runtime_event_semantics_proven":False})
+    registration_rows=[
+        {"entry_va":"0x00299698","role":"initialize callback and context to zero"},
+        {"entry_va":"0x00298AF4","role":"initialize and publish global session"},
+        {"entry_va":"0x0387A040","role":"register callback 0387A140 with context zero"},
+        {"entry_va":"0x0029C204","role":"store callback/context if slot empty; otherwise 0x10c08"},
+        {"entry_va":"0x0029C25C","role":"clear callback and context"},
+        {"entry_va":"0x0387AC90","role":"unregister during teardown"},
+        {"entry_va":"0x0029C6B4","role":"convert index to key before gated callback"},
+        {"entry_va":"0x002BA324","role":"special fd/fe/ff return zero; otherwise container virtual+80"},
+        {"entry_va":"0x0387A140","role":"translate 25 notification values; forward to 0387b7d0"}]
+    for row in registration_rows: row["runtime_verified"]=False
+    consumer_rows=[
+        {"mapped_event":4,"role":"0389f100 and queue event 8 via 03889280"},
+        {"mapped_event":5,"role":"conditional key getter and queue event 9"},
+        {"mapped_event":6,"role":"queue event 10"},
+        {"mapped_event":7,"role":"queue event 11; redispatch type 2 on key mismatch"},
+        {"mapped_event":9,"role":"conditional 0029cb54"},
+        {"mapped_event":10,"role":"root+30 error/status latch 9; early return"}]
+    for row in consumer_rows: row["runtime_verified"]=False
+    callback_windows=[]
+    for entry,size in ((0x0029C204,0x58),(0x0029C25C,8),(0x0387A040,0x100),(0x0387A140,0x50),(0x0387B7D0,0x700),(0x0029C6B4,0xF0)):
+        rows=window(entry-BASE,0,size)
+        callback_windows.append({"entry_va":va(entry-BASE),"instructions":rows,
+            "direct_edges":[{"site_va":i["va"],"target_va":va(t)} for i in rows
+                if (t:=direct(int.from_bytes(bytes.fromhex(i["bytes"]),"little"),int(i["rva"],16))) is not None],
+            "function_boundary_proven":False})
+    transport.update({"network_session_callback_registration_proven":True,
+        "network_session_callback_static_target_va":"0x0387A140","network_session_callback_static_context":0,
+        "network_session_callback_registration_rows":registration_rows,
+        "network_session_callback_map_rows":callback_map_rows,"network_session_callback_map_sha256":sha(callback_map_raw),
+        "network_session_mapped_consumer_rows":consumer_rows,"network_session_callback_windows":callback_windows,
+        "network_session_callback_runtime_verified":False})
+    print("V60 callback mapping:",json.dumps({"table_va":"0x0419935C","values":callback_map_values,
+        "sha256":sha(callback_map_raw),"target":"0x0387A140"},sort_keys=True))
     if len(handler_rows) != 7:
         raise ValueError("handler descriptor count mismatch")
     if len(extension_append_rows) != 7:
@@ -3284,7 +3362,7 @@ def run(root, out):
             raise ValueError("pending alias candidate mismatch")
         pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v59", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v60", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -3653,6 +3731,14 @@ def run(root, out):
     for filename,rows in (
         ("network_session_notification_rows.csv",notification_rows),
         ("network_descriptor_propagation.csv",descriptor_rows)):
+        with (out/filename).open("w",encoding="utf-8",newline="") as f:
+            writer=csv.DictWriter(f,fieldnames=list(rows[0]))
+            writer.writeheader()
+            writer.writerows(rows)
+    for filename,rows in (
+        ("network_session_callback_registration.csv",registration_rows),
+        ("network_session_callback_map.csv",callback_map_rows),
+        ("network_session_mapped_consumer.csv",consumer_rows)):
         with (out/filename).open("w",encoding="utf-8",newline="") as f:
             writer=csv.DictWriter(f,fieldnames=list(rows[0]))
             writer.writeheader()
