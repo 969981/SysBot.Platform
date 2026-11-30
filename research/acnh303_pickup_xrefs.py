@@ -251,6 +251,8 @@ TARGETS = {
     0x0387EE00: "network_root_child_bind_candidate",
     0x0387E7E0: "network_root_child_clear_candidate_a",
     0x0387F604: "network_root_child_clear_candidate_b",
+    0x0387EF10: "network_root_child_68_factory_candidate",
+    0x03883970: "network_child_base_constructor",
     0x007F1330: "transfer_small_data_consumer",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
@@ -277,7 +279,7 @@ FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x0251D928, 0x0235AD50, 0x02543394, 0x02543510, 0x0254410C, 0x02543DDC, 0x02544858, 0x0242B478, 0x0242B9E8,
          0x027FA2DC, 0x0277B494, 0x027FB5C0, 0x027FB8E0, 0x02674F70, 0x01AF4104, 0x0369FE54, 0x036A0730, 0x02648C90,
          0x022BAF28, 0x022BBADC, 0x022BB6DC, 0x01392F28, 0x01398524, 0x01395654, 0x013925C4,
-         0x01391D70, 0x013922F4, 0x01392498, 0x0139208C, 0x0139534C, 0x01394080, 0x01393C20, 0x01393458, 0x01394E84, 0x01394338, 0x01391F64, 0x01396898, 0x022C8834, 0x022C89E0, 0x01A4F4BC, 0x026EED64, 0x02581B00, 0x02581A1C, 0x0250A6B0, 0x02509B80, 0x0250A000, 0x0250B014, 0x02582400, 0x00825CA0, 0x00824BE0, 0x00826090, 0x008134E0, 0x00813330, 0x00812DC0, 0x008122F0, 0x01C94F70, 0x01CAB2E0, 0x01DB0670, 0x0387E200, 0x0389DA58, 0x0388AB80, 0x038847A0, 0x0388D4F0, 0x0388DBE0, 0x0388DE70, 0x0388F4F0, 0x0388E130, 0x03894040, 0x038987C0, 0x038930B0, 0x0388EE40, 0x0388EAA0, 0x0388F180, 0x03883BA0, 0x0387EE00, 0x0387E7E0, 0x0387F604)
+         0x01391D70, 0x013922F4, 0x01392498, 0x0139208C, 0x0139534C, 0x01394080, 0x01393C20, 0x01393458, 0x01394E84, 0x01394338, 0x01391F64, 0x01396898, 0x022C8834, 0x022C89E0, 0x01A4F4BC, 0x026EED64, 0x02581B00, 0x02581A1C, 0x0250A6B0, 0x02509B80, 0x0250A000, 0x0250B014, 0x02582400, 0x00825CA0, 0x00824BE0, 0x00826090, 0x008134E0, 0x00813330, 0x00812DC0, 0x008122F0, 0x01C94F70, 0x01CAB2E0, 0x01DB0670, 0x0387E200, 0x0389DA58, 0x0388AB80, 0x038847A0, 0x0388D4F0, 0x0388DBE0, 0x0388DE70, 0x0388F4F0, 0x0388E130, 0x03894040, 0x038987C0, 0x038930B0, 0x0388EE40, 0x0388EAA0, 0x0388F180, 0x03883BA0, 0x0387EE00, 0x0387E7E0, 0x0387F604, 0x0387EF10, 0x03883970)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -455,7 +457,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 239 and len(FOCUS) == 225 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 241 and len(FOCUS) == 227 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -2732,6 +2734,56 @@ def run(root, out):
         "network_root_bind_candidate_instruction_verified":True,
         "network_root_bind_value_proven_nonnull":False,
         "network_root_bind_value_proven_constructor":False})
+    # V51: the V50 artifact disproves the X20=this assumption for all three sites.
+    # Keep historical candidates, separately record exact allocation and publication anchors.
+    root_factory_rows = []
+    for entry,save,alloc,local_store,publish,root_offset,size,end_va,anchors in (
+        (0x0387E7E0,0x0387E7F8,0x0387E854,0x0387E8A4,0x0387E980,0x30,0x118,0x0387E994,
+         ((0x0387E838,"01238052"),(0x0387E850,"1c242b97"),(0x0387E854,"f40300aa"),(0x0387E85C,"f4031faa"),(0x0387E8A4,"9ffe06a9"),(0x0387E980,"741a00f9"))),
+        (0x0387EE00,0x0387EE10,0x0387EE6C,0x0387EED8,0x0387EEF8,0x60,0xD8,0x0387EF08,
+         ((0x0387EE50,"011b8052"),(0x0387EE68,"96222b97"),(0x0387EE6C,"f40300aa"),(0x0387EE74,"f4031faa"),(0x0387EEC4,"28a100b1"),(0x0387EED8,"883600f9"),(0x0387EEF8,"743200f9"))),
+        (0x0387F604,0x0387F628,0x0387F67C,0x0387F6FC,0x0387F854,0x80,0x238,0x0387F864,
+         ((0x0387F660,"01478052"),(0x0387F678,"92202b97"),(0x0387F67C,"f40300aa"),(0x0387F684,"f4031faa"),(0x0387F6FC,"9f7e06a9"),(0x0387F854,"744200f9")))):
+        for address,expected in ((save,"f30300aa"),)+anchors:
+            assert code[address-BASE-start:address-BASE-start+4].hex() == expected
+        root_factory_rows.append({"entry_va":va(entry-BASE),"root_save_va":va(save-BASE),
+            "allocation_result_va":va(alloc-BASE),"local_store_va":va(local_store-BASE),
+            "publication_va":va(publish-BASE),"root_offset":hex(root_offset),"allocation_size":size,
+            "historical_root_68_candidate_disproved":True,"runtime_verified":False,
+            "instructions":window(entry-BASE,0,end_va-entry)})
+    assert all(n in pinned_source(0x03883970) for n in ("&PTR_LAB_04b60c10","param_1[2] = 0","param_1[5] = 0","FUN_038e18e4(param_1 + 9)","param_1[0x1e] = 0","malloc(4000)"))
+    for address,expected in ((0x0387EF38,"f30300aa"),(0x0387EF70,"01508052"),
+         (0x0387EF8C,"f40300aa"),(0x0387EFA4,"73120094"),(0x0387EFB4,"082545f9"),
+         (0x0387EFC0,"08410091"),(0x0387EFC4,"9f7e00f9"),(0x0387EFE4,"880200f9")):
+        assert code[address-BASE-start:address-BASE-start+4].hex() == expected
+    # Bounded to the next known root method entry; collect the complete candidate body.
+    child_factory_instructions=window(0x0387EF10-BASE,0,0x0387F48C-0x0387EF10)
+    child_publication_candidates=[]
+    for ins in child_factory_instructions:
+        word=int.from_bytes(bytes.fromhex(ins["bytes"]),"little")
+        if word & 0xffc00000 == 0xf9000000 and ((word>>5)&31)==19 and ((word>>10)&0xfff)*8==0x68:
+            child_publication_candidates.append({"site_va":ins["va"],"bytes":ins["bytes"],
+                "operands":ins["operands_rva"],"value_register":word&31,"runtime_verified":False})
+    child_vptr_relocation=resolve_slot(0x04BCBA48)
+    child_vptr_candidates=[("base",0x04B60C10)]
+    if child_vptr_relocation["target_va"] is not None:
+        child_vptr_candidates.append(("derived",int(child_vptr_relocation["target_va"],16)+0x10))
+    child_slot_rows=[]
+    for kind,vptr in child_vptr_candidates:
+        for offset in (0x28,0x80,0xA0,0xA8,0x100,0x108,0x130,0x158,0x160,0x1B8,0x1D8,0x1F0,0x260):
+            slot=resolve_slot(vptr+offset)
+            child_slot_rows.append({"kind":kind,"vptr":hex(vptr),"offset":hex(offset),
+                "slot_va":slot["slot_va"],"target_va":slot["target_va"],
+                "target_in_text":slot["target_in_text"],"runtime_dispatch_proven":False,
+                "instructions":slot["instructions"]})
+    transport.update({"network_root_factory_correction_rows":root_factory_rows,
+        "network_root_previous_three_candidates_disproved":True,
+        "network_root_child_68_factory_candidate_va":"0x0387EF10",
+        "network_child_base_constructor_source_confirmed":True,
+        "network_child_factory_instructions":child_factory_instructions,
+        "network_child_publication_candidates":child_publication_candidates,
+        "network_child_vptr_relocation":child_vptr_relocation,"network_child_slot_candidates":child_slot_rows,
+        "network_child_runtime_vptr_proven":False})
     if len(handler_rows) != 7:
         raise ValueError("handler descriptor count mismatch")
     if len(extension_append_rows) != 7:
@@ -2782,7 +2834,7 @@ def run(root, out):
             raise ValueError("pending alias candidate mismatch")
         pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v50", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v51", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -3082,6 +3134,18 @@ def run(root, out):
         writer=csv.DictWriter(f,fieldnames=["entry_va","site_va","target_va","kind","function_boundary_proven"],extrasaction="ignore")
         writer.writeheader()
         writer.writerows(root_callee_rows)
+    with (out/"network_root_factory_corrections.csv").open("w", encoding="utf-8", newline="") as f:
+        writer=csv.DictWriter(f,fieldnames=["entry_va","root_save_va","allocation_result_va","local_store_va","publication_va","root_offset","allocation_size","historical_root_68_candidate_disproved","runtime_verified"],extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(root_factory_rows)
+    with (out/"network_child_publication_candidates.csv").open("w", encoding="utf-8", newline="") as f:
+        writer=csv.DictWriter(f,fieldnames=["site_va","bytes","operands","value_register","runtime_verified"])
+        writer.writeheader()
+        writer.writerows(child_publication_candidates)
+    with (out/"network_child_vtable_slot_candidates.csv").open("w", encoding="utf-8", newline="") as f:
+        writer=csv.DictWriter(f,fieldnames=["kind","vptr","offset","slot_va","target_va","target_in_text","runtime_dispatch_proven"],extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(child_slot_rows)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     summary = {"matched_text_bytes": len(code), "targets": len(targets),
                "direct_branch_candidates": sum(map(len, inbound.values())),
