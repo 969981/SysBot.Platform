@@ -232,6 +232,10 @@ TARGETS = {
     0x01C94F70: "peer_group_representative_slot",
     0x01CAB2E0: "peer_destination_group_mask_enqueue",
     0x01DB0670: "fixed_registry_peer_send",
+    0x0387E200: "network_root_constructor",
+    0x0389DA58: "network_root_derived_factory",
+    0x0388AB80: "network_member_tuple_replace",
+    0x038847A0: "network_member_tuple_consumer",
     0x007F1330: "transfer_small_data_consumer",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
@@ -258,7 +262,7 @@ FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x0251D928, 0x0235AD50, 0x02543394, 0x02543510, 0x0254410C, 0x02543DDC, 0x02544858, 0x0242B478, 0x0242B9E8,
          0x027FA2DC, 0x0277B494, 0x027FB5C0, 0x027FB8E0, 0x02674F70, 0x01AF4104, 0x0369FE54, 0x036A0730, 0x02648C90,
          0x022BAF28, 0x022BBADC, 0x022BB6DC, 0x01392F28, 0x01398524, 0x01395654, 0x013925C4,
-         0x01391D70, 0x013922F4, 0x01392498, 0x0139208C, 0x0139534C, 0x01394080, 0x01393C20, 0x01393458, 0x01394E84, 0x01394338, 0x01391F64, 0x01396898, 0x022C8834, 0x022C89E0, 0x01A4F4BC, 0x026EED64, 0x02581B00, 0x02581A1C, 0x0250A6B0, 0x02509B80, 0x0250A000, 0x0250B014, 0x02582400, 0x00825CA0, 0x00824BE0, 0x00826090, 0x008134E0, 0x00813330, 0x00812DC0, 0x008122F0, 0x01C94F70, 0x01CAB2E0, 0x01DB0670)
+         0x01391D70, 0x013922F4, 0x01392498, 0x0139208C, 0x0139534C, 0x01394080, 0x01393C20, 0x01393458, 0x01394E84, 0x01394338, 0x01391F64, 0x01396898, 0x022C8834, 0x022C89E0, 0x01A4F4BC, 0x026EED64, 0x02581B00, 0x02581A1C, 0x0250A6B0, 0x02509B80, 0x0250A000, 0x0250B014, 0x02582400, 0x00825CA0, 0x00824BE0, 0x00826090, 0x008134E0, 0x00813330, 0x00812DC0, 0x008122F0, 0x01C94F70, 0x01CAB2E0, 0x01DB0670, 0x0387E200, 0x0389DA58, 0x0388AB80, 0x038847A0)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -436,7 +440,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 220 and len(FOCUS) == 206 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 224 and len(FOCUS) == 210 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -2436,6 +2440,53 @@ def run(root, out):
         "peer_group_mask_static_source_confirmed":True,
         "peer_group_key_is_stable_network_id_proven":False,
         "session_member_constructor_proven":False,"session_mapping_all_writers_proven":False})
+    # V45: the root factory does not initialize root+68 to a concrete
+    # child, so its vtable cannot substitute for that child's +130 slot.
+    # Pin tuple replacement separately from any stable account identity.
+    for address, needles in (
+        (0x0387E200, ("*param_1 = &PTR_LAB_04b60680;",
+            "DAT_05ae6a60 = param_1;", "param_1[0xd] = 0;",
+            "malloc(0x2f0)", "malloc(0x30)", "malloc(0x10)", "malloc(0x268)",
+            "param_1[3] = puVar4;", "param_1[4] = puVar4;",
+            "param_1[2] = puVar4;", "param_1[1] = plVar5;")),
+        (0x0389DA58, ("malloc(0x1a0)", "FUN_0387e200(puVar3);",
+            "*puVar3 = &PTR_LAB_04b61d08;", "DAT_05ae6ef8 = puVar3;")),
+        (0x0388AB80, ("nn::os::LockMutex((MutexType *)(param_1 + 0x43));",
+            "lVar18 = *param_2;", "lVar9 = *param_3;", "uVar19 = (uint)*(byte *)(param_2 + 1);",
+            "uVar17 = (uint)*(byte *)((long)param_2 + 9);",
+            "*(short *)(param_1 + 3) = (short)param_3[1];", "*plVar11 = lVar10;",
+            "*(short *)(param_1 + 6) = (short)param_3[1];", "param_1[5] = lVar10;",
+            "*(short *)(lVar12 + 0x18) = (short)param_3[1];",
+            "*(long *)(lVar12 + 0x10) = lVar14;",
+            "*(long *)(lVar12 + 0x10) = lVar9;",
+            "FUN_0388d4f0(lVar10);")),
+        (0x038847A0, ("(**(code **)(*param_1 + 0x130))(param_1,local_70)",
+            "lVar6 + 0x88", "lVar6 + 0x90", "lVar6 + 0x91")),
+        (0x01C93BA0, ("(*plVar21 + 0x130)", "lVar15 + 0x88",
+            "lVar15 + 0x90", "lVar15 + 0x91"))):
+        assert all(n in pinned_source(address) for n in needles), f"network tuple fingerprint mismatch: {address:#x}"
+    network_root_rows = [
+        {"root_offset":8,"allocation_size":0x268,"constructor":"0389D5E0","initial_value":"allocated"},
+        {"root_offset":0x10,"allocation_size":0x10,"constructor":"inline","initial_value":"allocated"},
+        {"root_offset":0x18,"allocation_size":0x2f0,"constructor":"038802E0","initial_value":"allocated"},
+        {"root_offset":0x20,"allocation_size":0x30,"constructor":"inline","initial_value":"allocated"},
+        {"root_offset":0x68,"allocation_size":0,"constructor":"unresolved","initial_value":"null"}]
+    tuple_rows = [
+        {"scope":"replacement_input","key_offset":0,"companion_a_offset":8,"companion_b_offset":9,"role":"old_or_new_tuple"},
+        {"scope":"network_child_local","key_offset":0x10,"companion_a_offset":0x18,"companion_b_offset":0x19,"role":"exact_match_replace"},
+        {"scope":"network_child_other","key_offset":0x28,"companion_a_offset":0x30,"companion_b_offset":0x31,"role":"exact_match_replace"},
+        {"scope":"network_child_list_entry","key_offset":0x10,"companion_a_offset":0x18,"companion_b_offset":0x19,"role":"exact_match_or_related_key_replace"},
+        {"scope":"peer_advertised_data","key_offset":0x88,"companion_a_offset":0x90,"companion_b_offset":0x91,"role":"match_virtual_return_tuple"}]
+    for row in network_root_rows+tuple_rows:
+        row["runtime_verified"] = False
+    transport.update({"network_root_rows":network_root_rows,"network_tuple_rows":tuple_rows,
+        "network_root_constructor_va":"0x0387E200","network_root_factory_va":"0x0389DA58",
+        "network_root_base_vptr_va":"0x04B60680","network_root_derived_vptr_va":"0x04B61D08",
+        "network_root_68_initial_null":True,"network_child_130_target_proven":False,
+        "network_tuple_replace_va":"0x0388AB80","network_tuple_consumer_va":"0x038847A0",
+        "network_tuple_replace_lock_offset":0x218,"network_tuple_replace_source_confirmed":True,
+        "network_group_key_can_be_replaced":True,
+        "network_group_key_origin_proven":False,"stable_recipient_identity_proven":False})
     if len(handler_rows) != 7:
         raise ValueError("handler descriptor count mismatch")
     if len(extension_append_rows) != 7:
@@ -2486,7 +2537,7 @@ def run(root, out):
             raise ValueError("pending alias candidate mismatch")
         pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v44", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v45", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -2738,6 +2789,14 @@ def run(root, out):
         writer = csv.DictWriter(f,fieldnames=list(network_group_rows[0]))
         writer.writeheader()
         writer.writerows(network_group_rows)
+    with (out/"player_network_root_children.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f,fieldnames=list(network_root_rows[0]))
+        writer.writeheader()
+        writer.writerows(network_root_rows)
+    with (out/"player_network_tuple_lifecycle.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f,fieldnames=list(tuple_rows[0]))
+        writer.writeheader()
+        writer.writerows(tuple_rows)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     summary = {"matched_text_bytes": len(code), "targets": len(targets),
                "direct_branch_candidates": sum(map(len, inbound.values())),
