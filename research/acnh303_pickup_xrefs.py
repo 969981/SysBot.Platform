@@ -181,6 +181,8 @@ TARGETS = {
     0x0254410C: "subtype_slot_record_consumer",
     0x02543DDC: "subtype_slot_record_update",
     0x02544858: "subtype_slot_status_consumer",
+    0x0242B478: "pickup_enter_handler",
+    0x0242B9E8: "pickup_update_handler",
     0x007F1330: "transfer_small_data_consumer",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
@@ -204,7 +206,7 @@ FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x027C1640, 0x027C1B80, 0x007E4920, 0x0264E170, 0x0264E8E0, 0x00706E58, 0x007E4BB0,
          0x02561080, 0x02560374, 0x02559600,
          0x02377260, 0x0235B0E0, 0x02559100,
-         0x0251D928, 0x0235AD50, 0x02543394, 0x02543510, 0x0254410C, 0x02543DDC, 0x02544858)
+         0x0251D928, 0x0235AD50, 0x02543394, 0x02543510, 0x0254410C, 0x02543DDC, 0x02544858, 0x0242B478, 0x0242B9E8)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -382,7 +384,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 169 and len(FOCUS) == 155 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 171 and len(FOCUS) == 157 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -1587,6 +1589,54 @@ def run(root, out):
         "row_size":116,"name_offset":62,"name_width":48,"first_row_offset":364,
         "pickup_named_states":[state_crosscheck_rows[i] for i in expected_state_names],
         "all_names_match":True,"runtime_verified":False,"collection_success_proven":False}
+    # V30: phase-specific control-flow and caller-vs-callee success evidence.
+    # The call sequence is static evidence, not an executed trace.
+    phase_expected = {
+        (35,"enter"): (0x02393054, 0x0239307C, 0x0242B478),
+        (35,"update"): (0x02393094, 0x023930EC, 0x0242B9E8),
+        (35,"exit"): (0x02393130, 0x02393168, 0x0242DD78),
+        (36,"enter"): (0x0239320C, 0x02393234, 0x0242DEA0),
+        (36,"update"): (0x0239324C, 0x023932A4, 0x0242E2CC),
+        (36,"exit"): (0x023932E8, 0x02393320, 0x0242ED14)}
+    lifecycle_rows = []
+    for (state,phase),(entry,site,target) in phase_expected.items():
+        row = next(r for r in pickup_phase_windows if r["id"] == state and r["phase"] == phase)
+        assert row["entry_va"] == va(entry-BASE)
+        assert any(e["site_va"] == va(site-BASE) and e["target_va"] == va(target-BASE) and e["kind"] == "bl" for e in row["direct_edges"])
+        lifecycle_rows.append({"state_id":state,"phase":phase,"callback_va":va(entry-BASE),
+            "callsite_va":va(site-BASE),"handler_va":va(target-BASE),
+            "runtime_verified":False,"collection_success_proven":False})
+    pickup_enter = pinned_source(0x0242B478)
+    pickup_update = pinned_source(0x0242B9E8)
+    pickup_exit = pinned_source(0x0242DD78)
+    demo_enter = pinned_source(0x0242DEA0)
+    demo_update = pinned_source(0x0242E2CC)
+    demo_exit = pinned_source(0x0242ED14)
+    inventory_transaction = pinned_source(0x02673A50)
+    for source, needles in (
+        (pickup_enter,("param_1 + 0x1900","FUN_016e49e4(&local_94,&local_48,0)")),
+        (pickup_update,("FUN_0242d8bc(","FUN_02306630(&local_1b8)","| 0x200;","| 8;","FUN_023164ec(param_4,6)","Player_GetDemo","Get_Pickup")),
+        (pickup_exit,("FUN_02306630(&local_30)","| 0x200;","FUN_0242d8bc(")),
+        (demo_enter,("0xff800000","0x3fffff","(uVar9 >> 6 & 1) << 0x16")),
+        (demo_update,("FUN_0231eddc(param_4,0)","0xffbfffff","FUN_026738b0(pbVar1,&local_1c0,1,0);","FUN_022bbc50(")),
+        (demo_exit,("param_1 + 0x178","param_1 + 0x17d2","FUN_026738b0(param_1 + 0x1ee8,&local_18,1,0);")),
+        (inventory_transaction,("uVar4 = FUN_027faa50(","if ((uVar4 & 1) != 0)","FUN_02673de0(param_1,local_70,param_2)","FUN_02674420(param_1)","return uVar4 & 1;"))):
+        assert all(n in source for n in needles), "pickup lifecycle source mismatch"
+    assert demo_update.index("0xffbfffff") < demo_update.index("FUN_026738b0(pbVar1,&local_1c0,1,0);")
+    assert inventory_transaction.index("uVar4 = FUN_027faa50(") < inventory_transaction.index("if ((uVar4 & 1) != 0)") < inventory_transaction.index("FUN_02673de0(param_1,local_70,param_2)")
+    flag_counts = collections.Counter(row["hash_16E483F0"] for row in state_crosscheck_rows)
+    assert flag_counts == {0:328,1:1}
+    flag_set_rows = [r["id"] for r in state_crosscheck_rows if r["hash_16E483F0"]]
+    assert flag_set_rows == [52] and state_crosscheck_rows[52]["name"] == "ScoopDigGetDemo"
+    action_message_registration["pickup_lifecycle_evidence"] = {
+        "rows":lifecycle_rows,"pickup_update_and_exit_share_bit9_gate":True,
+        "demo_enter_copies_bit6_to_bit22":True,"demo_update_clears_bit22_before_insert":True,
+        "demo_exit_tests_bit22":True,"demo_update_exit_ignore_insert_return_source":True,
+        "inventory_success_callback_guarded_by_insert_result":True,
+        "inventory_transaction_source_va":"0x02673A50","inventory_success_callback_va":"0x02673DE0",
+        "flag_16E483F0_distribution":{"0":328,"1":1},"flag_16E483F0_set_state_ids":flag_set_rows,
+        "flag_16E483F0_semantics_proven":False,"global_mutual_exclusion_proven":False,
+        "runtime_verified":False,"collection_success_proven":False}
     if len(handler_rows) != 7:
         raise ValueError("handler descriptor count mismatch")
     if len(extension_append_rows) != 7:
@@ -1637,7 +1687,7 @@ def run(root, out):
             raise ValueError("pending alias candidate mismatch")
         pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v29", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v30", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -1795,6 +1845,10 @@ def run(root, out):
         writer = csv.DictWriter(f,fieldnames=list(state_crosscheck_rows[0]))
         writer.writeheader()
         writer.writerows(state_crosscheck_rows)
+    with (out/"player_pickup_lifecycle_evidence.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f,fieldnames=list(lifecycle_rows[0]))
+        writer.writeheader()
+        writer.writerows(lifecycle_rows)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     summary = {"matched_text_bytes": len(code), "targets": len(targets),
                "direct_branch_candidates": sum(map(len, inbound.values())),
@@ -1850,6 +1904,8 @@ def run(root, out):
                "action_payload_field_candidates": len(action_payload_fields),
                "state_param_crosscheck_rows": len(state_crosscheck_rows),
                "state_param_callback_slots": len(state_crosscheck_rows)*3,
+               "pickup_lifecycle_rows": len(lifecycle_rows),
+               "state_param_flag_16E483F0_set_ids": flag_set_rows,
                "action_subtype_jump_targets": [r["branch_entry_va"] for r in subtype_jump_rows],
                "action_snapshot_subtype_consumer": subtype_jump_rows[4]["direct_consumer_candidate"],
                "registry_consumer_anchors_verified": len(REGISTRY_CONSUMER_ANCHORS),
