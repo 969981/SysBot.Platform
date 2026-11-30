@@ -2751,11 +2751,32 @@ def run(root, out):
             "publication_va":va(publish-BASE),"root_offset":hex(root_offset),"allocation_size":size,
             "historical_root_68_candidate_disproved":True,"runtime_verified":False,
             "instructions":window(entry-BASE,0,end_va-entry)})
-    assert all(n in pinned_source(0x03883970) for n in ("&PTR_LAB_04b60c10","param_1[2] = 0","param_1[5] = 0","FUN_038e18e4(param_1 + 9)","param_1[0x1e] = 0","malloc(4000)"))
+    child_base_source = pinned_source(0x03883970)
+    for needle in ("&PTR_LAB_04b60c10","param_1[2] = 0","param_1[5] = 0",
+                   "FUN_038e18e4(param_1 + 9)","*(undefined1 *)(param_1 + 0x1e) = 0","malloc(4000)"):
+        assert needle in child_base_source, f"network child base source fingerprint missing: {needle}"
     for address,expected in ((0x0387EF38,"f30300aa"),(0x0387EF70,"01508052"),
          (0x0387EF8C,"f40300aa"),(0x0387EFA4,"73120094"),(0x0387EFB4,"082545f9"),
          (0x0387EFC0,"08410091"),(0x0387EFC4,"9f7e00f9"),(0x0387EFE4,"880200f9")):
         assert code[address-BASE-start:address-BASE-start+4].hex() == expected
+    # V52: exact byte anchors from independently verified V50 focus window.
+    # n is the byte at the incoming configuration pointer +8, not a proven player count.
+    child_pool_rows=[]
+    for field,free_field,count_field,sites in (
+        (0x118,0x120,0x128,((0x0387F0E4,"000100f9"),(0x0387F134,"809200f9"),(0x0387F138,"992a01b9"))),
+        (0x148,0x150,0x158,((0x0387F198,"000100f9"),(0x0387F1F0,"80aa00f9"),(0x0387F1F4,"995a01b9"))),
+        (0x178,0x180,0x188,((0x0387F254,"000100f9"),(0x0387F2A4,"80c200f9"),(0x0387F2A8,"998a01b9")))):
+        for address,expected in sites:
+            actual=code[address-BASE-start:address-BASE-start+4].hex()
+            assert actual == expected, f"child pool anchor {address:#x}: {actual} != {expected}"
+        child_pool_rows.append({"buffer_offset":hex(field),"free_head_offset":hex(free_field),
+            "count_offset":hex(count_field),"record_stride":0x78,"allocation_size_expression":"n*0xf0",
+            "record_count_expression":"2*n","runtime_role_proven":False})
+    for address,expected in ((0x0387EF98,"b5224039"),(0x0387F080,"a8de78d3"),
+        (0x0387F084,"b97a1f53"),(0x0387F088,"161115cb"),(0x0387F11C,"0a0f8052"),
+        (0x0387F2B0,"a8e279d3"),(0x0387F2B4,"161115cb")):
+        actual=code[address-BASE-start:address-BASE-start+4].hex()
+        assert actual == expected, f"child pool sizing anchor {address:#x}: {actual} != {expected}"
     # Bounded to the next known root method entry; collect the complete candidate body.
     child_factory_instructions=window(0x0387EF10-BASE,0,0x0387F48C-0x0387EF10)
     child_publication_candidates=[]
@@ -2783,7 +2804,12 @@ def run(root, out):
         "network_child_factory_instructions":child_factory_instructions,
         "network_child_publication_candidates":child_publication_candidates,
         "network_child_vptr_relocation":child_vptr_relocation,"network_child_slot_candidates":child_slot_rows,
-        "network_child_runtime_vptr_proven":False})
+        "network_child_runtime_vptr_proven":False,"network_child_pool_rows":child_pool_rows,
+        "network_child_pool_size_input_role_proven":False})
+    print("V52 child factory summary:",json.dumps({"publication_candidates":child_publication_candidates,
+        "vptr_relocation_target":child_vptr_relocation["target_va"],
+        "slots":[{k:r[k] for k in ("kind","vptr","offset","target_va","target_in_text")} for r in child_slot_rows],
+        "pool_rows":child_pool_rows},sort_keys=True))
     if len(handler_rows) != 7:
         raise ValueError("handler descriptor count mismatch")
     if len(extension_append_rows) != 7:
@@ -2834,7 +2860,7 @@ def run(root, out):
             raise ValueError("pending alias candidate mismatch")
         pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v51", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v52", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -3146,6 +3172,10 @@ def run(root, out):
         writer=csv.DictWriter(f,fieldnames=["kind","vptr","offset","slot_va","target_va","target_in_text","runtime_dispatch_proven"],extrasaction="ignore")
         writer.writeheader()
         writer.writerows(child_slot_rows)
+    with (out/"network_child_pool_layout.csv").open("w", encoding="utf-8", newline="") as f:
+        writer=csv.DictWriter(f,fieldnames=list(child_pool_rows[0]))
+        writer.writeheader()
+        writer.writerows(child_pool_rows)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     summary = {"matched_text_bytes": len(code), "targets": len(targets),
                "direct_branch_candidates": sum(map(len, inbound.values())),
