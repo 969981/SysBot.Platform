@@ -1970,6 +1970,74 @@ def run(root, out):
         "action_slot_binding_source_va":"0x01394338","action_slot_binding_rows":field_binding_rows,
         "action_slot_binding_source_confirmed":True,"action_slot_state_rows":field_state_rows,
         "concrete_message_types_proven":False,"all_non_null_writers_proven":False})
+    # V37: independently re-check V36's table and the group-zero
+    # allocation/binding sites from ACNH_Resources FactoryAudit artifact
+    # 14898142938 (SHA256 72811482baef6a0273ba0f33bb433c49f36f41f49ae63fcc156256dd3aceaf1a).
+    expected_callback_targets = [None,"0x01396A60","0x01396D90","0x01396E7C","0x01397228",
+        "0x0139724C","0x013972D0","0x013972DC","0x01397380","0x013973A4","0x013973D4",
+        "0x0139752C","0x01397538","0x0139755C"]
+    assert [r["target_va"] for r in field_callback_dispatch_rows] == expected_callback_targets
+    assert all(r["second_word"] == "0x0" for r in field_callback_dispatch_rows)
+    assert field_callback_dispatch_rows[0]["first_word"] == "0x0"
+    field_callback_target_windows = [resolve_slot(0x04993D20+i*16) for i in range(1,14)]
+    # Validate concrete constructor and first binding instruction sequences.
+    # These are conditional static group-zero paths, not all runtime types.
+    group_zero_signatures = {
+        0x013987C4:"01e18052",
+        0x013987DC:"ceaf01f0cee13a9109048052090000f92ac101900e8d00f8",
+        0x01399698:"dc0900b9",
+        0x013996AC:"120a00b9",
+        0x013996B8:"eec303a9",
+        0x013996DC:"ee2700f9",
+        0x01399704:"e16300910cebff97"}
+    for site,expected_hex in group_zero_signatures.items():
+        expected_bytes = bytes.fromhex(expected_hex)
+        assert raw(site-BASE,len(expected_bytes)) == expected_bytes
+    # Decode the second constructor's allocation, direct address-point
+    # formation and array-head initialization from the previously audited region.
+    group_zero_factory_windows = [window(site-BASE,0,0x40) for site in
+        (0x013987C0,0x01399104,0x01399410,0x013995D0,0x01399654,0x013996B8)]
+    group_zero_handler_head = resolve_slot(0x04BC2EB0)
+    assert group_zero_handler_head["target_va"] == "0x04A7EA08"
+    group_zero_type_rows = []
+    for name,addr,stride,allocation,slot_offset in (
+        ("selector_zero",0x04993EB8,0x38,0x708,0x58),
+        ("selector_one",0x04993F18,0x30,0x608,0x78),
+        ("business_handler",0x04A7EA18,0x10,0x208,0x90)):
+        offsets = (0x28,0x30,0x38,0x48) if name != "business_handler" else (0x20,0x28,0x30,0x38,0x40,0x48,0x50,0x58,0x60)
+        for offset in offsets:
+            group_zero_type_rows.append({"object_role":name,"slot_object_offset":slot_offset,
+                "object_stride":stride,"allocation_bytes":allocation,"array_count":32,
+                "vptr_va":va(addr-BASE),"virtual_offset":offset,"slot":resolve_slot(addr+offset),
+                "runtime_verified":False})
+    assert [r["slot"]["target_va"] for r in group_zero_type_rows if r["object_role"]=="business_handler"] == [
+        "0x022C6F50","0x022C543C","0x022C7940","0x022C8D48","0x022C9150","0x022C91E8",
+        "0x0138D100","0x0138D104","0x022C94B4"]
+    # Cross-project report counted 30 allocation and 46 binding BL sites
+    # within this initialization region. Re-scan the actual raw text here.
+    factory_site_rows = []
+    for site in range(0x01398740,0x013AC400,4):
+        word = struct.unpack("<I",raw(site-BASE,4))[0]
+        if word & 0xFC000000 != 0x94000000:
+            continue
+        destination = direct(word,site-BASE)
+        if destination not in (0x01393C20-BASE,0x01394338-BASE):
+            continue
+        factory_site_rows.append({"site_va":va(site-BASE),"target_va":va(destination),
+            "role":"allocation" if destination==0x01393C20-BASE else "binding",
+            "instruction_bytes":raw(site-BASE,4).hex(),"runtime_verified":False})
+    assert sum(r["role"]=="allocation" for r in factory_site_rows)==30
+    assert sum(r["role"]=="binding" for r in factory_site_rows)==46
+    transport.update({"callback_target_windows":field_callback_target_windows,
+        "callback_nonnull_target_count":13,
+        "callback_companion_words_all_zero":True,
+        "group_zero_type_rows":group_zero_type_rows,
+        "group_zero_factory_windows":group_zero_factory_windows,
+        "factory_direct_call_rows":factory_site_rows,
+        "factory_allocation_call_count":30,"factory_binding_call_count":46,
+        "factory_callsite_reachability_reverified":False,
+        "group_zero_runtime_selection_proven":False,
+        "group_zero_exact_wire_length_proven":False})
     if len(handler_rows) != 7:
         raise ValueError("handler descriptor count mismatch")
     if len(extension_append_rows) != 7:
@@ -2020,7 +2088,7 @@ def run(root, out):
             raise ValueError("pending alias candidate mismatch")
         pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v36", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v37", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -2214,6 +2282,16 @@ def run(root, out):
         writer = csv.DictWriter(f,fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
+    with (out/"player_field_group_zero_virtual_slots.csv").open("w", encoding="utf-8", newline="") as f:
+        rows = [{k:v for k,v in r.items() if k!="slot"} |
+            {"target_va":r["slot"]["target_va"],"target_in_text":r["slot"]["target_in_text"]} for r in group_zero_type_rows]
+        writer = csv.DictWriter(f,fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+    with (out/"player_field_factory_callsites.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f,fieldnames=list(factory_site_rows[0]))
+        writer.writeheader()
+        writer.writerows(factory_site_rows)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     summary = {"matched_text_bytes": len(code), "targets": len(targets),
                "direct_branch_candidates": sum(map(len, inbound.values())),
