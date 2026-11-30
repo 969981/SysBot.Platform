@@ -236,6 +236,10 @@ TARGETS = {
     0x0389DA58: "network_root_derived_factory",
     0x0388AB80: "network_member_tuple_replace",
     0x038847A0: "network_member_tuple_consumer",
+    0x0388D4F0: "network_member_list_rebuild",
+    0x0388DBE0: "network_member_list_sort",
+    0x0388DE70: "network_member_remove_rebuild",
+    0x0388F4F0: "network_member_readiness_rebuild",
     0x007F1330: "transfer_small_data_consumer",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
@@ -262,7 +266,7 @@ FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x0251D928, 0x0235AD50, 0x02543394, 0x02543510, 0x0254410C, 0x02543DDC, 0x02544858, 0x0242B478, 0x0242B9E8,
          0x027FA2DC, 0x0277B494, 0x027FB5C0, 0x027FB8E0, 0x02674F70, 0x01AF4104, 0x0369FE54, 0x036A0730, 0x02648C90,
          0x022BAF28, 0x022BBADC, 0x022BB6DC, 0x01392F28, 0x01398524, 0x01395654, 0x013925C4,
-         0x01391D70, 0x013922F4, 0x01392498, 0x0139208C, 0x0139534C, 0x01394080, 0x01393C20, 0x01393458, 0x01394E84, 0x01394338, 0x01391F64, 0x01396898, 0x022C8834, 0x022C89E0, 0x01A4F4BC, 0x026EED64, 0x02581B00, 0x02581A1C, 0x0250A6B0, 0x02509B80, 0x0250A000, 0x0250B014, 0x02582400, 0x00825CA0, 0x00824BE0, 0x00826090, 0x008134E0, 0x00813330, 0x00812DC0, 0x008122F0, 0x01C94F70, 0x01CAB2E0, 0x01DB0670, 0x0387E200, 0x0389DA58, 0x0388AB80, 0x038847A0)
+         0x01391D70, 0x013922F4, 0x01392498, 0x0139208C, 0x0139534C, 0x01394080, 0x01393C20, 0x01393458, 0x01394E84, 0x01394338, 0x01391F64, 0x01396898, 0x022C8834, 0x022C89E0, 0x01A4F4BC, 0x026EED64, 0x02581B00, 0x02581A1C, 0x0250A6B0, 0x02509B80, 0x0250A000, 0x0250B014, 0x02582400, 0x00825CA0, 0x00824BE0, 0x00826090, 0x008134E0, 0x00813330, 0x00812DC0, 0x008122F0, 0x01C94F70, 0x01CAB2E0, 0x01DB0670, 0x0387E200, 0x0389DA58, 0x0388AB80, 0x038847A0, 0x0388D4F0, 0x0388DBE0, 0x0388DE70, 0x0388F4F0)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -440,7 +444,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 224 and len(FOCUS) == 210 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 228 and len(FOCUS) == 214 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -2487,6 +2491,31 @@ def run(root, out):
         "network_tuple_replace_lock_offset":0x218,"network_tuple_replace_source_confirmed":True,
         "network_group_key_can_be_replaced":True,
         "network_group_key_origin_proven":False,"stable_recipient_identity_proven":False})
+    # V46: bounded member-list reconstruction, not a live visitor event.
+    for address, needles in (
+        (0x0388D4F0, ("nn::os::LockMutex(pMVar1);", "*(undefined4 *)(param_1 + 0x28) = 0;", "*(long *)(lVar16 + 0x10) != 0", "*(char *)(lVar16 + 0x19) == (char)piVar11[-2]", "*puVar19 = uVar20;", "*(int *)(param_1 + 0x1bc) = iVar17;", "*(int *)(param_1 + 0x198) = iVar15;", "*(ulong *)(param_1 + 0x178) = uVar9 & (*(ulong *)(param_1 + 0x180) ^ 0xffffffffffffffff);", "nn::os::UnlockMutex(pMVar1);")),
+        (0x0388DBE0, ("*param_2 = 0;", "0x7fffffffffffffff", "lVar6 + 0x540", "lVar6 + 0x548", "lVar4 <= lVar5", "lVar22 < lVar21")),
+        (0x0388DE70, ("FUN_03894040", "FUN_038987c0", "FUN_0388e130(param_1,lVar7);", "FUN_0388d4f0(param_1);")),
+        (0x0388F4F0, ("param_1 + 0x1a4", "param_1 + 0x1a5", "param_1 + 0x1a6", "FUN_0388d4f0(param_1);", "0x1d8")),
+    ):
+        assert all(n in pinned_source(address) for n in needles), f"network member rebuild fingerprint mismatch: {address:#x}"
+    member_rebuild_rows = [
+        {"scope":"source_member_array","offset":"0x08/0x10","meaning":"iterate source pointers; skip zero key","runtime_verified":False},
+        {"scope":"nonzero_key_list","offset":"0x28/0x2c/0x30","meaning":"bounded append","runtime_verified":False},
+        {"scope":"state_2_list","offset":"0x38/0x3c/0x40","meaning":"bounded append for state 2","runtime_verified":False},
+        {"scope":"state_2_nonlocal_list","offset":"0x48/0x4c/0x50","meaning":"exclude exact local tuple","runtime_verified":False},
+        {"scope":"group_array","offset":"0x1a8/0x1b0","meaning":"stride 0x30; key and companion_b","runtime_verified":False},
+        {"scope":"member_state_masks","offset":"0x178/0x180","meaning":"state 2 and 3 masks; remove state 3 from state 2 mask","runtime_verified":False},
+        {"scope":"member_counts","offset":"0x1bc/0x198/0x19c","meaning":"zero companion_a count; state 2 subset; pre-mask popcount","runtime_verified":False},
+        {"scope":"ordinal_mapping","offset":"0x158/0x160","meaning":"map member+0x21 to member+0x22, fallback 0xff","runtime_verified":False},
+        {"scope":"mapped_member_lists","offset":"0x138/0x148","meaning":"mapped members; exact-local excluded in second list","runtime_verified":False},
+        {"scope":"sorted_member_list","offset":"0x48 to 0x68","meaning":"copy and sort via external tuple lookup, not stable identity","runtime_verified":False},
+    ]
+    transport.update({"network_member_rebuild_va":"0x0388D4F0",
+        "network_member_sort_va":"0x0388DBE0","network_member_remove_va":"0x0388DE70",
+        "network_member_readiness_va":"0x0388F4F0","network_member_rebuild_source_confirmed":True,
+        "network_member_group_companion_b_confirmed":True,"network_member_rebuild_rows":member_rebuild_rows,
+        "network_root_68_nonnull_writer_proven":False,"network_live_join_leave_proven":False})
     if len(handler_rows) != 7:
         raise ValueError("handler descriptor count mismatch")
     if len(extension_append_rows) != 7:
@@ -2537,7 +2566,7 @@ def run(root, out):
             raise ValueError("pending alias candidate mismatch")
         pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v45", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v46", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -2797,6 +2826,10 @@ def run(root, out):
         writer = csv.DictWriter(f,fieldnames=list(tuple_rows[0]))
         writer.writeheader()
         writer.writerows(tuple_rows)
+    with (out/"player_network_member_rebuild.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f,fieldnames=list(member_rebuild_rows[0]))
+        writer.writeheader()
+        writer.writerows(member_rebuild_rows)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     summary = {"matched_text_bytes": len(code), "targets": len(targets),
                "direct_branch_candidates": sum(map(len, inbound.values())),
