@@ -161,6 +161,13 @@ TARGETS = {
     0x007F11C4: "transfer_owner_identifier_request",
     0x007EF180: "transfer_identifier_type_predicate",
     0x007F1730: "transfer_large_data_consumer",
+    0x027C1640: "normal_design_copy_and_hash",
+    0x027C1B80: "pro_design_flags_and_hash",
+    0x007E4920: "design_identifier_object_resolver",
+    0x0264E170: "normal_design_object_lookup",
+    0x0264E8E0: "pro_design_object_lookup",
+    0x00706E58: "design_identifier_enum_initializer",
+    0x007E4BB0: "design_resolved_type_predicate",
     0x007F1330: "transfer_small_data_consumer",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
@@ -180,7 +187,8 @@ FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x01DBCAF0, 0x01DAF8E0, 0x01D7574C, 0x01D75684, 0x008A2FC8,
          0x01D4BAB8, 0x020D85D4, 0x01D7FFB0,
          0x01D74E20, 0x007EC1A0, 0x007F11C4,
-         0x007EF180, 0x007F1730, 0x007F1330)
+         0x007EF180, 0x007F1730, 0x007F1330,
+         0x027C1640, 0x027C1B80, 0x007E4920, 0x0264E170, 0x0264E8E0, 0x00706E58, 0x007E4BB0)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -358,7 +366,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 149 and len(FOCUS) == 135 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 156 and len(FOCUS) == 142 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -1282,6 +1290,50 @@ def run(root, out):
         "data_rows": transfer_data_rows, "identifier_reset_proven_static": True,
         "wrapper_body_bytes_verified": sum(n for _, _, n in transfer_v24_bodies),
         "receive_to_pickup_proven": False, "runtime_verified": False}
+    # V25: qualify the two embedded transfer payloads as MyDesign formats,
+    # based on source fingerprints plus independently published schema.
+    # Do not generalize this exclusion to all Channel 2 traffic.
+    design_normal = pinned_source(0x027C1640)
+    design_pro = pinned_source(0x027C1B80)
+    design_resolver = pinned_source(0x007E4920)
+    normal_lookup = pinned_source(0x0264E170)
+    pro_lookup = pinned_source(0x0264E8E0)
+    design_enum = pinned_source(0x00706E58)
+    resolved_type = pinned_source(0x007E4BB0)
+    for source, needles in (
+        (design_normal, ("memcpy(__dest,(void *)((long)param_2 + 0xa5),0x200);", "0x2a5", "0x2a6", "0x2a8", "0xfc", "0xe6546b64", "0x1b873593")),
+        (design_pro, ("0xa5", "0x2a5", "0x4a5", "0x6a5", "0x8a8", "0xfc", "0xe6546b64", "0x1b873593")),
+        (design_resolver, ("FUN_0264e170(", "FUN_0264e8e0(", "FUN_007ef180(", "== 0x11", "& 0x7f", "lVar5 + 10")),
+        (normal_lookup, ("& 0x7f", "99 < uVar14", "== 0", "+ 0x2a8", "0xb60")),
+        (pro_lookup, ("& 0x7f", "== 1", "uVar14 < 100", "+ 0x8a8")),
+        (design_enum, ("*param_1 = 0x20;", "0x100000000", "0x1f0000001e")),
+        (resolved_type, ("== 0x11", "param_1 + 8", "FUN_007ef180("))):
+        if not all(x in source for x in needles):
+            raise ValueError("MyDesign source fingerprint mismatch")
+    # Verify all 32 enum values in the pinned initializer, rather than
+    # treating the search result as a nonidentity classification.
+    for i in range(16):
+        packed = ((2*i+1)<<32) | (2*i)
+        if f"= {packed:#x};" not in design_enum:
+            raise ValueError("MyDesign enum initializer mismatch")
+    design_rows = [
+        {"format": "GSaveMyDesignNormal", "size": 0x2a8, "pixel_offset": 0xa5,
+         "sheet_count": 1, "sheet_bytes": 0x200, "source_va": "0x027C1640", "lookup_va": "0x0264E170"},
+        {"format": "GSaveMyDesignPro", "size": 0x8a8, "pixel_offset": 0xa5,
+         "sheet_count": 4, "sheet_bytes": 0x200, "source_va": "0x027C1B80", "lookup_va": "0x0264E8E0"}]
+    for row in design_rows:
+        row["semantic_evidence"] = "source_layout_plus_external_schema"
+        row["pickup_primary_candidate"] = False
+        row["runtime_verified"] = False
+    third_evidence["my_design_semantic_evidence"] = {
+        "rows": design_rows, "classification_confidence": "high_static_crosscheck",
+        "schema_reference": "https://github.com/Treeki/CylindricalEarth/blob/master/savefile/save_schema_458758_458753_pseudoC.h",
+        "identifier_bits": {"index": [0,6], "subtype": [7,10], "category": [11,15]},
+        "enum_values": list(range(32)), "resolver_va": "0x007E4920",
+        "hash_field_offset": 0, "hash_algorithm_family": "MurmurHash3_x86_32",
+        "hash_seed": 0, "hash_source_bytes": [0x2a8,0x8a8],
+        "format_identity_runtime_verified": False,
+        "other_channel_two_payloads_excluded": False}
     if len(handler_rows) != 7:
         raise ValueError("handler descriptor count mismatch")
     if len(extension_append_rows) != 7:
@@ -1331,7 +1383,7 @@ def run(root, out):
             raise ValueError("pending alias candidate mismatch")
         pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v24", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v25", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -1457,6 +1509,10 @@ def run(root, out):
         writer = csv.DictWriter(f, fieldnames=list(transfer_data_rows[0]))
         writer.writeheader()
         writer.writerows(transfer_data_rows)
+    with (out/"message_registry_my_design_formats.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(design_rows[0]))
+        writer.writeheader()
+        writer.writerows(design_rows)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     summary = {"matched_text_bytes": len(code), "targets": len(targets),
                "direct_branch_candidates": sum(map(len, inbound.values())),
