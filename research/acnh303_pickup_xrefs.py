@@ -211,6 +211,10 @@ TARGETS = {
     0x01394338: "field_action_slot_bind_and_state_register",
     0x01391F64: "field_action_classification_writer",
     0x01396898: "field_action_business_handler_dispatch",
+    0x022C8834: "field_coordinate_aux_record_append",
+    0x022C89E0: "field_coordinate_aux_record_ack",
+    0x01A4F4BC: "field_scene_context_constructor",
+    0x026EED64: "player_object_slot_resolver",
     0x007F1330: "transfer_small_data_consumer",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
@@ -237,7 +241,7 @@ FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x0251D928, 0x0235AD50, 0x02543394, 0x02543510, 0x0254410C, 0x02543DDC, 0x02544858, 0x0242B478, 0x0242B9E8,
          0x027FA2DC, 0x0277B494, 0x027FB5C0, 0x027FB8E0, 0x02674F70, 0x01AF4104, 0x0369FE54, 0x036A0730, 0x02648C90,
          0x022BAF28, 0x022BBADC, 0x022BB6DC, 0x01392F28, 0x01398524, 0x01395654, 0x013925C4,
-         0x01391D70, 0x013922F4, 0x01392498, 0x0139208C, 0x0139534C, 0x01394080, 0x01393C20, 0x01393458, 0x01394E84, 0x01394338, 0x01391F64, 0x01396898)
+         0x01391D70, 0x013922F4, 0x01392498, 0x0139208C, 0x0139534C, 0x01394080, 0x01393C20, 0x01393458, 0x01394E84, 0x01394338, 0x01391F64, 0x01396898, 0x022C8834, 0x022C89E0, 0x01A4F4BC, 0x026EED64)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -415,7 +419,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 199 and len(FOCUS) == 185 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 203 and len(FOCUS) == 189 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -2168,6 +2172,71 @@ def run(root, out):
         "handler_022c8d48_authenticated_switch_proven":False,
         "field_record_layout_rows":field_record_rows,"field_record_layout_bytes":36,
         "field_record_semantics_complete":False,"type_one_runtime_execution_proven":False})
+    # V40: distinguish coordinate bookkeeping from session-to-player mapping.
+    for address, needles in (
+        (0x022C8834, ("DAT_0547b468 = DAT_0547b468 | (byte)(1 << lVar3);",
+            "DAT_0547b4b8 = DAT_0547b4b8 | uVar1;",
+            "DAT_0547b4b4 = DAT_0547b4b4 & (uVar1 ^ 0xffffffff);",
+            "*(undefined4 *)(puVar2 + 1) = *(undefined4 *)(param_3 + 8);",
+            "*(undefined4 *)((long)puVar2 + 0xc) = *(undefined4 *)(param_3 + 0xc);",
+            "*(undefined1 *)(param_1 + 8) = 1;")),
+        (0x022C89E0, ("DAT_0547b468 = DAT_0547b468 & ((byte)(1 << lVar4) ^ 0xff);",
+            "uVar3 != 0x20", "param_4 != -1", "iVar2 = *(int *)(param_3 + 8);",
+            "iVar1 = *(int *)(param_3 + 0xc);")),
+        (0x022C0370, ("DAT_0547b468 = 0;", "_DAT_0547b3f0 = 0xffffffffffffffff;",
+            "_DAT_0547b460 = 0xffffffffffffffff;")),
+        (0x01A4F4BC, ("&PTR_LAB_049ffa38", "DAT_055c04a0", "0x758f7eaf",
+            "FUN_017baf44()", "*(undefined4 *)((long)param_1 + 0xc) = *(undefined4 *)(puVar4 + 7);")),
+        (0x02582D8C, ("if (uVar12 < 8)", "lVar10 + 0x476", "DAT_055021a0 + uVar12 * 4",
+            "param_2 == 2", "FUN_02582a24(param_1)", "pbVar11 + 0x7c",
+            "lVar10 + 0x44c + (ulong)bVar3 * 4", "FUN_0250b360(")),
+        (0x0250B360, ("param_1 + 0x13d4", "param_1 + 0x13d6",
+            "param_1 + 0x9f64", "param_1 + 0x9f66", "uVar2 = 0xffffffff;")),
+        (0x02583354, ("FUN_02582d8c(param_2,param_3)", "param_1 + 0x431fc0",
+            "0x46818", "uVar6 * 0x13f0 + 0x13d4", "puVar13[0x4f4]",
+            "FUN_026eed64()", "uVar6 * 0x13f0 + 0x13d5")),
+        (0x026EED64, ("param_1 + 0x94", "param_1 + 0x90",
+            "param_1 + 0xcc", "param_1 + 200", "lVar4 * 8 + 0x60"))):
+        if not all(n in pinned_source(address) for n in needles):
+            raise ValueError(f"identity/coordinate source fingerprint mismatch: {address:#x}")
+    coordinate_append = pinned_source(0x022C8834)
+    coordinate_ack = pinned_source(0x022C89E0)
+    coordinate_init = pinned_source(0x022C0370)
+    coordinate_rows = []
+    for i in range(8):
+        address = 0x0547B3E8+i*0x10
+        x,y = address+8,address+12
+        assert f"DAT_{x:08x} == -1" in coordinate_append or f"DAT_{x:08x} != -1" in coordinate_append
+        assert f"DAT_{y:08x} == -1" in coordinate_append or f"DAT_{y:08x} != -1" in coordinate_append
+        assert f"DAT_{x:08x} == iVar2" in coordinate_ack
+        assert f"DAT_{y:08x} == iVar1" in coordinate_ack
+        assert f"_DAT_{x:08x} = 0xffffffffffffffff;" in coordinate_init
+        coordinate_rows.append({"index":i,"record_va":va(address-BASE),
+            "coord_a_va":va(x-BASE),"coord_b_va":va(y-BASE),
+            "active_mask_bit":i,"empty_coordinate":-1,"runtime_verified":False})
+    identity_mapping_rows = [
+        {"stage":"input","owner":"field record","offset":"0x17","meaning":"player_slot_candidate_0_to_7"},
+        {"stage":"session_state","owner":"session","offset":"0x476","meaning":"branch_threshold_2"},
+        {"stage":"session_mapping","owner":"session","offset":"0x44c+4*slot","meaning":"signed_16bit_eligible_record_ordinal"},
+        {"stage":"session_mapping","owner":"session","offset":"0x44e+4*slot","meaning":"session_companion_byte_ff_invalid"},
+        {"stage":"session_membership","owner":"session_peer_record","offset":"0x7c","meaning":"membership_bitmask"},
+        {"stage":"cache","owner":"DAT_055021A0","offset":"4*slot","meaning":"cached_eligible_record_index"},
+        {"stage":"record","owner":"PTR_DAT_04BB4FB8","offset":"0x13f0*index+0x13d4","meaning":"eligibility_flag_a"},
+        {"stage":"record","owner":"PTR_DAT_04BB4FB8","offset":"0x13f0*index+0x13d6","meaning":"eligibility_flag_b"},
+        {"stage":"record","owner":"PTR_DAT_04BB4FB8","offset":"0x13f0*index+0x13d0","meaning":"object_category_0_to_2"},
+        {"stage":"record","owner":"PTR_DAT_04BB4FB8","offset":"0x13f0*index+0x13d5","meaning":"object_slot_candidate"},
+        {"stage":"object","owner":"player_object_resolver","offset":"0x90+8*i;0x94+8*i","meaning":"slot_match_and_state_one"}]
+    for row in identity_mapping_rows:
+        row["runtime_verified"] = False
+    transport.update({"coordinate_aux_rows":coordinate_rows,
+        "coordinate_aux_append_va":"0x022C8834","coordinate_aux_ack_va":"0x022C89E0",
+        "coordinate_aux_init_va":"0x022C0370","coordinate_aux_active_mask_va":"0x0547B468",
+        "coordinate_aux_overflow_mask_set_va":"0x0547B4B8","coordinate_aux_overflow_mask_clear_va":"0x0547B4B4",
+        "coordinate_ack_clears_active_bit_only":True,"coordinate_ack_is_inventory_receipt":False,
+        "scene_context_constructor_va":"0x01A4F4BC",
+        "identity_mapping_rows":identity_mapping_rows,"session_to_record_source_confirmed":True,
+        "record_to_object_source_confirmed":True,"session_slot_equals_record_index":False,
+        "network_id_to_actor_runtime_proven":False,"stable_recipient_identity_proven":False})
     if len(handler_rows) != 7:
         raise ValueError("handler descriptor count mismatch")
     if len(extension_append_rows) != 7:
@@ -2218,7 +2287,7 @@ def run(root, out):
             raise ValueError("pending alias candidate mismatch")
         pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v39", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v40", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -2438,6 +2507,14 @@ def run(root, out):
         writer = csv.DictWriter(f,fieldnames=list(field_record_rows[0]))
         writer.writeheader()
         writer.writerows(field_record_rows)
+    with (out/"player_field_coordinate_aux_records.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f,fieldnames=list(coordinate_rows[0]))
+        writer.writeheader()
+        writer.writerows(coordinate_rows)
+    with (out/"player_field_session_object_mapping.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f,fieldnames=list(identity_mapping_rows[0]))
+        writer.writeheader()
+        writer.writerows(identity_mapping_rows)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     summary = {"matched_text_bytes": len(code), "targets": len(targets),
                "direct_branch_candidates": sum(map(len, inbound.values())),
