@@ -174,6 +174,13 @@ TARGETS = {
     0x02377260: "actor_action_per_slot_send_caller",
     0x0235B0E0: "actor_action_cache_update_caller",
     0x02559100: "action_cache_refresh_caller",
+    0x0251D928: "action_resource_lookup",
+    0x0235AD50: "action_snapshot_header_writer",
+    0x02543394: "subtype_slot_state_consumer",
+    0x02543510: "subtype_slot_block_consumer",
+    0x0254410C: "subtype_slot_record_consumer",
+    0x02543DDC: "subtype_slot_record_update",
+    0x02544858: "subtype_slot_status_consumer",
     0x007F1330: "transfer_small_data_consumer",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
@@ -196,7 +203,8 @@ FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x007EF180, 0x007F1730, 0x007F1330,
          0x027C1640, 0x027C1B80, 0x007E4920, 0x0264E170, 0x0264E8E0, 0x00706E58, 0x007E4BB0,
          0x02561080, 0x02560374, 0x02559600,
-         0x02377260, 0x0235B0E0, 0x02559100)
+         0x02377260, 0x0235B0E0, 0x02559100,
+         0x0251D928, 0x0235AD50, 0x02543394, 0x02543510, 0x0254410C, 0x02543DDC, 0x02544858)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -374,7 +382,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 162 and len(FOCUS) == 148 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 169 and len(FOCUS) == 155 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -1473,6 +1481,68 @@ def run(root, out):
         "pickup_cache_call_source_confirmed": True, "other_cache_callers_confirmed": 2,
         "actor_per_slot_sender_source_confirmed": True,
         "cache_update_is_unique_pickup_proof": False})
+    # V28: the subtype dispatcher contains a genuine ten-entry unsigned
+    # halfword jump table. Addresses are static ELF VAs, not runtime hooks.
+    # V27 ZIP c657cacaee82e4e082f514ff01450f2ec10104e3e7ce52f5bb47a9c7c9f2098a.
+    subtype_dispatch_header = bytes.fromhex("083040b91f250071a8400054ff8303d1fd7b0ba9f56300f9f44f0da9fdc30291c9e000d029812f91ca0000102b7968784a090b8bf30301aaf483009140011fd6")
+    if raw(0x02560674-BASE,len(subtype_dispatch_header)) != subtype_dispatch_header:
+        raise ValueError("subtype dispatch header mismatch")
+    table_va = 0x0417ABE0
+    branch_base = 0x025606B4
+    table_words = struct.unpack("<10H",raw(table_va-BASE,20))
+    branch_targets = [branch_base+4*v for v in table_words]
+    expected_branch_set = {0x025606B4,0x02560704,0x025607F4,0x025609C4,0x02560A18,
+        0x02560B04,0x02560BA4,0x02560BEC,0x02560C24,0x02560C88}
+    if set(branch_targets) != expected_branch_set:
+        raise ValueError("subtype jump table target set mismatch")
+    subtype_jump_rows = []
+    entry_to_direct = {0x025606B4:0x02543394,0x02560704:0x02543510,0x025607F4:0x0254410C,
+        0x025609C4:0x02543DDC,0x02560A18:0x02558820,0x02560B04:0x009A6364,0x02560BA4:0x02544858}
+    for i,target in enumerate(branch_targets):
+        consumer = entry_to_direct.get(target)
+        subtype_jump_rows.append({"subtype":i,"id_candidate":23+i,"table_word":table_words[i],
+            "branch_entry_va":va(target-BASE),"direct_consumer_candidate":va(consumer-BASE) if consumer else None,
+            "runtime_verified":False,"pickup_semantics_proven":False})
+    if subtype_jump_rows[4]["branch_entry_va"] != "0x02560A18":
+        raise ValueError("snapshot subtype dispatch mismatch")
+    lookup_source = pinned_source(0x0251D928)
+    header_source = pinned_source(0x0235AD50)
+    if not all(x in lookup_source for x in ("DAT_054f5738 + 0x1e0","DAT_054f5738 + 0x1d0","DAT_054f5738 + 0x1d8",
+        "DAT_054f5738 + 0xd0","DAT_054f5738 + 0xe8","DAT_054f5738 + 0xf0","&DAT_054f0b60")):
+        raise ValueError("action resource lookup mismatch")
+    if not all(x in header_source for x in ("param_1 + 0x70","0x280","uVar1 < 0x149","*(undefined2 *)(param_2 + 3) = uVar6;",
+        "*(int *)(param_2 + 5)","*(short *)(param_2 + 9)","*(int *)(param_2 + 0xb)",
+        "*(undefined2 *)(param_2 + 0xf)","*(short *)(param_2 + 0x11)","param_2[0x15]","param_2[0x16]",
+        "param_2[0x18]","999.99994","4.0")):
+        raise ValueError("action snapshot header source mismatch")
+    for address,needles in (
+        (0x02543394,("FUN_023203ac(","param_1 + 0xc")),
+        (0x02543510,("FUN_02583354(","0x1198","param_1[0x4c]")),
+        (0x0254410C,("FUN_02583354(","0x2b8","param_1[0xe]")),
+        (0x02543DDC,("FUN_02816c30(","0x8b8","param_1 + 4")),
+        (0x02544858,("0x740","0x424","0x4ec","FUN_01393458("))):
+        if not all(x in pinned_source(address) for x in needles):
+            raise ValueError("subtype consumer source mismatch")
+    action_payload_fields.extend([
+        {"offset":5,"size":4,"meaning":"quantized_transform_component_278","evidence":"0235AD50: float*999.99994"},
+        {"offset":9,"size":2,"meaning":"quantized_transform_component_27c","evidence":"0235AD50: float*4, int16 saturation"},
+        {"offset":0xb,"size":4,"meaning":"quantized_transform_component_280","evidence":"0235AD50: float*999.99994"},
+        {"offset":0xf,"size":2,"meaning":"transform_word_2b6","evidence":"0235AD50: copy uint16"},
+        {"offset":0x11,"size":2,"meaning":"quantized_023295ec_result","evidence":"0235AD50: float*999.99994, int16 saturation"},
+        {"offset":0x15,"size":1,"meaning":"threshold_flag_bit0","evidence":"0235AD50: conditional bit0 update"},
+        {"offset":0x16,"size":1,"meaning":"slot_predicate_flag","evidence":"0235AD50: 00a74b78 result <4"},
+        {"offset":0x18,"size":1,"meaning":"actor_state_low_nibble","evidence":"0235AD50: actor+1810 low nibble"}])
+    for row in action_payload_fields:
+        row["pickup_success_semantics_proven"] = False
+    action_payload_fields.sort(key=lambda row: row["offset"])
+    action_message_registration.update({"subtype_jump_table_va":va(table_va-BASE),
+        "subtype_jump_table_rows":subtype_jump_rows,
+        "subtype_dispatch_header_bytes_verified":len(subtype_dispatch_header),
+        "snapshot_resource_lookup":{"source_va":"0x0251D928","actor_state_source_va":"0x0235AD50",
+            "resource_index_offset":3,"resource_index_exclusive_upper_bound":0x149,
+            "actor_pointer_offset":0x70,"state_index_offset":0x280,
+            "fallback_resource_source":"DAT_054f0b60","resource_name_mapping_proven":False},
+        "snapshot_subtype_consumer_source_confirmed":True})
     if len(handler_rows) != 7:
         raise ValueError("handler descriptor count mismatch")
     if len(extension_append_rows) != 7:
@@ -1523,7 +1593,7 @@ def run(root, out):
             raise ValueError("pending alias candidate mismatch")
         pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v27", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v28", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -1673,6 +1743,10 @@ def run(root, out):
         writer = csv.DictWriter(f, fieldnames=list(action_payload_fields[0]))
         writer.writeheader()
         writer.writerows(action_payload_fields)
+    with (out/"message_registry_action_subtype_jumps.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f,fieldnames=list(subtype_jump_rows[0]))
+        writer.writeheader()
+        writer.writerows(subtype_jump_rows)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     summary = {"matched_text_bytes": len(code), "targets": len(targets),
                "direct_branch_candidates": sum(map(len, inbound.values())),
@@ -1726,6 +1800,8 @@ def run(root, out):
                "action_receiver_adapter_bytes_verified": action_message_registration["unique_receiver_adapter_bytes_verified"],
                "action_subtype_direct_call_candidates": len(subtype_edges),
                "action_payload_field_candidates": len(action_payload_fields),
+               "action_subtype_jump_targets": [r["branch_entry_va"] for r in subtype_jump_rows],
+               "action_snapshot_subtype_consumer": subtype_jump_rows[4]["direct_consumer_candidate"],
                "registry_consumer_anchors_verified": len(REGISTRY_CONSUMER_ANCHORS),
                "registry_address_candidates": len(registry_address_candidates),
                "registry_registration_proven": False,
