@@ -208,6 +208,7 @@ TARGETS = {
     0x01393C20: "field_action_slot_array_allocate",
     0x01393458: "field_action_slot_consumer",
     0x01394E84: "field_action_result_consumer",
+    0x01394338: "field_action_slot_bind_and_state_register",
     0x007F1330: "transfer_small_data_consumer",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
@@ -234,7 +235,7 @@ FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x0251D928, 0x0235AD50, 0x02543394, 0x02543510, 0x0254410C, 0x02543DDC, 0x02544858, 0x0242B478, 0x0242B9E8,
          0x027FA2DC, 0x0277B494, 0x027FB5C0, 0x027FB8E0, 0x02674F70, 0x01AF4104, 0x0369FE54, 0x036A0730, 0x02648C90,
          0x022BAF28, 0x022BBADC, 0x022BB6DC, 0x01392F28, 0x01398524, 0x01395654, 0x013925C4,
-         0x01391D70, 0x013922F4, 0x01392498, 0x0139208C, 0x0139534C, 0x01394080, 0x01393C20, 0x01393458, 0x01394E84)
+         0x01391D70, 0x013922F4, 0x01392498, 0x0139208C, 0x0139534C, 0x01394080, 0x01393C20, 0x01393458, 0x01394E84, 0x01394338)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -412,7 +413,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 196 and len(FOCUS) == 182 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 197 and len(FOCUS) == 183 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -1922,6 +1923,53 @@ def run(root, out):
         "action_slot_callback_pointer":field_slot_callback,
         "actual_message_object_assignment_proven":False,
         "selector_zero_callback_business_semantics_proven":False})
+    # V36: pin complete selector-zero callback and recover binding source.
+    assert field_slot_callback["target_va"] == "0x01391204"
+    field_callback_body = bytes.fromhex("ff0301d1fd7b02a9f44f03a9fd830091c8f00190290840b9e90b00b908b944f9e90b40b90a1140b9080d40f95f01096b0a03805229819f1a2a212a9b290c80b9480940b91f01096b690400544a0940f92bed7cd3281080b94b696bb87f01086ba90300544911098b290540f9490300b40aa3805213252a9b682e40f9c80200b4090140f914004039e00308aa291540f920013fd6000200b40824403909b001d029813491a8c31fb8a8c35fb81f39007108319f1a087d7c93286968f8c80000b4e00b00f9e1230091e00313aaf423003900013fd6f44f43a9fd7b42a9ff030191c0035fd6")
+    assert len(field_callback_body) == 228
+    assert raw(0x01391204-BASE, len(field_callback_body)) == field_callback_body
+    # ADRP+ADD at 013912a0/a4 addresses the 16-byte-stride table.
+    # Do not assume the second word is a code pointer or that every
+    # unrelocated entry is a null. Record raw values as well.
+    field_callback_dispatch_rows = []
+    for i in range(14):
+        slot = 0x04993D20+i*16
+        first,second = struct.unpack("<QQ",raw(slot-BASE,16))
+        evidence = resolve_slot(slot)
+        field_callback_dispatch_rows.append({"index":i,"slot_va":va(slot-BASE),
+            "first_word":hex(first),"second_word":hex(second),
+            "target_va":evidence["target_va"],"target_in_text":evidence["target_in_text"],
+            "relocation":evidence["relocation"],"runtime_verified":False})
+    binding_source = pinned_source(0x01394338)
+    binding_specs = [(0x58,0x20,"*(long *)(param_1 + 0x58) = param_2[4];"),
+        (0x78,0x28,"*(long *)(param_1 + 0x78) = param_2[5];"),
+        (0x90,0x30,"lVar6 = param_2[6];")]
+    assert "*(long *)(param_1 + 0x90) = lVar6;" in binding_source
+    field_binding_rows = []
+    for offset,source_offset,needle in binding_specs:
+        assert needle in binding_source
+        field_binding_rows.append({"destination_offset":offset,"descriptor_offset":source_offset,
+            "binding_function_va":"0x01394338","runtime_verified":False})
+    state_binding_names = ["Wait","ColLockWait","ActionWait","ActionHostDelayAction","ActionActiveWait","SequenceEndWait"]
+    state_callback_addresses = [(0x01394644,0x01394648,0x0139464c),
+        (0x01394650,0x01394654,0x01394830),(0x01394834,0x01394838,0x013948a8),
+        (0x013948ac,0x013948b0,0x013949c0),(0x013949c4,0x013949c8,0x01394d4c),
+        (0x01394d50,0x01394e04,0x01394e80)]
+    assert "FUN_03ebac90(lVar6,6,0,*param_2,0);" in binding_source
+    field_state_rows = []
+    for i,(name,callbacks) in enumerate(zip(state_binding_names,state_callback_addresses)):
+        assert f'"State::c{name}"' in binding_source
+        assert all(f"LAB_{address:08x}" in binding_source for address in callbacks)
+        field_state_rows.append({"index":i,"name":name,"enter_va":va(callbacks[0]-BASE),
+            "update_va":va(callbacks[1]-BASE),"exit_va":va(callbacks[2]-BASE),"runtime_verified":False})
+    transport.update({"selector_zero_callback_va":"0x01391204",
+        "selector_zero_callback_body_bytes_verified":228,
+        "selector_zero_callback_index_offset":9,"selector_zero_callback_index_limit":14,
+        "selector_zero_callback_dispatch_table_va":"0x04993D20","selector_zero_callback_dispatch_stride":16,
+        "selector_zero_callback_dispatch_rows":field_callback_dispatch_rows,
+        "action_slot_binding_source_va":"0x01394338","action_slot_binding_rows":field_binding_rows,
+        "action_slot_binding_source_confirmed":True,"action_slot_state_rows":field_state_rows,
+        "concrete_message_types_proven":False,"all_non_null_writers_proven":False})
     if len(handler_rows) != 7:
         raise ValueError("handler descriptor count mismatch")
     if len(extension_append_rows) != 7:
@@ -1972,7 +2020,7 @@ def run(root, out):
             raise ValueError("pending alias candidate mismatch")
         pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v35", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v36", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -2157,6 +2205,15 @@ def run(root, out):
         writer = csv.DictWriter(f,fieldnames=list(field_action_slot_rows[0]))
         writer.writeheader()
         writer.writerows(field_action_slot_rows)
+    with (out/"player_field_action_slot_bindings.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f,fieldnames=list(field_binding_rows[0]))
+        writer.writeheader()
+        writer.writerows(field_binding_rows)
+    with (out/"player_field_action_callback_dispatch.csv").open("w", encoding="utf-8", newline="") as f:
+        rows = [{k:v for k,v in r.items() if k != "relocation"} for r in field_callback_dispatch_rows]
+        writer = csv.DictWriter(f,fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     summary = {"matched_text_bytes": len(code), "targets": len(targets),
                "direct_branch_candidates": sum(map(len, inbound.values())),
