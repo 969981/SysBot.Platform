@@ -215,6 +215,13 @@ TARGETS = {
     0x022C89E0: "field_coordinate_aux_record_ack",
     0x01A4F4BC: "field_scene_context_constructor",
     0x026EED64: "player_object_slot_resolver",
+    0x02581B00: "player_manager_constructor",
+    0x02581A1C: "player_manager_allocate",
+    0x0250A6B0: "player_record_allocate",
+    0x02509B80: "player_record_reset_both_banks",
+    0x0250A000: "player_record_snapshot_reset",
+    0x0250B014: "player_record_restore_candidate",
+    0x02582400: "player_action_slot_refresh",
     0x007F1330: "transfer_small_data_consumer",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
@@ -241,7 +248,7 @@ FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x0251D928, 0x0235AD50, 0x02543394, 0x02543510, 0x0254410C, 0x02543DDC, 0x02544858, 0x0242B478, 0x0242B9E8,
          0x027FA2DC, 0x0277B494, 0x027FB5C0, 0x027FB8E0, 0x02674F70, 0x01AF4104, 0x0369FE54, 0x036A0730, 0x02648C90,
          0x022BAF28, 0x022BBADC, 0x022BB6DC, 0x01392F28, 0x01398524, 0x01395654, 0x013925C4,
-         0x01391D70, 0x013922F4, 0x01392498, 0x0139208C, 0x0139534C, 0x01394080, 0x01393C20, 0x01393458, 0x01394E84, 0x01394338, 0x01391F64, 0x01396898, 0x022C8834, 0x022C89E0, 0x01A4F4BC, 0x026EED64)
+         0x01391D70, 0x013922F4, 0x01392498, 0x0139208C, 0x0139534C, 0x01394080, 0x01393C20, 0x01393458, 0x01394E84, 0x01394338, 0x01391F64, 0x01396898, 0x022C8834, 0x022C89E0, 0x01A4F4BC, 0x026EED64, 0x02581B00, 0x02581A1C, 0x0250A6B0, 0x02509B80, 0x0250A000, 0x0250B014, 0x02582400)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -419,7 +426,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 203 and len(FOCUS) == 189 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 210 and len(FOCUS) == 196 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -2237,6 +2244,69 @@ def run(root, out):
         "identity_mapping_rows":identity_mapping_rows,"session_to_record_source_confirmed":True,
         "record_to_object_source_confirmed":True,"session_slot_equals_record_index":False,
         "network_id_to_actor_runtime_proven":False,"stable_recipient_identity_proven":False})
+    # V41: distinguish the manager's first 32-byte cache from record banks
+    # and from 0x740-stride action objects. Sources are pinned, not live traces.
+    for address, needles in (
+        (0x02581A1C, ("malloc(0x432030)", "FUN_02581b00(pvVar4);", "DAT_055021a0 = pvVar4;")),
+        (0x02581B00, ("*param_1 = 0xffffffffffffffff;", "param_1[1] = 0xffffffffffffffff;",
+            "param_1[2] = 0xffffffffffffffff;", "param_1[3] = 0xffffffffffffffff;",
+            "FUN_024f9b6c(param_1 + 4);", '"TotalEntryPlayer%d"')),
+        (0x0250A6B0, ("return 0xffffffff;", "lVar27 = param_1 + lVar28 * 0x13f0;",
+            "*(undefined4 *)(lVar27 + 0x13d0) = 3;", "*local_c0 = 0;",
+            "*(uint *)(lVar27 + 0x13d0) = param_2;",
+            "*local_c0 = *(uint *)(lVar27 + 0x13d0) < 3;",
+            "*(undefined1 *)(lVar27 + 0x13d5) = param_3;",
+            "*(byte *)(lVar27 + 0x13d6) = param_4 & 1;",
+            "*(int *)(lVar27 + 0x13d8) = iVar13;",
+            "*(int *)(lVar27 + 0x13dc) = DAT_054ee3f8;",
+            "DAT_054ee3f8 = DAT_054ee3f8 + 1;",
+            "FUN_02582400();", "*(int *)(param_1 + 0x9f80)")),
+        (0x02509B80, ("*puVar5 = (int)lVar4;", "puVar5[0x4f4] = 3;",
+            "*(undefined2 *)(puVar5 + 0x4f5) = 0;", "puVar5[0x27e2] = (int)lVar4;",
+            "puVar5 = puVar5 + 0x4fc;", "while (lVar4 != 8);")),
+        (0x0250A000, ("lVar20 = 0x9f88;", "lVar12 = 8;", "lVar20 = lVar20 + 0x13f0;",
+            "lVar10 = lVar10 + 0x13f0;", "while (lVar12 != 0);", "param_1[0x4f4] = 3;")),
+        (0x0250B014, ("FUN_0250a6b0(param_1,param_2,param_3,1);",
+            "lVar6 = param_1 + 0x9f88 + lVar6 * 0x13f0;",
+            "*(undefined4 *)(param_1 + 0x13e4) = *(undefined4 *)(lVar6 + 0x13d8);",
+            "*(undefined4 *)(param_1 + 0x13e8) = *(undefined4 *)(lVar6 + 0x13e0);")),
+        (0x02582400, ("DAT_055021a0 + 0x20", "0x740", "puVar2[7]",
+            "*(uint *)(lVar6 + 0xbc) = (uint)bVar1;"))):
+        assert all(n in pinned_source(address) for n in needles), f"player record fingerprint mismatch: {address:#x}"
+    player_bank_rows = []
+    for i in range(8):
+        player_bank_rows.append({"index":i,"primary_offset":i*0x13f0,
+            "secondary_offset":0x9f88+i*0x13f0,"record_size":0x13f0,
+            "manager_cache_offset":i*4,"manager_action_object_offset":0x20+i*0x740,
+            "runtime_verified":False})
+    assert 8*0x13f0 == 0x9f80
+    player_record_lifecycle_rows = [
+        {"offset":0x13d0,"size":4,"initial_value":"3","meaning":"object_category"},
+        {"offset":0x13d4,"size":1,"initial_value":"0","meaning":"occupied_flag"},
+        {"offset":0x13d5,"size":1,"initial_value":"0","meaning":"object_slot"},
+        {"offset":0x13d6,"size":1,"initial_value":"1","meaning":"secondary_eligibility_flag"},
+        {"offset":0x13d8,"size":4,"initial_value":"0xffffffff","meaning":"four_value_allocation_candidate"},
+        {"offset":0x13dc,"size":4,"initial_value":"0","meaning":"allocation_counter_snapshot"},
+        {"offset":0x13e0,"size":4,"initial_value":"0","meaning":"ordering_index_candidate"},
+        {"offset":0x13e4,"size":4,"initial_value":"unconfirmed","meaning":"restored_secondary_13d8"},
+        {"offset":0x13e8,"size":4,"initial_value":"unconfirmed","meaning":"restored_secondary_13e0"}]
+    for row in player_record_lifecycle_rows:
+        row["runtime_verified"] = False
+    transport.update({"player_bank_rows":player_bank_rows,
+        "player_record_lifecycle_rows":player_record_lifecycle_rows,
+        "player_manager_allocation_bytes":0x432030,
+        "player_manager_constructor_va":"0x02581B00",
+        "player_manager_cache_initialization_bytes":32,
+        "player_manager_cache_initial_word":0xffffffff,
+        "player_record_bank_stride":0x13f0,"player_record_bank_count":2,
+        "player_record_secondary_bank_offset":0x9f88,
+        "player_record_reset_va":"0x02509B80","player_record_snapshot_reset_va":"0x0250A000",
+        "player_record_allocate_va":"0x0250A6B0","player_record_restore_candidate_va":"0x0250B014",
+        "player_action_refresh_va":"0x02582400",
+        "allocation_counter_is_network_id":False,
+        "action_refresh_is_full_mapping_cache_reset_proven":False,
+        "all_mapping_cache_writers_proven":False,
+        "visitor_join_leave_lifecycle_proven":False})
     if len(handler_rows) != 7:
         raise ValueError("handler descriptor count mismatch")
     if len(extension_append_rows) != 7:
@@ -2287,7 +2357,7 @@ def run(root, out):
             raise ValueError("pending alias candidate mismatch")
         pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v40", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v41", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -2515,6 +2585,14 @@ def run(root, out):
         writer = csv.DictWriter(f,fieldnames=list(identity_mapping_rows[0]))
         writer.writeheader()
         writer.writerows(identity_mapping_rows)
+    with (out/"player_record_banks.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f,fieldnames=list(player_bank_rows[0]))
+        writer.writeheader()
+        writer.writerows(player_bank_rows)
+    with (out/"player_record_lifecycle_fields.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f,fieldnames=list(player_record_lifecycle_rows[0]))
+        writer.writeheader()
+        writer.writerows(player_record_lifecycle_rows)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     summary = {"matched_text_bytes": len(code), "targets": len(targets),
                "direct_branch_candidates": sum(map(len, inbound.values())),
