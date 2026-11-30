@@ -298,6 +298,9 @@ TARGETS = {
     0x0029C6B4: "session_index_notification_adapter",
     0x002BA324: "session_index_to_key_query",
     0x00298AF4: "session_global_initialization",
+    0x03889280: "network_event_second_pool_enqueue",
+    0x03889440: "network_event_single_record_copy",
+    0x03889A40: "network_event_third_pool_enqueue",
     0x007F1330: "transfer_small_data_consumer",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
@@ -324,7 +327,7 @@ FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x0251D928, 0x0235AD50, 0x02543394, 0x02543510, 0x0254410C, 0x02543DDC, 0x02544858, 0x0242B478, 0x0242B9E8,
          0x027FA2DC, 0x0277B494, 0x027FB5C0, 0x027FB8E0, 0x02674F70, 0x01AF4104, 0x0369FE54, 0x036A0730, 0x02648C90,
          0x022BAF28, 0x022BBADC, 0x022BB6DC, 0x01392F28, 0x01398524, 0x01395654, 0x013925C4,
-         0x01391D70, 0x013922F4, 0x01392498, 0x0139208C, 0x0139534C, 0x01394080, 0x01393C20, 0x01393458, 0x01394E84, 0x01394338, 0x01391F64, 0x01396898, 0x022C8834, 0x022C89E0, 0x01A4F4BC, 0x026EED64, 0x02581B00, 0x02581A1C, 0x0250A6B0, 0x02509B80, 0x0250A000, 0x0250B014, 0x02582400, 0x00825CA0, 0x00824BE0, 0x00826090, 0x008134E0, 0x00813330, 0x00812DC0, 0x008122F0, 0x01C94F70, 0x01CAB2E0, 0x01DB0670, 0x0387E200, 0x0389DA58, 0x0388AB80, 0x038847A0, 0x0388D4F0, 0x0388DBE0, 0x0388DE70, 0x0388F4F0, 0x0388E130, 0x03894040, 0x038987C0, 0x038930B0, 0x0388EE40, 0x0388EAA0, 0x0388F180, 0x03883BA0, 0x0387EE00, 0x0387E7E0, 0x0387F604, 0x0387EF10, 0x03883970, 0x0389F3B8, 0x0388C7B0, 0x0389F540, 0x0389F100, 0x0389F20C, 0x0388E250, 0x0388F7A0, 0x0388F840, 0x03885A70, 0x0389EC60, 0x03887CA0, 0x03887EC0, 0x038880B0, 0x038882A0, 0x002BA790, 0x0027147C, 0x002753D0, 0x0389FA60, 0x0387C92C, 0x00223668, 0x0029B330, 0x0029BF00, 0x002950B4, 0x002610A0, 0x002B43EC, 0x0029C5B4, 0x002212E4, 0x0029D210, 0x00294D70, 0x0023D010, 0x0023D7EC, 0x002BA788, 0x0026C89C, 0x002B415C, 0x002415C4, 0x0029C204, 0x0387A040, 0x0387A140, 0x0029C25C, 0x0387AC90, 0x0387B7D0, 0x00299698, 0x0029C6B4, 0x002BA324, 0x00298AF4)
+         0x01391D70, 0x013922F4, 0x01392498, 0x0139208C, 0x0139534C, 0x01394080, 0x01393C20, 0x01393458, 0x01394E84, 0x01394338, 0x01391F64, 0x01396898, 0x022C8834, 0x022C89E0, 0x01A4F4BC, 0x026EED64, 0x02581B00, 0x02581A1C, 0x0250A6B0, 0x02509B80, 0x0250A000, 0x0250B014, 0x02582400, 0x00825CA0, 0x00824BE0, 0x00826090, 0x008134E0, 0x00813330, 0x00812DC0, 0x008122F0, 0x01C94F70, 0x01CAB2E0, 0x01DB0670, 0x0387E200, 0x0389DA58, 0x0388AB80, 0x038847A0, 0x0388D4F0, 0x0388DBE0, 0x0388DE70, 0x0388F4F0, 0x0388E130, 0x03894040, 0x038987C0, 0x038930B0, 0x0388EE40, 0x0388EAA0, 0x0388F180, 0x03883BA0, 0x0387EE00, 0x0387E7E0, 0x0387F604, 0x0387EF10, 0x03883970, 0x0389F3B8, 0x0388C7B0, 0x0389F540, 0x0389F100, 0x0389F20C, 0x0388E250, 0x0388F7A0, 0x0388F840, 0x03885A70, 0x0389EC60, 0x03887CA0, 0x03887EC0, 0x038880B0, 0x038882A0, 0x002BA790, 0x0027147C, 0x002753D0, 0x0389FA60, 0x0387C92C, 0x00223668, 0x0029B330, 0x0029BF00, 0x002950B4, 0x002610A0, 0x002B43EC, 0x0029C5B4, 0x002212E4, 0x0029D210, 0x00294D70, 0x0023D010, 0x0023D7EC, 0x002BA788, 0x0026C89C, 0x002B415C, 0x002415C4, 0x0029C204, 0x0387A040, 0x0387A140, 0x0029C25C, 0x0387AC90, 0x0387B7D0, 0x00299698, 0x0029C6B4, 0x002BA324, 0x00298AF4, 0x03889280, 0x03889440, 0x03889A40)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -502,7 +505,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 286 and len(FOCUS) == 272 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 289 and len(FOCUS) == 275 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -3270,8 +3273,28 @@ def run(root, out):
         actual=code[address-BASE-start:address-BASE-start+4].hex()
         assert actual==expected, f"V60 anchor {address:#x}: {actual} != {expected}"
     callback_map_va=0x0419935C
-    callback_map_raw=get_bytes_va(elf,es,base+callback_map_va-BASE,25*4)
-    assert callback_map_raw is not None and len(callback_map_raw)==100
+    # V60 failed because the ELF VA helper returned no 100-byte range.
+    # The pinned decompressed NSO is the authoritative runtime-relative data image.
+    mapper_rows=window(0x0387A140-BASE,0,0x50)
+    mapper_refs=[]
+    for i,ins in enumerate(mapper_rows):
+        word=int.from_bytes(bytes.fromhex(ins["bytes"]),"little")
+        pc=int(ins["rva"],16)
+        for follow in mapper_rows[i+1:i+5]:
+            address=adjacent_address(word,int.from_bytes(bytes.fromhex(follow["bytes"]),"little"),pc)
+            if address is not None:
+                mapper_refs.append({"adrp_va":ins["va"],"add_va":follow["va"],"target_va":va(address)})
+    print("V61 mapper addressing:",json.dumps({"refs":mapper_refs,"instructions":mapper_rows,
+        "elf_base":hex(base),"segments":segments},sort_keys=True))
+    assert any(r["target_va"]=="0x0419935C" for r in mapper_refs), "notification map address not confirmed by mapper instructions"
+    callback_map_rva=callback_map_va-BASE
+    assert any(s["type"]=="rodata" and int(s["va"],16)<=callback_map_rva and
+        callback_map_rva+100<=int(s["va"],16)+s["length"] for s in segments), "notification map outside NSO rodata"
+    callback_map_raw=raw(callback_map_rva,25*4)
+    assert len(callback_map_raw)==100
+    callback_map_elf_raw=get_bytes_va(elf,es,base+callback_map_rva,100)
+    if callback_map_elf_raw is not None:
+        assert callback_map_elf_raw==callback_map_raw, "mapped ELF/NSO notification table mismatch"
     callback_map_values=struct.unpack("<25I",callback_map_raw)
     callback_map_rows=[{"input_notification":i,"mapped_event":v,
         "table_entry_va":va(callback_map_va-BASE+i*4),"runtime_event_semantics_proven":False}
@@ -3312,6 +3335,39 @@ def run(root, out):
         "network_session_callback_runtime_verified":False})
     print("V60 callback mapping:",json.dumps({"table_va":"0x0419935C","values":callback_map_values,
         "sha256":sha(callback_map_raw),"target":"0x0387A140"},sort_keys=True))
+    # V61: source-proven event queue destinations, not inferred airport semantics.
+    for address,needles in (
+        (0x03889280, ("*(int *)(param_1 + 0x140) < *(int *)(param_1 + 0x158)", "*(long *)(param_1 + 0x148) = *plVar8;", "plVar7 = (long *)(param_1 + 0x130);", "*(int *)(param_1 + 0x140) = *(int *)(param_1 + 0x140) + 1;", "plVar8 = (long *)0x0;", "*(undefined4 *)(plVar8 + 3) = *(undefined4 *)(param_2 + 0x18);",)),
+        (0x03889440, ("*(undefined8 *)(param_1 + 0x198) = uVar4;", "*(undefined4 *)(param_1 + 0x1a8) = *(undefined4 *)(param_2 + 0x18);", "*(int *)(param_1 + 0x1c8)",)),
+        (0x03889A40, ("*(int *)(param_1 + 0x170) < *(int *)(param_1 + 0x188)", "*(long *)(param_1 + 0x178) = *plVar8;", "plVar7 = (long *)(param_1 + 0x160);", "*(int *)(param_1 + 0x170) = *(int *)(param_1 + 0x170) + 1;", "plVar8 = (long *)0x0;", "*(undefined4 *)(plVar8 + 3) = *(undefined4 *)(param_2 + 0x18);",)),
+    ):
+        source=pinned_source(address)
+        for needle in needles:
+            assert needle in source, f"V61 source {address:#x}: {needle}"
+    mapped_source=pinned_source(0x0387B7D0)
+    for needle in ("uVar18 = 1;","uVar18 = 3;","FUN_03889a40(uVar15,&local_f8)",
+        "FUN_03889280(uVar15,&local_f8)","FUN_03889440(uVar15,&local_f8)",
+        "local_e0 = CONCAT44(local_e0._4_4_,5)",
+        "*(undefined1 *)(*(long *)(lVar19 + 0x68) + 0x26d) = 0;",
+        "*(undefined8 *)(lVar19 + 8) = uVar15;"):
+        assert needle in mapped_source, f"V61 mapped consumer {needle}"
+    queue_rows=[
+        {"entry_va":"0x03889280","storage":"second pool","list_head":"0x130","count":"0x140","free_head":"0x148","capacity":"0x158","lock":"0x218","record_copy":True,"runtime_verified":False},
+        {"entry_va":"0x03889A40","storage":"third pool","list_head":"0x160","count":"0x170","free_head":"0x178","capacity":"0x188","lock":"0x218","record_copy":True,"runtime_verified":False},
+        {"entry_va":"0x03889440","storage":"single record","list_head":"","count":"","free_head":"","capacity":"","lock":"0x218","record_copy":True,"runtime_verified":False}]
+    early_event_rows=[
+        {"mapped_event":0,"internal_event":"1; optional 5 fanout","condition":"ordinary path; early local-key special path may latch status","destination":"second/third pool or single record"},
+        {"mapped_event":1,"internal_event":"3; optional 5 fanout","condition":"nonlocal key ordinary branch; separate local/status paths","destination":"second/third pool or single record"},
+        {"mapped_event":2,"internal_event":"not established","condition":"conditional status latch or clear Child+26d and refresh Root+60+8","destination":"state update; clear special-record flag"}]
+    for row in early_event_rows: row["runtime_verified"]=False
+    transport.update({"network_session_callback_map_source":"pinned_nso_rodata",
+        "network_session_callback_map_mapper_refs":mapper_refs,
+        "network_session_callback_map_elf_crosscheck_available":callback_map_elf_raw is not None,
+        "network_session_event_queue_rows":queue_rows,
+        "network_session_early_event_rows":early_event_rows,
+        "network_session_queue_overflow_safe_proven":False,
+        "network_session_airport_lifecycle_proven":False})
+    print("V61 queue summary:",json.dumps({"queues":queue_rows,"early_events":early_event_rows},sort_keys=True))
     if len(handler_rows) != 7:
         raise ValueError("handler descriptor count mismatch")
     if len(extension_append_rows) != 7:
@@ -3362,7 +3418,7 @@ def run(root, out):
             raise ValueError("pending alias candidate mismatch")
         pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v60", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v61", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -3739,6 +3795,13 @@ def run(root, out):
         ("network_session_callback_registration.csv",registration_rows),
         ("network_session_callback_map.csv",callback_map_rows),
         ("network_session_mapped_consumer.csv",consumer_rows)):
+        with (out/filename).open("w",encoding="utf-8",newline="") as f:
+            writer=csv.DictWriter(f,fieldnames=list(rows[0]))
+            writer.writeheader()
+            writer.writerows(rows)
+    for filename,rows in (
+        ("network_session_event_queue_layout.csv",queue_rows),
+        ("network_session_early_events.csv",early_event_rows)):
         with (out/filename).open("w",encoding="utf-8",newline="") as f:
             writer=csv.DictWriter(f,fieldnames=list(rows[0]))
             writer.writeheader()
