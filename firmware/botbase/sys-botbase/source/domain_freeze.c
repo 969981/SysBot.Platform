@@ -6,6 +6,7 @@
 #include "runtime.h"
 #include "util.h"
 #include "freeze.h"
+#include "freeze_worker_ownership.h"
 #include "ntp.h"
 #include "transport.h"
 #include "response.h"
@@ -19,6 +20,7 @@ int command_freeze(int argc, char** argv)
         if (argc != 3)
             return 0;
 
+        if(!freeze_worker_legacy_mutation_begin())return 0;
         MetaData meta = getMetaData();
         if (meta.main_nso_base == 0)
         {
@@ -41,6 +43,7 @@ int command_unFreeze(int argc, char** argv)
         if (argc != 2)
             return 0;
 
+        if(!freeze_worker_legacy_mutation_begin())return 0;
         u64 offset = parseStringToInt(argv[1]);
         removeFromFreezeMap(offset);
     return 0;
@@ -59,22 +62,23 @@ int command_freezeClear(int argc, char** argv)
 {
     (void)argc; (void)argv;
 
+        if(!freeze_worker_legacy_mutation_begin())return 0;
         clearFreezes();
         freeze_worker_clear_fault();
-        freeze_thr_state = Idle;
+        freeze_worker_after_clear();
     return 0;
 }
 
 int command_freezePause(int argc, char** argv)
 {
     (void)argc; (void)argv;
-freeze_thr_state = Pause;
+    if(freeze_worker_legacy_mutation_begin())freeze_worker_pause();
     return 0;
 }
 
 int command_freezeUnpause(int argc, char** argv)
 {
     (void)argc; (void)argv;
-if(freeze_worker_can_resume()) freeze_thr_state = Active;
+    if(freeze_worker_legacy_mutation_begin())freeze_worker_resume();
     return 0;
 }

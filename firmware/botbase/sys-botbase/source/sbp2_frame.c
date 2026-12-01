@@ -58,6 +58,10 @@ bool sbp2_known_command(uint16_t command)
         case SBP2_CMD_READ_POINTER_BATCH:
         case SBP2_CMD_WRITE_MEMORY:
         case SBP2_CMD_WRITE_BATCH:
+        case SBP2_CMD_FREEZE_IDENTITY:
+        case SBP2_CMD_FREEZE_OWNERSHIP:
+        case SBP2_CMD_FREEZE_MAP_V2:
+        case SBP2_CMD_GET_FREEZE_READBACK:
             return true;
         default: return false;
     }

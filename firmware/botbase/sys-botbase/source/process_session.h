@@ -22,5 +22,11 @@ bool process_session_current(const ProcessSession* session);
 bool process_session_read(void* context,uint64_t address,void* output,size_t length);
 bool process_session_read_checked(void* context,uint64_t address,void* output,size_t length);
 bool process_session_write(void* context,uint64_t address,const uint8_t* data,size_t length);
+/* Optional caller-owned counters; no global profiling and no changed write policy.
+ * SVC success is not independent memory readback. */
+typedef struct {
+    uint64_t guard_checks,guard_rejected,guard_ns,svc_calls,svc_failed,svc_ns,bytes_attempted,bytes_svc_success;
+} ProcessWriteProfile;
+bool process_session_write_profiled(ProcessSession* session,uint64_t address,const uint8_t* data,size_t length,ProcessWriteProfile* profile);
 void process_session_end(ProcessSession* session);
 #endif

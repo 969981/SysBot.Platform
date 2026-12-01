@@ -1,0 +1,113 @@
+name: Freeze native SDK wire integration
+on:
+  push:
+    branches: [main, 'feat/freeze-runtime-profile']
+    paths: ['firmware/botbase/**','src/SysBot.Base/**','src/SysBot.ACNH.Adapter/**','benchmarks/FreezeWireIntegration/**','.github/workflows/freeze-wire-integration.yml','protocol/**']
+  pull_request:
+    branches: [main]
+    paths: ['firmware/botbase/**','src/SysBot.Base/**','src/SysBot.ACNH.Adapter/**','benchmarks/FreezeWireIntegration/**','.github/workflows/freeze-wire-integration.yml','protocol/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: 10.0.x
+      - name: Build actual C Worker and wire bridge
+        run: |
+          s=firmware/botbase/sys-botbase/source
+          cc -O2 -std=c11 -Wall -Wextra -Werror -pthread -shared -fPIC -I firmware/botbase/tests/native_access_mock -I "$s" firmware/botbase/tests/freeze_host/freeze_wire_bridge.c "$s"/{worker_freeze,process_session,freeze,freeze_map_v2,freeze_map_v2_dispatch,sbp2_frame,sbp2_session,request_runtime,request_scheduler,memory_plan,wire,performance_metrics}.c -o "$RUNNER_TEMP/libfreeze_wire_bridge.so"
+      - name: Modern SDK TCP and USB native backend integration
+        run: |
+          export LD_LIBRARY_PATH="$RUNNER_TEMP:${LD_LIBRARY_PATH:-}"
+          mkdir -p artifacts/freeze-wire
+          dotnet run --project benchmarks/FreezeWireIntegration -c Release -- artifacts/freeze-wire/report.json
+          git rev-parse HEAD > artifacts/freeze-wire/commit.txt
+          python3 - <<'PY'
+          import json,hashlib,pathlib
+          r=json.load(open('artifacts/freeze-wire/report.json'))
+          assert r['hardware_verified'] is False and r['production_transport_loop_verified'] is False
+          assert r['assembly_sha256']==hashlib.sha256(pathlib.Path('benchmarks/FreezeWireIntegration/bin/Release/net10.0/SysBot.Base.dll').read_bytes()).hexdigest().upper()
+          assert len(r['rows'])==3 and {x['channel'] for x in r['rows']}=={'tcp','usb','cross'}
+          for x in r['rows']:
+              assert x['verified'] and x['map_bytes']==344064 and x['chunks']==84
+              assert x['channel_switches']==(3 if x['channel']=='cross' else 0)
+              assert (x['commit_count'],x['acquire_count'],x['release_count'],x['lost_ack_count'],x['readback_failure_writes'])==(1,2,2,3,1)
+          assert len(r['airport_rows'])==7
+          expected={'success':(True,1,1,'Released'),'observation-limit':(False,1,0,'OwnedPaused'),
+                    'scene-disconnect':(False,1,0,'OwnedPaused'),'acquire-ack-loss':(False,0,0,'Uncertain'),
+                    'release-ack-loss':(False,1,1,'Uncertain'),'readback-fault':(False,1,1,'Released'),
+                    'cancel':(False,1,0,'OwnedPaused')}
+          for x in r['airport_rows']:
+              assert x['verified'] and x['commit_count']==x['acquire_count']==1
+              assert (x['ready'],x['motion'],x['release_count'],x['persisted_state'])==expected.pop(x['scenario'])
+              assert x['resumed_proofs']==int(x['ready'])
+          assert not expected
+          assert r['schema']==11 and len(r['airport_session_rows'])==3
+          expected={'success':(True,False,1,'Released'),'wrong-anchor':(False,False,0,'OwnedPaused'),'hid-ack-loss':(False,True,0,'OwnedPaused')}
+          for x in r['airport_session_rows']:
+              assert x['verified'] and x['jpeg_decoded'] and x['neutral'] and x['commit_count']==x['acquire_count']==x['motion_count']==1
+              assert x['checkpoint']=='MutationInFlight'
+              assert (x['ready'],x['unknown'],x['release_count'],x['freeze_state'])==expected.pop(x['scenario'])
+          assert not expected
+          assert len(r['dodo_rows'])==5
+          expected={1:('Match','Active',True),2:('Mismatch','Active',False),3:('Changed','Active',False),4:('Unknown','Inactive',False),5:('Unknown','Unknown',False)}
+          for x in r['dodo_rows']:
+              assert x['verified'] and x['unresolved_blocked'] and x['mutations']==0 and x['recovery_attempts']==1
+              assert x['online_reads']==3 and x['code_reads']==(0 if x['scenario']==4 else 2)
+              assert (x['code_evidence'],x['online'],x['session_verified'])==expected.pop(x['scenario'])
+          assert not expected
+          assert len(r['orville_rows'])==6
+          expected={1:(1,True,False,3,2),2:(0,False,False,0,0),3:(1,True,True,3,2),4:(1,False,False,3,2),5:(1,True,False,6,4),6:(1,True,False,9,6)}
+          for x in r['orville_rows']:
+              assert x['verified'] and x['neutral'] and x['guard_blocked'] and x['memory_writes']==0
+              assert (x['motion_count'],x['session_verified'],x['ack_lost'],x['online_reads'],x['code_reads'])==expected.pop(x['scenario'])
+              assert (x['publications'],x['receipt_queries'],x['publication_ack_lost'])==(int(x['scenario']>=5),int(x['scenario']==6),x['scenario']==6)
+          assert not expected
+          assert len(r['visitor_rows'])==3
+          expected={1:('DepartureObserved',10,15,30,20),2:('ReconciliationRequired',10,15,30,20),3:('ReconciliationRequired',2,3,3,2)}
+          for x in r['visitor_rows']:
+              assert x['verified'] and x['order_unchanged'] and x['memory_writes']==x['hid_sequences']==0
+              assert (x['phase'],x['roster_reads'],x['scene_reads'],x['online_reads'],x['code_reads'])==expected.pop(x['scenario'])
+          assert not expected
+          assert len(r['tracked_visitor_rows'])==3
+          expected={1:('DepartureObserved','DeliveryCommitted',5,10),2:('ReconciliationRequired','DeliveryInProgress',1,2),3:('ReconciliationRequired','DeliveryInProgress',1,2)}
+          for x in r['tracked_visitor_rows']:
+              assert x['verified'] and x['ordinary_advance_blocked'] and x['memory_writes']==x['hid_sequences']==0
+              assert (x['phase'],x['checkpoint'],x['observations'],x['roster_reads'])==expected.pop(x['scenario'])
+          assert not expected
+          assert len(r['drop_snapshot_rows'])==3
+          expected={1:('ReturnedToBaseline',True,6,6),2:('Unknown',False,2,2),3:('Unknown',False,2,2)}
+          for x in r['drop_snapshot_rows']:
+              assert x['verified'] and x['memory_writes']==x['hid_sequences']==0 and x['completion_blocked']
+              assert x['field_bytes']==344064 and not x['collection_proven']
+              assert x['freeze_attribution']==('IdleAtSamples' if x['scenario']==1 else 'Unresolved')
+              assert (x['field_evidence'],x['inventory_restored'],x['field_reads'],x['inventory_reads'])==expected.pop(x['scenario'])
+          assert not expected
+          assert len(r['arrival_rows'])==3
+          expected={1:'ConsistentArrival',2:'StaleOrMismatched',3:'StaleOrMismatched'}
+          for x in r['arrival_rows']:
+              assert x['verified'] and x['order_unchanged'] and x['memory_writes']==x['hid_sequences']==0
+              assert x['arrival_reads']==x['network_reads']==4 and x['roster_reads']==10
+              assert x['association']==expected.pop(x['scenario'])
+          assert not expected
+          assert len(r['freeze_interference_rows'])==2
+          expected={4:('Active','Unknown',0,0),5:('Other','ExactPlannedPlacement',1,1)}
+          for x in r['freeze_interference_rows']:
+              assert x['verified'] and x['worker_restored'] and x['completion_blocked'] and x['reopen_blocked']
+              assert not x['collection_proven'] and x['freeze_attribution']=='FreezeMayAffectField'
+              assert x['fixture_changes']==1 and x['worker_writes_after_change']>0 and x['hid_sequences']==0
+              assert x['field_reads']==x['inventory_reads']==4 and x['drop_phase']=='DropPending' and x['visitor_phase']=='ReconciliationRequired'
+              assert (x['freeze_before'],x['placement_evidence'],x['acquires'],x['releases'])==expected.pop(x['scenario'])
+          assert not expected
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: freeze-native-wire-${{ github.sha }}
+          path: artifacts/freeze-wire/

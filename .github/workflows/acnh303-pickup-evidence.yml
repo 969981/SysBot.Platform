@@ -1,0 +1,760 @@
+name: ACNH 3.0.3 native pickup evidence
+on:
+  push:
+    branches: [feat/freeze-runtime-profile]
+    paths:
+      - 'research/acnh303_pickup_xrefs.py'
+      - '.github/workflows/acnh303-pickup-evidence.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  static-evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: 969981/ACNH_Resources
+          ref: 6cd2e7bb29635493683c3f41d4051fad9d3eaa22
+          path: source-acnh
+          persist-credentials: false
+          filter: blob:none
+          lfs: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /Scripts/
+            /UnPack/1/Bcsv/PlayerStateParam.csv
+            /UnPack/1/Bcsv/PlayerStateParam.json
+            /e10617820db06889e1638499478da0de_NCA/1/Bcsv/PlayerStateParam.bcsv
+            /e10617820db06889e1638499478da0de_NCA/0/main
+            /e10617820db06889e1638499478da0de_NCA/0/main.elf
+            /derived/3.0.3/ghidra12.2/c/2d/02582d8c.c
+            /derived/3.0.3/ghidra12.2/c/33/02583354.c
+            /derived/3.0.3/ghidra12.2/c/3a/02673a50.c
+            /derived/3.0.3/ghidra12.2/c/3d/02673de0.c
+            /derived/3.0.3/ghidra12.2/c/44/02674420.c
+            /derived/3.0.3/ghidra12.2/c/6a/01dd6ab0.c
+            /derived/3.0.3/ghidra12.2/c/73/01de7320.c
+            /derived/3.0.3/ghidra12.2/c/f0/0255f070.c
+            /derived/3.0.3/ghidra12.2/c/f2/0255f270.c
+            /derived/3.0.3/ghidra12.2/c/f4/0255f470.c
+            /derived/3.0.3/ghidra12.2/c/ff/0255ff38.c
+            /derived/3.0.3/ghidra12.2/c/01/02560138.c
+            /derived/3.0.3/ghidra12.2/c/b9/01d4b980.c
+            /derived/3.0.3/ghidra12.2/c/39/01c939d8.c
+            /derived/3.0.3/ghidra12.2/c/3b/01c93ba0.c
+            /derived/3.0.3/ghidra12.2/c/45/01c94580.c
+            /derived/3.0.3/ghidra12.2/c/f1/01e2f188.c
+            /derived/3.0.3/ghidra12.2/c/82/02068208.c
+            /derived/3.0.3/ghidra12.2/c/81/0218818c.c
+            /derived/3.0.3/ghidra12.2/c/d6/02a2d67c.c
+            /derived/3.0.3/ghidra12.2/c/91/006f91cc.c
+            /derived/3.0.3/ghidra12.2/c/2a/009c2a9c.c
+            /derived/3.0.3/ghidra12.2/c/4b/01ca4b40.c
+            /derived/3.0.3/ghidra12.2/c/50/01c950bc.c
+            /derived/3.0.3/ghidra12.2/c/89/00ad8904.c
+            /derived/3.0.3/ghidra12.2/c/90/01189040.c
+            /derived/3.0.3/ghidra12.2/c/a8/018da87c.c
+            /derived/3.0.3/ghidra12.2/c/6c/013d6cd0.c
+            /derived/3.0.3/ghidra12.2/c/54/02935420.c
+            /derived/3.0.3/ghidra12.2/c/8a/013d8a60.c
+            /derived/3.0.3/ghidra12.2/c/63/013d6300.c
+            /derived/3.0.3/ghidra12.2/c/1a/02971a60.c
+            /derived/3.0.3/ghidra12.2/c/77/029377c0.c
+            /derived/3.0.3/ghidra12.2/c/58/01d75860.c
+            /derived/3.0.3/ghidra12.2/c/c4/01dbc4e8.c
+            /derived/3.0.3/ghidra12.2/c/3f/01d73fa0.c
+            /derived/3.0.3/ghidra12.2/c/46/01d7462c.c
+            /derived/3.0.3/ghidra12.2/c/24/01d72444.c
+            /derived/3.0.3/ghidra12.2/c/2a/008a2ab8.c
+            /derived/3.0.3/ghidra12.2/c/5c/01d75c4c.c
+            /derived/3.0.3/ghidra12.2/c/26/014b26a4.c
+            /derived/3.0.3/ghidra12.2/c/47/01d74708.c
+            /derived/3.0.3/ghidra12.2/c/25/01d7251c.c
+            /derived/3.0.3/ghidra12.2/c/2b/008a2b90.c
+            /derived/3.0.3/ghidra12.2/c/ca/01dbcaf0.c
+            /derived/3.0.3/ghidra12.2/c/f8/01daf8e0.c
+            /derived/3.0.3/ghidra12.2/c/57/01d7574c.c
+            /derived/3.0.3/ghidra12.2/c/56/01d75684.c
+            /derived/3.0.3/ghidra12.2/c/2f/008a2fc8.c
+            /derived/3.0.3/ghidra12.2/c/ba/01d4bab8.c
+            /derived/3.0.3/ghidra12.2/c/85/020d85d4.c
+            /derived/3.0.3/ghidra12.2/c/ff/01d7ffb0.c
+            /derived/3.0.3/ghidra12.2/c/4e/01d74e20.c
+            /derived/3.0.3/ghidra12.2/c/c1/007ec1a0.c
+            /derived/3.0.3/ghidra12.2/c/11/007f11c4.c
+            /derived/3.0.3/ghidra12.2/c/f1/007ef180.c
+            /derived/3.0.3/ghidra12.2/c/16/027c1640.c
+            /derived/3.0.3/ghidra12.2/c/1b/027c1b80.c
+            /derived/3.0.3/ghidra12.2/c/49/007e4920.c
+            /derived/3.0.3/ghidra12.2/c/e1/0264e170.c
+            /derived/3.0.3/ghidra12.2/c/e8/0264e8e0.c
+            /derived/3.0.3/ghidra12.2/c/6e/00706e58.c
+            /derived/3.0.3/ghidra12.2/c/4b/007e4bb0.c
+            /derived/3.0.3/ghidra12.2/c/10/02561080.c
+            /derived/3.0.3/ghidra12.2/c/03/02560374.c
+            /derived/3.0.3/ghidra12.2/c/96/02559600.c
+            /derived/3.0.3/ghidra12.2/c/72/02377260.c
+            /derived/3.0.3/ghidra12.2/c/b0/0235b0e0.c
+            /derived/3.0.3/ghidra12.2/c/91/02559100.c
+            /derived/3.0.3/ghidra12.2/c/d9/0251d928.c
+            /derived/3.0.3/ghidra12.2/c/ad/0235ad50.c
+            /derived/3.0.3/ghidra12.2/c/33/02543394.c
+            /derived/3.0.3/ghidra12.2/c/35/02543510.c
+            /derived/3.0.3/ghidra12.2/c/41/0254410c.c
+            /derived/3.0.3/ghidra12.2/c/3d/02543ddc.c
+            /derived/3.0.3/ghidra12.2/c/48/02544858.c
+            /derived/3.0.3/ghidra12.2/c/b4/0242b478.c
+            /derived/3.0.3/ghidra12.2/c/b9/0242b9e8.c
+            /derived/3.0.3/ghidra12.2/c/a2/027fa2dc.c
+            /derived/3.0.3/ghidra12.2/c/b4/0277b494.c
+            /derived/3.0.3/ghidra12.2/c/b5/027fb5c0.c
+            /derived/3.0.3/ghidra12.2/c/b8/027fb8e0.c
+            /derived/3.0.3/ghidra12.2/c/4f/02674f70.c
+            /derived/3.0.3/ghidra12.2/c/41/01af4104.c
+            /derived/3.0.3/ghidra12.2/c/aa/027faa50.c
+            /derived/3.0.3/ghidra12.2/c/fe/0369fe54.c
+            /derived/3.0.3/ghidra12.2/c/07/036a0730.c
+            /derived/3.0.3/ghidra12.2/c/8c/02648c90.c
+            /derived/3.0.3/ghidra12.2/c/af/022baf28.c
+            /derived/3.0.3/ghidra12.2/c/ba/022bbadc.c
+            /derived/3.0.3/ghidra12.2/c/b6/022bb6dc.c
+            /derived/3.0.3/ghidra12.2/c/2f/01392f28.c
+            /derived/3.0.3/ghidra12.2/c/85/01398524.c
+            /derived/3.0.3/ghidra12.2/c/56/01395654.c
+            /derived/3.0.3/ghidra12.2/c/25/013925c4.c
+            /derived/3.0.3/ghidra12.2/c/1d/01391d70.c
+            /derived/3.0.3/ghidra12.2/c/22/013922f4.c
+            /derived/3.0.3/ghidra12.2/c/24/01392498.c
+            /derived/3.0.3/ghidra12.2/c/20/0139208c.c
+            /derived/3.0.3/ghidra12.2/c/53/0139534c.c
+            /derived/3.0.3/ghidra12.2/c/40/01394080.c
+            /derived/3.0.3/ghidra12.2/c/3c/01393c20.c
+            /derived/3.0.3/ghidra12.2/c/34/01393458.c
+            /derived/3.0.3/ghidra12.2/c/4e/01394e84.c
+            /derived/3.0.3/ghidra12.2/c/43/01394338.c
+            /derived/3.0.3/ghidra12.2/c/1f/01391f64.c
+            /derived/3.0.3/ghidra12.2/c/68/01396898.c
+            /derived/3.0.3/ghidra12.2/c/88/022c8834.c
+            /derived/3.0.3/ghidra12.2/c/89/022c89e0.c
+            /derived/3.0.3/ghidra12.2/c/f4/01a4f4bc.c
+            /derived/3.0.3/ghidra12.2/c/ed/026eed64.c
+            /derived/3.0.3/ghidra12.2/c/1b/02581b00.c
+            /derived/3.0.3/ghidra12.2/c/1a/02581a1c.c
+            /derived/3.0.3/ghidra12.2/c/a6/0250a6b0.c
+            /derived/3.0.3/ghidra12.2/c/9b/02509b80.c
+            /derived/3.0.3/ghidra12.2/c/a0/0250a000.c
+            /derived/3.0.3/ghidra12.2/c/b0/0250b014.c
+            /derived/3.0.3/ghidra12.2/c/24/02582400.c
+            /derived/3.0.3/ghidra12.2/c/5c/00825ca0.c
+            /derived/3.0.3/ghidra12.2/c/4b/00824be0.c
+            /derived/3.0.3/ghidra12.2/c/60/00826090.c
+            /derived/3.0.3/ghidra12.2/c/34/008134e0.c
+            /derived/3.0.3/ghidra12.2/c/33/00813330.c
+            /derived/3.0.3/ghidra12.2/c/2d/00812dc0.c
+            /derived/3.0.3/ghidra12.2/c/22/008122f0.c
+            /derived/3.0.3/ghidra12.2/c/4f/01c94f70.c
+            /derived/3.0.3/ghidra12.2/c/b2/01cab2e0.c
+            /derived/3.0.3/ghidra12.2/c/06/01db0670.c
+            /derived/3.0.3/ghidra12.2/c/e2/0387e200.c
+            /derived/3.0.3/ghidra12.2/c/da/0389da58.c
+            /derived/3.0.3/ghidra12.2/c/ab/0388ab80.c
+            /derived/3.0.3/ghidra12.2/c/47/038847a0.c
+            /derived/3.0.3/ghidra12.2/c/d4/0388d4f0.c
+            /derived/3.0.3/ghidra12.2/c/db/0388dbe0.c
+            /derived/3.0.3/ghidra12.2/c/de/0388de70.c
+            /derived/3.0.3/ghidra12.2/c/f4/0388f4f0.c
+            /derived/3.0.3/ghidra12.2/c/e1/0388e130.c
+            /derived/3.0.3/ghidra12.2/c/40/03894040.c
+            /derived/3.0.3/ghidra12.2/c/87/038987c0.c
+            /derived/3.0.3/ghidra12.2/c/30/038930b0.c
+            /derived/3.0.3/ghidra12.2/c/ee/0388ee40.c
+            /derived/3.0.3/ghidra12.2/c/ea/0388eaa0.c
+            /derived/3.0.3/ghidra12.2/c/f1/0388f180.c
+            /derived/3.0.3/ghidra12.2/c/3b/03883ba0.c
+            /derived/3.0.3/ghidra12.2/c/39/03883970.c
+            /derived/3.0.3/ghidra12.2/c/5a/03885a70.c
+            /derived/3.0.3/ghidra12.2/c/a7/002ba790.c
+            /derived/3.0.3/ghidra12.2/c/14/0027147c.c
+            /derived/3.0.3/ghidra12.2/c/53/002753d0.c
+            /derived/3.0.3/ghidra12.2/c/fa/0389fa60.c
+            /derived/3.0.3/ghidra12.2/c/36/00223668.c
+            /derived/3.0.3/ghidra12.2/c/b3/0029b330.c
+            /derived/3.0.3/ghidra12.2/c/bf/0029bf00.c
+            /derived/3.0.3/ghidra12.2/c/50/002950b4.c
+            /derived/3.0.3/ghidra12.2/c/10/002610a0.c
+            /derived/3.0.3/ghidra12.2/c/43/002b43ec.c
+            /derived/3.0.3/ghidra12.2/c/c5/0029c5b4.c
+            /derived/3.0.3/ghidra12.2/c/12/002212e4.c
+            /derived/3.0.3/ghidra12.2/c/d2/0029d210.c
+            /derived/3.0.3/ghidra12.2/c/4d/00294d70.c
+            /derived/3.0.3/ghidra12.2/c/d0/0023d010.c
+            /derived/3.0.3/ghidra12.2/c/d7/0023d7ec.c
+            /derived/3.0.3/ghidra12.2/c/a7/002ba788.c
+            /derived/3.0.3/ghidra12.2/c/c8/0026c89c.c
+            /derived/3.0.3/ghidra12.2/c/41/002b415c.c
+            /derived/3.0.3/ghidra12.2/c/15/002415c4.c
+            /derived/3.0.3/ghidra12.2/c/c2/0029c204.c
+            /derived/3.0.3/ghidra12.2/c/a0/0387a040.c
+            /derived/3.0.3/ghidra12.2/c/a1/0387a140.c
+            /derived/3.0.3/ghidra12.2/c/c2/0029c25c.c
+            /derived/3.0.3/ghidra12.2/c/ac/0387ac90.c
+            /derived/3.0.3/ghidra12.2/c/b7/0387b7d0.c
+            /derived/3.0.3/ghidra12.2/c/96/00299698.c
+            /derived/3.0.3/ghidra12.2/c/c6/0029c6b4.c
+            /derived/3.0.3/ghidra12.2/c/a3/002ba324.c
+            /derived/3.0.3/ghidra12.2/c/8a/00298af4.c
+            /derived/3.0.3/ghidra12.2/c/92/03889280.c
+            /derived/3.0.3/ghidra12.2/c/94/03889440.c
+            /derived/3.0.3/ghidra12.2/c/9a/03889a40.c
+            /derived/3.0.3/ghidra12.2/c/f3/0389f3b8.c
+            /derived/3.0.3/ghidra12.2/c/c7/0388c7b0.c
+            /derived/3.0.3/ghidra12.2/c/f1/0389f100.c
+            /derived/3.0.3/ghidra12.2/c/17/007f1730.c
+            /derived/3.0.3/ghidra12.2/c/13/007f1330.c
+            /derived/3.0.3/ghidra12.2/c/c9/01c9c910.c
+            /derived/3.0.3/ghidra12.2/c/cc/01c9cc70.c
+            /derived/3.0.3/ghidra12.2/c/38/01c93860.c
+            /derived/3.0.3/ghidra12.2/c/a8/01c8a820.c
+            /derived/3.0.3/ghidra12.2/c/aa/01c8aa20.c
+            /derived/3.0.3/ghidra12.2/c/ad/01c8ad50.c
+            /derived/3.0.3/ghidra12.2/c/4e/01c94e4c.c
+            /derived/3.0.3/ghidra12.2/c/fc/01dafcb0.c
+            /derived/3.0.3/ghidra12.2/c/fe/01dafe10.c
+            /derived/3.0.3/ghidra12.2/c/19/01db1970.c
+            /derived/3.0.3/ghidra12.2/c/bc/01cabc80.c
+            /derived/3.0.3/ghidra12.2/c/be/01cabe80.c
+            /derived/3.0.3/ghidra12.2/c/85/025585cc.c
+            /derived/3.0.3/ghidra12.2/c/88/02558820.c
+            /derived/3.0.3/ghidra12.2/c/1b/01db1bd0.c
+            /derived/3.0.3/ghidra12.2/c/b7/01cab720.c
+            /derived/3.0.3/ghidra12.2/c/b9/01cab920.c
+            /derived/3.0.3/ghidra12.2/c/f8/01d7f8f4.c
+            /derived/3.0.3/ghidra12.2/c/70/02327084.c
+            /derived/3.0.3/ghidra12.2/c/6c/02326c70.c
+            /derived/3.0.3/ghidra12.2/c/1d/01db1df0.c
+            /derived/3.0.3/ghidra12.2/c/8c/02558ce0.c
+            /derived/3.0.3/ghidra12.2/c/cb/0236cba0.c
+            /derived/3.0.3/ghidra12.2/c/ed/0231eddc.c
+            /derived/3.0.3/ghidra12.2/c/73/023273f8.c
+            /derived/3.0.3/ghidra12.2/c/b6/0264b650.c
+            /derived/3.0.3/ghidra12.2/c/dd/0242dd78.c
+            /derived/3.0.3/ghidra12.2/c/de/0242dea0.c
+            /derived/3.0.3/ghidra12.2/c/ed/0242ed14.c
+            /derived/3.0.3/ghidra12.2/c/d8/0242d8bc.c
+            /derived/3.0.3/ghidra12.2/c/93/02559330.c
+            /derived/3.0.3/ghidra12.2/c/66/02306630.c
+            /derived/3.0.3/ghidra12.2/c/70/02387054.c
+            /derived/3.0.3/ghidra12.2/c/b2/03ebb268.c
+            /derived/3.0.3/ghidra12.2/c/b1/03ebb114.c
+            /derived/3.0.3/ghidra12.2/c/ae/03ebae78.c
+            /derived/3.0.3/ghidra12.2/c/b1/03ebb160.c
+            /derived/3.0.3/ghidra12.2/c/af/03ebaf40.c
+            /derived/3.0.3/ghidra12.2/c/27/02372704.c
+            /derived/3.0.3/ghidra12.2/c/28/02372864.c
+            /derived/3.0.3/ghidra12.2/c/2b/022c2b40.c
+            /derived/3.0.3/ghidra12.2/c/2c/022c2cd0.c
+            /derived/3.0.3/ghidra12.2/c/67/022c6780.c
+            /derived/3.0.3/ghidra12.2/c/6a/022c6a80.c
+            /derived/3.0.3/ghidra12.2/c/b0/022ab010.c
+            /derived/3.0.3/ghidra12.2/c/50/022c5084.c
+            /derived/3.0.3/ghidra12.2/c/52/022c5210.c
+            /derived/3.0.3/ghidra12.2/c/42/022c4210.c
+            /derived/3.0.3/ghidra12.2/c/04/022c04e0.c
+            /derived/3.0.3/ghidra12.2/c/03/022c0370.c
+            /derived/3.0.3/ghidra12.2/c/a4/0122a4e0.c
+            /derived/3.0.3/ghidra12.2/c/8b/02328b10.c
+            /derived/3.0.3/ghidra12.2/c/6f/02546f34.c
+            /derived/3.0.3/ghidra12.2/c/4e/02374e74.c
+            /derived/3.0.3/ghidra12.2/c/35/011f3520.c
+            /derived/3.0.3/ghidra12.2/c/0c/01a50cb0.c
+            /derived/3.0.3/ghidra12.2/c/38/011f3880.c
+            /derived/3.0.3/ghidra12.2/c/1a/022c1a90.c
+            /derived/3.0.3/ghidra12.2/c/06/022c0670.c
+            /derived/3.0.3/ghidra12.2/c/e2/0242e2cc.c
+            /derived/3.0.3/ghidra12.2/c/09/01a50970.c
+            /derived/3.0.3/ghidra12.2/c/2a/02582a24.c
+            /derived/3.0.3/ghidra12.2/c/30/025830c0.c
+            /derived/3.0.3/ghidra12.2/c/9d/02669de0.c
+            /derived/3.0.3/ghidra12.2/c/9c/02669cc0.c
+            /derived/3.0.3/ghidra12.2/c/ec/026eec4c.c
+            /derived/3.0.3/ghidra12.2/c/2f/02582fe0.c
+            /derived/3.0.3/ghidra12.2/c/b3/0250b360.c
+            /derived/3.0.3/ghidra12.2/c/da/0277da10.c
+            /derived/3.0.3/ghidra12.2/c/9b/02649bf0.c
+            /derived/3.0.3/ghidra12.2/c/5a/012e5af4.c
+            /derived/3.0.3/ghidra12.2/c/5e/012e5e20.c
+            /derived/3.0.3/ghidra12.2/c/52/012e5290.c
+            /derived/3.0.3/ghidra12.2/c/58/012e5870.c
+            /derived/3.0.3/ghidra12.2/c/61/012e6150.c
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install lz4==4.4.4 capstone==5.0.6
+      - run: python research/acnh303_pickup_xrefs.py --selftest
+      - run: python research/acnh303_pickup_xrefs.py --root source-acnh --out artifacts/acnh303-pickup
+      - name: Require pinned decompiler anchors
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          import hashlib
+          report = json.loads(Path('artifacts/acnh303-pickup/pickup_xrefs.json').read_text())
+          refs = {row['va']: row for row in report['decompiler_refs']}
+          required = {'0x02582D8C', '0x02583354', '0x02673A50', '0x02673DE0', '0x02674420', '0x02582A24', '0x025830C0', '0x02669DE0', '0x02669CC0', '0x026EEC4C', '0x02582FE0', '0x0250B360', '0x0277DA10', '0x02649BF0', '0x012E5AF4', '0x012E5E20', '0x012E5290', '0x012E5870', '0x012E6150', '0x011F3520', '0x01A50CB0', '0x011F3880', '0x022C1A90', '0x022C0670', '0x0242E2CC', '0x01A50970', '0x022C04E0', '0x022C0370', '0x0122A4E0', '0x02328B10', '0x02546F34', '0x02374E74', '0x022C2B40', '0x022C2CD0', '0x022C6780', '0x022C6A80', '0x022AB010', '0x022C5084', '0x022C5210', '0x022C4210', '0x02372704', '0x02372864', '0x03EBB160', '0x03EBAF40', '0x02387054', '0x03EBB268', '0x03EBB114', '0x03EBAE78', '0x0242DD78', '0x0242DEA0', '0x0242ED14', '0x0242D8BC', '0x02559330', '0x02306630', '0x02327084', '0x02326C70', '0x01DB1DF0', '0x02558CE0', '0x0236CBA0', '0x0231EDDC', '0x023273F8', '0x0264B650', '0x025585CC', '0x02558820', '0x01DB1BD0', '0x01CAB720', '0x01CAB920', '0x01D7F8F4', '0x01DAFCB0', '0x01DAFE10', '0x01DB1970', '0x01CABC80', '0x01CABE80', '0x01C9C910', '0x01C9CC70', '0x01C93860', '0x01C8A820', '0x01C8AA20', '0x01C8AD50', '0x01C94E4C', '0x01DD6AB0', '0x01DE7320', '0x0255F070', '0x0255F270', '0x0255F470', '0x0255FF38', '0x02560138', '0x01D4B980', '0x01C939D8', '0x01C93BA0', '0x01C94580', '0x01E2F188', '0x02068208', '0x0218818C', '0x02A2D67C', '0x006F91CC', '0x009C2A9C', '0x01CA4B40', '0x01C950BC', '0x00AD8904', '0x01189040', '0x018DA87C', '0x013D6CD0', '0x02935420', '0x013D8A60', '0x013D6300', '0x02971A60', '0x029377C0', '0x01D75860', '0x01DBC4E8', '0x01D73FA0', '0x01D7462C', '0x01D72444', '0x008A2AB8', '0x01D75C4C', '0x014B26A4', '0x01D74708', '0x01D7251C', '0x008A2B90', '0x01DBCAF0', '0x01DAF8E0', '0x01D7574C', '0x01D75684', '0x008A2FC8', '0x01D4BAB8', '0x020D85D4', '0x01D7FFB0', '0x01D74E20', '0x007EC1A0', '0x007F11C4', '0x007EF180', '0x007F1730', '0x007F1330', '0x027C1640', '0x027C1B80', '0x007E4920', '0x0264E170', '0x0264E8E0', '0x00706E58', '0x007E4BB0', '0x02561080', '0x02560374', '0x02559600', '0x02377260', '0x0235B0E0', '0x02559100', '0x0251D928', '0x0235AD50', '0x02543394', '0x02543510', '0x0254410C', '0x02543DDC', '0x02544858', '0x0242B478', '0x0242B9E8', '0x027FA2DC', '0x0277B494', '0x027FB5C0', '0x027FB8E0', '0x02674F70', '0x01AF4104', '0x027FAA50', '0x0369FE54', '0x036A0730', '0x02648C90', '0x022BAF28', '0x022BBADC', '0x022BB6DC', '0x01392F28', '0x01398524', '0x01395654', '0x013925C4', '0x01391D70', '0x013922F4', '0x01392498', '0x0139208C', '0x0139534C', '0x01394080', '0x01393C20', '0x01393458', '0x01394E84', '0x01394338', '0x01391F64', '0x01396898', '0x022C8834', '0x022C89E0', '0x01A4F4BC', '0x026EED64', '0x02581B00', '0x02581A1C', '0x0250A6B0', '0x02509B80', '0x0250A000', '0x0250B014', '0x02582400', '0x00825CA0', '0x00824BE0', '0x00826090', '0x008134E0', '0x00813330', '0x00812DC0', '0x008122F0', '0x01C94F70', '0x01CAB2E0', '0x01DB0670', '0x0387E200', '0x0389DA58', '0x0388AB80', '0x038847A0', '0x0388D4F0', '0x0388DBE0', '0x0388DE70', '0x0388F4F0', '0x0388E130', '0x03894040', '0x038987C0', '0x038930B0', '0x0388EE40', '0x0388EAA0', '0x0388F180', '0x03883BA0', '0x03883970', '0x0389F3B8', '0x0388C7B0', '0x0389F100', '0x03885A70', '0x002BA790', '0x0027147C', '0x002753D0', '0x0389FA60', '0x00223668', '0x0029B330', '0x0029BF00', '0x002950B4', '0x002610A0', '0x002B43EC', '0x0029C5B4', '0x002212E4', '0x0029D210', '0x00294D70', '0x0023D010', '0x0023D7EC', '0x002BA788', '0x0026C89C', '0x002B415C', '0x002415C4', '0x0029C204', '0x0387A040', '0x0387A140', '0x0029C25C', '0x0387AC90', '0x0387B7D0', '0x00299698', '0x0029C6B4', '0x002BA324', '0x00298AF4', '0x03889280', '0x03889440', '0x03889A40'}
+          assert report['schema'] == 'acnh303-pickup-xrefs-v63'
+          assert len(report['targets']) == 294 and len(report['focus']) == 280
+          assert report['known_direct_edges_verified'] == 68
+          assert report['pickup_post_call_branch_verified'] is True
+          assert len(report['caller_windows']) == 10
+          assert report['field_dispatch_sites_verified'] == 8
+          assert report['actor_instruction_anchors_verified'] == 7
+          assert report['field_record_producer_proven'] is False
+          assert report['actor_copy_sites_verified'] == 4
+          assert report['state_table']['complete_writers_proven'] is False
+          assert report['indirect_dispatch_proven'] is False
+          assert len(report['setter_call_evidence']) == 16
+          assert report['registration_anchors_verified'] == 15
+          assert report['registration_address_store_proven'] is True
+          assert [row['id'] for row in report['player_action_registry']] == list(range(329))
+          assert report['player_action_registry'][0x24]['callback_20'] == '0x0239324C'
+          assert len(report['player_action_adapter_slots']) == 3
+          assert report['player_action_adapter_phase_mapping_proven_static'] is True
+          assert sum(x['body_bytes_verified'] for x in report['player_action_adapter_slots']) == 132
+          assert report['controller_phase_anchors_verified'] == 6
+          assert len(report['pickup_phase_windows']) == 12
+          assert report['pickup_flag_evidence']['anchors_verified'] == 18
+          assert report['pickup_flag_evidence']['local_update_clear_before_insert'] is True
+          assert report['pickup_flag_evidence']['exit_tests_same_bit'] is True
+          assert report['pickup_flag_evidence']['mutual_exclusion_globally_proven'] is False
+          assert report['action_message_enqueue_not_delivery'] is True
+          assert len(report['enqueue_callsite_classification']['rows']) == 588
+          assert report['enqueue_callsite_classification']['unresolved'] == 39
+          assert report['enqueue_callsite_classification']['complete_dataflow_proven'] is False
+          assert report['send_queue_drain_proven'] is False
+          assert report['message_handler_evidence']['direct_edges_verified'] == 10
+          assert report['net_init_evidence']['pointer_init_anchors_verified'] == 3
+          assert report['net_init_evidence']['registry_consumer_anchors_verified'] == 8
+          assert report['net_init_evidence']['identity_object_size_source_bytes'] == 0x230
+          assert report['net_init_evidence']['registry_registration_proven'] is False
+          assert report['registry_prefix_evidence']['registration_anchors_verified'] == 12
+          assert len(report['registry_prefix_evidence']['prefix_rows']) == 277
+          prefix = report['registry_prefix_evidence']['prefix_rows']
+          for kind, count in [('fixed', 157), ('variable', 120)]:
+              assert [r['id_candidate'] for r in prefix if r['registry'] == kind] == list(range(count))
+          assert len(report['registry_prefix_evidence']['relative_rows']) == 39
+          assert all(r['absolute_id'] is None for r in report['registry_prefix_evidence']['relative_rows'])
+          assert len(report['registry_prefix_evidence']['dynamic_owner_rows']) == 5
+          assert all(r['registration_time_count'] is None for r in report['registry_prefix_evidence']['dynamic_owner_rows'])
+          assert len(report['registry_prefix_evidence']['variable_extension_seed_objects']) == 6
+          assert report['registry_prefix_evidence']['extension_list_complete_proven'] is False
+          vtables = report['registry_prefix_evidence']['variable_extension_vtable_rows']
+          assert len(vtables) == 6
+          assert len({r['owner'] for r in vtables}) == 6
+          assert all(int(r['slot_va'], 16) == int(r['vptr_va'], 16) + 0x10 for r in vtables)
+          assert all(not r['runtime_verified'] and not r['complete_callback_behavior_proven'] for r in vtables)
+          assert all((r['callback_va'] is not None) == r['target_in_text'] for r in vtables)
+          assert Path('artifacts/acnh303-pickup/message_registry_extension_vtables.csv').is_file()
+          assert [r['callback_va'] for r in vtables] == ["0x01D74274","0x01D74470","0x01D730C4","0x008A3684","0x01D75E08","0x014B2964"]
+          assert [r['body_bytes_verified'] for r in vtables] == [44, 4, 44, 128, 44, 44]
+          assert [r['capacity_limited_append_max'] for r in vtables] == [1, 0, 1, 3, 1, 1]
+          appended = report['registry_prefix_evidence']['variable_extension_append_rows']
+          assert len(appended) == 7
+          assert all(r['absolute_id'] is None and r['requires_free_capacity'] and not r['runtime_verified'] for r in appended)
+          assert report['registry_prefix_evidence']['variable_extension_live_count_proven'] is False
+          assert Path('artifacts/acnh303-pickup/message_registry_extension_append_candidates.csv').is_file()
+          handlers = report['registry_prefix_evidence']['registered_handler_descriptors']
+          assert len(handlers) == 7
+          assert [r['internal_callback_va'] for r in handlers] == ['0x01D740A8','0x01D72780','0x008A2DD0','0x008A2FC8','0x008A31D0','0x01D75DB4','0x014B280C']
+          assert all(not r['internal_callback_dispatch_proven'] and not r['runtime_verified'] for r in handlers)
+          assert all(int(r['receive_slot']['slot_va'],16) == int(r['primary_vptr_va'],16)+8 for r in handlers if r['receive_slot'])
+          fixed = report['registry_prefix_evidence']['fixed_extension_list_evidence']
+          assert [r['vtable_offset'] for r in fixed['consumers']] == [0x18,0x20,0x40]
+          assert not fixed['constructor_proven'] and not fixed['members_proven']
+          assert Path('artifacts/acnh303-pickup/message_registry_handler_descriptors.csv').is_file()
+          secondaries = report['registry_prefix_evidence']['registered_handler_secondary_rows']
+          assert len(secondaries) == 7
+          assert [r['receive_va'] for r in secondaries] == ['0x008A4ABC']*5 + ['0x01D75E94','0x014B2A04']
+          assert [r['exact_length_guard'] for r in secondaries] == [None]*5 + [4, 0x2b0]
+          assert report['registry_prefix_evidence']['receive_unique_body_bytes_verified'] == 240
+          assert all(not r['internal_callback_dispatch_proven'] and not r['runtime_verified'] for r in secondaries)
+          assert fixed['shared_global_storage_proven_static'] is True
+          assert len(fixed['shared_seed_slot_candidates']) == 18
+          assert all(not r['complete_callback_behavior_proven'] and not r['runtime_verified'] for r in fixed['shared_seed_slot_candidates'])
+          assert Path('artifacts/acnh303-pickup/message_registry_secondary_dispatch_candidates.csv').is_file()
+          assert Path('artifacts/acnh303-pickup/message_registry_shared_list_slots.csv').is_file()
+          adapters = report['registry_prefix_evidence']['registered_handler_member_adapter_rows']
+          assert len(adapters) == 7
+          assert report['registry_prefix_evidence']['member_adapter_unique_bytes_verified'] == 320
+          assert all(r['body_bytes_verified'] == 64 and not r['runtime_verified'] for r in adapters)
+          assert len(fixed['shared_behavior_rows']) == 18
+          assert sum(r['classification'] == 'no_op' for r in fixed['shared_behavior_rows']) == 15
+          assert all(r['classification'] == 'no_op' for r in fixed['shared_behavior_rows'] if r['vtable_offset'] == 0x18)
+          assert fixed['known_seed_fixed_append_max'] == 0
+          assert fixed['other_registry_single_append']['capacity_limited_append_max'] == 1
+          assert Path('artifacts/acnh303-pickup/message_registry_member_adapters.csv').is_file()
+          third = report['registry_prefix_evidence']['third_registry_evidence']
+          assert third['initial_capacity'] == 48 and third['initial_count'] == 0
+          assert third['large_body_bytes_verified'] == 508
+          assert len(third['prefix_rows']) == 32 and len(third['extension_rows']) == 13
+          assert sum(r['object_expression'] is None for r in third['prefix_rows']) == 8
+          assert sum(r['object_expression'] is None for r in third['extension_rows']) == 4
+          assert len(third['large_owner_layout_rows']) == 8
+          assert third['source_channel_two_link_proven'] and not third['runtime_registry_count_proven']
+          assert Path('artifacts/acnh303-pickup/message_registry_third_prefix.csv').is_file()
+          assert Path('artifacts/acnh303-pickup/message_registry_third_extension.csv').is_file()
+          assert third['registry_global_pointer']['target_va'] == '0x05372688'
+          business = third['transfer_business_rows']
+          assert len(business) == 2
+          assert [r['wrapper_va'] for r in business] == ['0x01D7FA80', '0x01D7FA98']
+          assert [r['wrapper_body_bytes_verified'] for r in business] == [24,32]
+          assert all(r['context_pointer_offset'] == 0x48 and not r['runtime_verified'] for r in business)
+          assert all(r['context_owner_offset'] == 0x18+i*0x908 for i,r in enumerate(third['large_owner_layout_rows']))
+          assert third['other_seed_transfer_descriptor']['buffer_bytes'] == 0x77d0
+          assert not third['other_seed_transfer_descriptor']['internal_callback_dispatch_proven']
+          assert third['transfer_identifier_queue']['identifier_slots'] == 5
+          assert not third['transfer_identifier_queue']['receive_to_queue_proven']
+          assert Path('artifacts/acnh303-pickup/message_registry_transfer_business.csv').is_file()
+          dispatch = third['embedded_business_dispatch']
+          assert dispatch['wrapper_body_bytes_verified'] == 196
+          assert [r['data_size_source'] for r in dispatch['data_rows']] == [0x2a8, 0x8a8]
+          assert [r['consumer_va'] for r in dispatch['data_rows']] == ['0x007F1330', '0x007F1730']
+          assert dispatch['identifier_reset_proven_static'] and not dispatch['receive_to_pickup_proven']
+          assert third['other_seed_transfer_descriptor']['begin_no_op_proven_static']
+          assert third['other_seed_transfer_descriptor']['complete_embedded_adapter_offset'] == 0x48
+          assert Path('artifacts/acnh303-pickup/message_registry_transfer_data_consumers.csv').is_file()
+          design = third['my_design_semantic_evidence']
+          assert design['enum_values'] == list(range(32))
+          assert [(r['size'],r['pixel_offset'],r['sheet_count'],r['sheet_bytes']) for r in design['rows']] == [(0x2a8,0xa5,1,0x200),(0x8a8,0xa5,4,0x200)]
+          assert all(not r['pickup_primary_candidate'] and not r['runtime_verified'] for r in design['rows'])
+          assert not design['other_channel_two_payloads_excluded']
+          assert Path('artifacts/acnh303-pickup/message_registry_my_design_formats.csv').is_file()
+          action = report['registry_prefix_evidence']['action_message_registration']
+          assert len(action['descriptor_rows']) == 18 and len(action['sender_rows']) == 9
+          assert [r['id_candidate'] for r in action['descriptor_rows']] == list(range(11,19))+list(range(23,33))
+          assert all(r['initial_id'] == -1 and not r['runtime_verified'] for r in action['descriptor_rows'])
+          assert all(r['payload_size'] == 0x80 and not r['runtime_verified'] for r in action['sender_rows'])
+          assert not action['complete_receive_to_pickup_proven'] and not action['runtime_ids_proven']
+          assert Path('artifacts/acnh303-pickup/message_registry_action_descriptors.csv').is_file()
+          assert Path('artifacts/acnh303-pickup/message_registry_action_sender_candidates.csv').is_file()
+          assert [r['id_candidate'] for r in action['sender_rows']] == [27]+list(range(11,19))
+          assert len(action['receiver_rows']) == 18
+          assert action['unique_receiver_adapter_bytes_verified'] == 416
+          assert [r['local_exact_length_guard'] for r in action['receiver_rows']] == [128]*8+[None]*10
+          assert action['pickup_cache_call_source_confirmed'] and not action['cache_update_is_unique_pickup_proof']
+          assert not action['subtype_callback_boundary_proven']
+          assert len(action['payload_fields']) == 14
+          assert all(not r['pickup_success_semantics_proven'] for r in action['payload_fields'])
+          assert Path('artifacts/acnh303-pickup/message_registry_action_receivers.csv').is_file()
+          assert Path('artifacts/acnh303-pickup/message_registry_action_payload_fields.csv').is_file()
+          jumps = action['subtype_jump_table_rows']
+          assert len(jumps) == 10 and [r['id_candidate'] for r in jumps] == list(range(23,33))
+          assert jumps[4]['branch_entry_va'] == '0x02560A18'
+          assert jumps[4]['direct_consumer_candidate'] == '0x02558820'
+          assert all(not r['runtime_verified'] and not r['pickup_semantics_proven'] for r in jumps)
+          assert action['snapshot_resource_lookup']['resource_index_exclusive_upper_bound'] == 329
+          assert Path('artifacts/acnh303-pickup/message_registry_action_subtype_jumps.csv').is_file()
+          state = action['state_param_crosscheck']
+          assert state['row_count'] == 329 and state['callback_slot_count'] == 987
+          assert state['all_names_match'] and not state['runtime_verified'] and not state['collection_success_proven']
+          assert [r['id'] for r in state['pickup_named_states']] == [34,35,36,37,168,195,196,197,312]
+          assert Path('artifacts/acnh303-pickup/player_state_param_crosscheck.csv').is_file()
+          life = action['pickup_lifecycle_evidence']
+          assert len(life['rows']) == 6
+          assert life['inventory_success_callback_guarded_by_insert_result']
+          assert life['demo_update_exit_ignore_insert_return_source']
+          assert life['flag_16E483F0_set_state_ids'] == [52]
+          assert not life['runtime_verified'] and not life['collection_success_proven']
+          assert Path('artifacts/acnh303-pickup/player_pickup_lifecycle_evidence.csv').is_file()
+          inv = action['inventory_insert_evidence']
+          assert inv['capacity_by_grade'] == {'0':20,'1':30,'2':40}
+          assert inv['item_stride'] == 8 and inv['empty_item_id'] == 0xfffe
+          assert len(inv['layout_rows']) == 7
+          assert inv['partial_write_before_final_result_possible_static']
+          assert not inv['failure_implies_no_mutation'] and not inv['preflight_failure_is_terminal']
+          assert not inv['runtime_verified'] and not inv['collection_success_proven']
+          assert Path('artifacts/acnh303-pickup/player_inventory_layout_evidence.csv').is_file()
+          separation = action['acquisition_field_separation']
+          assert len(separation['rows']) == 11
+          assert separation['field_remove_type'] == 1 and separation['grid_write_bytes'] == 8
+          assert separation['field_type_one_can_replace_after_remove']
+          assert not separation['joint_order_proven'] and not separation['collection_success_proven']
+          assert all(not r['returns_receipt'] and not r['runtime_verified'] for r in separation['rows'])
+          assert Path('artifacts/acnh303-pickup/player_acquisition_field_paths.csv').is_file()
+          producer = action['field_producer_evidence']
+          assert len(producer['field_rows']) == 8
+          assert len(producer['scene_dispatch_callsites']) == 8
+          assert producer['registry_id_candidate'] == 108
+          assert producer['record_copy_size'] == 36
+          assert not producer['runtime_message_id_proven'] and not producer['same_record_to_receive_proven']
+          assert not producer['network_identity_proven'] and not producer['collection_success_proven']
+          assert Path('artifacts/acnh303-pickup/player_field_record_producer.csv').is_file()
+          transport = producer['descriptor_evidence']
+          assert transport['object_va'] == '0x051A9940' and transport['initial_message_id'] == -1
+          assert transport['member_callback_pointer']['target_in_text']
+          assert len(transport['slot_rows']) == 13
+          assert transport['local_slot_stride'] == 0x518
+          assert transport['selector_one_payload_object_offset'] == 0x78 and transport['selector_zero_payload_object_offset'] == 0x58
+          assert not transport['exact_wire_length_proven'] and transport['receive_to_local_dispatch_proven']
+          assert transport['receive_chain_source_static_only']
+          assert transport['receiver_chain'] == ['0x008A4ABC','0x01392968','0x013922F4']
+          assert transport['receiver_adapter_bytes_verified'] == 112
+          assert len(transport['action_slot_initialization_rows']) == 6
+          assert not transport['actual_message_object_assignment_proven']
+          assert Path('artifacts/acnh303-pickup/player_field_action_slot_initialization.csv').is_file()
+          assert transport['selector_zero_callback_body_bytes_verified'] == 228
+          assert len(transport['selector_zero_callback_dispatch_rows']) == 14
+          assert len(transport['action_slot_binding_rows']) == 3 and transport['action_slot_binding_source_confirmed']
+          assert len(transport['action_slot_state_rows']) == 6
+          assert not transport['concrete_message_types_proven'] and not transport['all_non_null_writers_proven']
+          assert Path('artifacts/acnh303-pickup/player_field_action_slot_bindings.csv').is_file()
+          assert Path('artifacts/acnh303-pickup/player_field_action_callback_dispatch.csv').is_file()
+          assert transport['callback_nonnull_target_count'] == 13 and transport['callback_companion_words_all_zero']
+          assert len(transport['group_zero_type_rows']) == 17
+          assert transport['factory_allocation_call_count'] == 30 and transport['factory_binding_call_count'] == 46
+          assert len(transport['factory_direct_call_rows']) == 76
+          assert not transport['group_zero_runtime_selection_proven'] and transport['group_zero_exact_wire_length_proven']
+          assert transport['group_zero_wire_accessor_bytes_verified'] == 48
+          assert [r['wire_size'] for r in transport['group_zero_wire_rows']] == [48,40]
+          assert [r['business_pointer_wire_offset'] for r in transport['group_zero_wire_rows']] == [8,4]
+          assert len(transport['field_handler_dispatch_rows']) == 5
+          assert not transport['group_zero_full_serialization_schema_proven']
+          assert Path('artifacts/acnh303-pickup/player_field_group_zero_wire_layout.csv').is_file()
+          assert Path('artifacts/acnh303-pickup/player_field_handler_dispatch.csv').is_file()
+          assert transport['field_switch_count'] == 3 and len(transport['field_switch_rows']) == 68
+          assert transport['field_switch_bytes_verified'] == 136
+          assert transport['type_one_direct_remove_target'] == '0x01A50CB0'
+          assert transport['common_dispatch_mask_types'] == [2,4,5,6,35]
+          assert not transport['type_one_common_mask_allows']
+          assert transport['field_record_layout_bytes'] == 36
+          assert not transport['field_record_semantics_complete'] and not transport['type_one_runtime_execution_proven']
+          assert Path('artifacts/acnh303-pickup/player_field_type_switches.csv').is_file()
+          assert Path('artifacts/acnh303-pickup/player_field_record_layout.csv').is_file()
+          assert len(transport['coordinate_aux_rows']) == 8
+          assert transport['coordinate_ack_clears_active_bit_only'] and not transport['coordinate_ack_is_inventory_receipt']
+          assert len(transport['identity_mapping_rows']) == 11
+          assert transport['session_to_record_source_confirmed'] and transport['record_to_object_source_confirmed']
+          assert not transport['network_id_to_actor_runtime_proven'] and not transport['stable_recipient_identity_proven']
+          assert Path('artifacts/acnh303-pickup/player_field_coordinate_aux_records.csv').is_file()
+          assert Path('artifacts/acnh303-pickup/player_field_session_object_mapping.csv').is_file()
+          assert len(transport['player_bank_rows']) == 8 and transport['player_record_bank_count'] == 2
+          assert transport['player_record_secondary_bank_offset'] == 0x9f88
+          assert transport['player_manager_cache_initialization_bytes'] == 32
+          assert len(transport['player_record_lifecycle_rows']) == 9
+          assert not transport['all_mapping_cache_writers_proven'] and not transport['visitor_join_leave_lifecycle_proven']
+          assert Path('artifacts/acnh303-pickup/player_record_banks.csv').is_file()
+          assert Path('artifacts/acnh303-pickup/player_record_lifecycle_fields.csv').is_file()
+          assert len(transport['subplayer_lifecycle_rows']) == 7
+          assert transport['snapshot_restore_has_subplayer_consumer']
+          assert transport['subplayer_join_event_source'] == 'sys_join_sub_player'
+          assert not transport['subplayer_lifecycle_is_remote_visitor_proof']
+          assert not transport['allocation_counter_all_writers_proven']
+          assert Path('artifacts/acnh303-pickup/player_subplayer_lifecycle.csv').is_file()
+          assert len(transport['activity_stat_rows']) == 6
+          assert transport['activity_time_divisor'] == 1000000000
+          assert transport['tracked_qword_is_activity_seconds'] and not transport['tracked_qword_is_network_id']
+          assert not transport['stable_recipient_identity_proven']
+          assert Path('artifacts/acnh303-pickup/player_activity_stat_fields.csv').is_file()
+          assert len(transport['network_member_rows']) == 8 and len(transport['network_group_rows']) == 5
+          assert transport['session_member_stride'] == 0x80 and transport['peer_record_stride'] == 0x20
+          assert transport['peer_group_mask_static_source_confirmed']
+          assert not transport['peer_group_key_is_stable_network_id_proven']
+          assert not transport['session_member_constructor_proven'] and not transport['session_mapping_all_writers_proven']
+          assert Path('artifacts/acnh303-pickup/player_network_member_layout.csv').is_file()
+          assert Path('artifacts/acnh303-pickup/player_network_group_paths.csv').is_file()
+          assert len(transport['network_root_rows']) == 5 and len(transport['network_tuple_rows']) == 5
+          assert transport['network_root_68_initial_null'] and not transport['network_child_130_target_proven']
+          assert transport['network_tuple_replace_source_confirmed'] and transport['network_group_key_can_be_replaced']
+          assert not transport['network_group_key_origin_proven'] and not transport['stable_recipient_identity_proven']
+          assert Path('artifacts/acnh303-pickup/player_network_root_children.csv').is_file()
+          assert Path('artifacts/acnh303-pickup/player_network_tuple_lifecycle.csv').is_file()
+          assert transport['network_member_rebuild_source_confirmed'] and transport['network_member_group_companion_b_confirmed']
+          assert len(transport['network_member_rebuild_rows']) == 10
+          assert all(not r['runtime_verified'] for r in transport['network_member_rebuild_rows'])
+          assert not transport['network_root_68_nonnull_writer_proven'] and not transport['network_live_join_leave_proven']
+          assert Path('artifacts/acnh303-pickup/player_network_member_rebuild.csv').is_file()
+          assert transport['network_member_group_remove_source_confirmed'] and transport['network_member_eligibility_source_confirmed']
+          assert transport['network_member_callback_reset_source_confirmed'] and transport['network_member_ordinal_tuple_check_source_confirmed']
+          assert len(transport['network_member_cleanup_rows']) == 10
+          assert all(not r['runtime_verified'] for r in transport['network_member_cleanup_rows'])
+          assert not transport['network_child_1f0_target_proven'] and not transport['network_cleanup_callback_targets_proven']
+          assert not transport['network_airport_leave_event_proven']
+          assert Path('artifacts/acnh303-pickup/player_network_member_cleanup.csv').is_file()
+          assert len(transport['network_member_state_rows']) == 10
+          assert all(not r['runtime_verified'] for r in transport['network_member_state_rows'])
+          assert transport['network_member_state_inherit_source_confirmed'] and transport['network_member_slot_swap_source_confirmed']
+          assert transport['network_member_readiness_begin_source_confirmed'] and transport['network_member_state_fanout_source_confirmed']
+          assert not transport['network_root_scan_complete_proven'] and not transport['network_member_state_airport_semantics_proven']
+          assert transport['network_root_refs']
+          assert transport['network_root_publication_instruction_verified'] and transport['network_root_initial_68_pair_clear_verified']
+          assert transport['network_root_pointer_relocation_verified']
+          assert len(transport['network_root_vtable_prefix_rows']) == 64
+          assert not transport['network_root_vtable_extent_proven']
+          assert all(not r['register_provenance_proven'] for r in transport['network_root_method_store_candidates'])
+          assert transport['network_root_bind_candidate_instruction_verified']
+          assert transport['network_root_previous_three_candidates_disproved']
+          assert {r['root_offset'] for r in transport['network_root_factory_correction_rows']} == {'0x30','0x60','0x80'}
+          assert transport['network_child_base_constructor_source_confirmed']
+          assert len(transport['network_child_pool_rows']) == 3
+          assert all(r['record_stride'] == 0x78 and not r['runtime_role_proven'] for r in transport['network_child_pool_rows'])
+          assert not transport['network_child_pool_size_input_role_proven']
+          assert transport['network_root_child_publication_static_verified']
+          assert transport['network_root_child_publication_site_va'] == '0x0387F464'
+          assert transport['network_child_final_vptr_install_static_verified']
+          assert len(transport['network_child_final_slot_rows']) == 15
+          assert not transport['network_child_final_slot_runtime_verified']
+          assert transport['network_child_final_dispatch_static_verified']
+          assert transport['network_member_manager_factory_static_verified']
+          assert transport['network_member_manager_vptr_va'] == '0x04B61EB8'
+          assert len(transport['network_member_manager_layout_rows']) == 14
+          assert len(transport['network_member_manager_slot_prefix']) == 10
+          assert len(transport['network_final_ordinal_rows']) == 5
+          assert not transport['network_member_manager_runtime_verified']
+          assert transport['network_child_fourth_pool_consumer_source_confirmed']
+          assert transport['network_member_manager_publication_instruction_verified']
+          assert len(transport['network_event_dispatch_rows']) == 16
+          assert len(transport['network_event_slot_prefix']) == 15
+          assert len(transport['network_manager_query_rows']) == 3
+          assert not transport['network_member_initial_key_producer_proven']
+          assert transport['network_event_slots_static_verified']
+          assert transport['network_member_record_writes_static_verified']
+          assert len(transport['network_member_record_write_rows']) == 9
+          assert len(transport['network_event_manager_state_dispatch_rows']) == 3
+          assert len(transport['network_child_key_source_rows']) == 4
+          assert not transport['network_key_generation_algorithm_proven']
+          assert transport['network_root60_final_vptr_static_verified']
+          assert transport['network_root60_final_vptr_va'] == '0x04B604E0'
+          assert len(transport['network_root60_slot_prefix']) == 21
+          assert transport['network_root60_key_slot']['target_in_text']
+          assert transport['network_identity_accessor_static_verified']
+          assert len(transport['network_identity_chain_rows']) == 6
+          assert len(transport['network_identity_consumer_rows']) == 3
+          assert not transport['network_identity_record_writer_proven']
+          assert not transport['network_identity_persistent_player_id_proven']
+          assert transport['network_root60_key_getter_static_verified']
+          assert transport['network_root60_key_pair_source_writer_confirmed']
+          assert not transport['network_root60_original_key_generator_proven']
+          assert transport['network_root60_writer_sites_static_verified']
+          assert transport['network_session_notification_source_verified']
+          assert len(transport['network_session_notification_rows']) == 7
+          assert len(transport['network_descriptor_propagation_rows']) == 7
+          assert len(transport['network_session_notification_windows']) == 6
+          assert transport['network_session_callback_registration_proven']
+          assert transport['network_session_callback_static_target_va'] == '0x0387A140'
+          assert transport['network_session_callback_static_context'] == 0
+          assert len(transport['network_session_callback_registration_rows']) == 9
+          assert len(transport['network_session_callback_map_rows']) == 26
+          assert len(transport['network_session_mapped_consumer_rows']) == 6
+          assert not transport['network_session_callback_runtime_verified']
+          assert transport['network_session_callback_map_source'] == 'pinned_nso_rodata'
+          assert any(r['target_va']=='0x0419935C' for r in transport['network_session_callback_map_mapper_refs'])
+          assert len(transport['network_session_event_queue_rows']) == 3
+          assert len(transport['network_session_early_event_rows']) == 3
+          assert not transport['network_session_queue_overflow_safe_proven']
+          assert not transport['network_session_airport_lifecycle_proven']
+          assert transport['network_session_callback_map_values_static_verified']
+          assert [r['mapped_event'] for r in transport['network_session_callback_map_rows'][:25]] == [0,1,2,10,2,10,10,10,10,10,10,4,5,4,5,4,5,6,7,6,7,10,10,10,9]
+          assert len(transport['network_session_pool_drain_rows']) == 3
+          assert transport['network_session_second_pool_recycle_static_verified']
+          assert transport['network_session_full_pool_null_path_static_verified']
+          assert not transport['network_session_queue_overflow_runtime_verified']
+          assert len(transport['network_internal_event_handler_rows']) == 5
+          assert len(transport['network_internal_event_handler_windows']) == 5
+          assert len(transport['network_session_pool_recycle_site_rows']) == 4
+          assert transport['network_session_all_three_pool_recycle_sites_static_verified']
+          assert transport['network_internal_event_state2_branch_static_verified']
+          assert transport['network_internal_event_local_state6_branch_static_verified']
+          assert not transport['network_internal_event_airport_semantics_proven']
+          for filename in ('network_internal_event_handler_branches.csv','network_session_pool_recycle_sites.csv'):
+              assert Path('artifacts/acnh303-pickup',filename).is_file()
+          for filename in ('network_session_pool_drain.csv','network_session_pool_drain_store_candidates.csv'):
+              assert Path('artifacts/acnh303-pickup',filename).is_file()
+          for filename in ('network_session_event_queue_layout.csv','network_session_early_events.csv'):
+              assert Path('artifacts/acnh303-pickup',filename).is_file()
+          for filename in ('network_session_callback_registration.csv','network_session_callback_map.csv','network_session_mapped_consumer.csv'):
+              assert Path('artifacts/acnh303-pickup',filename).is_file()
+          assert not transport['network_descriptor_initial_key_proven']
+          assert not transport['network_session_event_runtime_verified']
+          for filename in ('network_session_notification_rows.csv','network_descriptor_propagation.csv'):
+              assert Path('artifacts/acnh303-pickup',filename).is_file()
+          assert len(transport['network_root60_return_rows']) == 3
+          assert len(transport['network_root60_writer_rows']) == 3
+          assert len(transport['network_root60_lookup_rows']) == 3
+          for filename in ('network_root60_key_return_paths.csv','network_root60_key_writers.csv','network_root60_key_lookup_chain.csv'):
+              assert Path('artifacts/acnh303-pickup',filename).is_file()
+          for filename in ('network_root60_slot_prefix.csv','network_identity_chain.csv','network_identity_consumers.csv'):
+              assert Path('artifacts/acnh303-pickup',filename).is_file()
+          for filename in ('network_member_record_writes.csv','network_event_manager_state_dispatch.csv','network_child_key_sources.csv'):
+              assert Path('artifacts/acnh303-pickup',filename).is_file()
+          assert not transport['network_airport_event_type_mapping_proven']
+          assert all(not r['runtime_event_semantics_proven'] for r in transport['network_event_dispatch_rows'])
+          for filename in ('network_event_dispatch_slots.csv','network_event_slot_prefix.csv','network_manager_query_roles.csv'):
+              assert Path('artifacts/acnh303-pickup',filename).is_file()
+          for filename in ('network_member_manager_layout.csv','network_member_manager_slot_prefix.csv','network_final_ordinal_lookup.csv'):
+              assert Path('artifacts/acnh303-pickup',filename).is_file()
+          assert len(transport['network_child_intermediate_semantics']) == 4
+          assert len(transport['network_child_pool_corrected_rows']) == 3
+          assert len(transport['network_child_other_allocations']) == 2
+          for filename in ('network_child_final_vtable_slots.csv','network_child_pool_corrected_layout.csv','network_child_other_allocations.csv','network_child_intermediate_semantics.csv'):
+              assert Path('artifacts/acnh303-pickup',filename).is_file()
+          assert Path('artifacts/acnh303-pickup/network_child_pool_layout.csv').is_file()
+          assert not transport['network_child_runtime_vptr_proven']
+          assert len(transport['network_child_slot_candidates']) in (13,26)
+          for filename in ('network_root_factory_corrections.csv','network_child_publication_candidates.csv','network_child_vtable_slot_candidates.csv'):
+              assert Path('artifacts/acnh303-pickup',filename).is_file()
+          assert not transport['network_root_bind_value_proven_nonnull'] and not transport['network_root_bind_value_proven_constructor']
+          assert len(transport['network_root_lifecycle_sites']) == 3
+          assert all(not r['runtime_verified'] for r in transport['network_root_lifecycle_sites'])
+          assert transport['network_root_register_definition_candidates']
+          assert all(not r['register_provenance_proven'] for r in transport['network_root_register_definition_candidates'])
+          assert {r['entry_va'] for r in transport['network_root_lifecycle_sites']} <= {r['entry_va'] for r in report['focus']}
+          for filename in ('network_root_lifecycle_sites.csv','network_root_register_definition_candidates.csv','network_root_lifecycle_direct_callee_candidates.csv'):
+              assert Path('artifacts/acnh303-pickup',filename).is_file()
+          for filename in ('network_root_vtable_prefix_candidates.csv','network_root_method_68_store_candidates.csv'):
+              assert Path('artifacts/acnh303-pickup',filename).is_file()
+          assert all(not r['register_provenance_proven'] for r in transport['network_root_refs'] + transport['network_root_store_candidates'])
+          for filename in ('player_network_member_state.csv','network_root_reference_candidates.csv','network_root_68_store_candidates.csv'):
+              assert Path('artifacts/acnh303-pickup',filename).is_file()
+          assert Path('artifacts/acnh303-pickup/player_field_group_zero_virtual_slots.csv').is_file()
+          assert Path('artifacts/acnh303-pickup/player_field_factory_callsites.csv').is_file()
+          assert not transport['runtime_verified'] and not transport['collection_success_proven']
+          assert Path('artifacts/acnh303-pickup/message_registry_field_transport_slots.csv').is_file()
+          assert report['peer_mismatch_predicate_source_confirmed'] is True
+          assert len(report['pending_alias_candidates']) == 2
+          assert all(not r['object_alias_proven'] for r in report['pending_alias_candidates'])
+          assert report['pending_flag_writers_complete'] is False
+          assert Path('artifacts/acnh303-pickup/message_registry_relative_candidates.csv').is_file()
+          assert report['registry_prefix_evidence']['complete_registry_proven'] is False
+          assert report['peer_update_commit_source_confirmed'] is True
+          assert report['peer_identity_lifecycle_runtime_verified'] is False
+          assert Path('artifacts/acnh303-pickup/message_registry_prefix_candidates.csv').is_file()
+          assert report['net_init_evidence']['peer_tuple_write_lifecycle_proven'] is False
+          assert len(report['message_handler_evidence']['caller_windows']) == 10
+          assert report['message_handler_evidence']['identity_table_pointer_writers_complete'] is False
+          assert report['message_handler_evidence']['same_enqueue_buffer_proven'] is False
+          assert report['message_handler_evidence']['network_delivery_proven'] is False
+          assert report['receive_to_action_message_proven'] is False
+          assert Path('artifacts/acnh303-pickup/enqueue_callsite_candidates.csv').is_file()
+          assert all(x['name_string_candidates'] and x['callback_address_matches'] == 3 for x in report['player_action_registry'])
+          assert Path('artifacts/acnh303-pickup/player_action_registry.csv').is_file()
+          assert report['state_writer_anchors_verified'] == 7
+          assert report['actor_source_anchors_verified'] == 5
+          assert len(report['relative_pointer_candidates']) == 4
+          assert report['cache_page']['cache_invalidation_proven'] is False
+          if not required <= refs.keys():
+              raise SystemExit(f'Missing decompiler anchors: {required - refs.keys()}')
+          for va in sorted(required):
+              row = refs[va]
+              data = (Path('source-acnh') / row['path']).read_bytes()
+              if hashlib.sha256(data).hexdigest() != row['sha256'] or len(data) != row['bytes']:
+                  raise SystemExit(f'Decompiler anchor mismatch: {va}')
+          print(f'Verified {len(required)} pinned C file anchors (not semantic proof)')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: acnh303-pickup-static-evidence
+          path: artifacts/acnh303-pickup/
+          if-no-files-found: error

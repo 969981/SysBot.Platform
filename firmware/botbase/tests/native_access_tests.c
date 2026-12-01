@@ -20,7 +20,7 @@ static unsigned attaches,detaches,reads,writes,switch_after_read;
 static u64 last_address;
 static u8 written[16]; static size_t written_size;
 static unsigned module_calls;
-static bool switch_on_module, fail_attach;
+static bool switch_on_module, fail_attach, fail_write;
 static u8 output[256]; static size_t emitted;
 Result svcCloseHandle(Handle h){assert(h==1);++detaches;return 0;}
 void mutexLock(Mutex* m){assert(*m==0);*m=1;}
@@ -43,7 +43,7 @@ Result svcReadDebugProcessMemory(void* data,Handle h,u64 address,u64 size)
     return 0;
 }
 Result svcWriteDebugProcessMemory(Handle h,const void* data,u64 address,u64 size)
-{ assert(h==1 && pid==1 && data && size); ++writes; last_address=address; written_size=size; assert(size<=sizeof(written)); memcpy(written,data,size); return 0; }
+{ assert(h==1 && pid==1 && data && size); ++writes; last_address=address; written_size=size; assert(size<=sizeof(written)); memcpy(written,data,size); return fail_write?1:0; }
 u64 parseStringToInt(char* a) { return strtoull(a,NULL,0); }
 s64 parseStringToSignedLong(char* a) { return strtoll(a,NULL,0); }
 u8* parseStringToByteBuffer(char* a,u64* size) { (void)a; *size=1; u8* p=malloc(1); if(p)*p=0x5A; return p; }
@@ -54,7 +54,7 @@ static void reset(bool binary)
 {
     pid=1;main_address=0x1000;heap_address=0x2000;
     attaches=detaches=reads=writes=switch_after_read=module_calls=0;
-    last_address=0;written_size=0;switch_on_module=fail_attach=false;emitted=0;
+    last_address=0;written_size=0;switch_on_module=fail_attach=fail_write=false;emitted=0;
     assert(!debughandle);
     response_bind((ResponseSink){binary,capture,NULL});
 }
@@ -76,6 +76,21 @@ int main(void)
     assert(!memory_signed("9223372036854775808",&signed_value));
     assert(!memory_signed("-9223372036854775809",&signed_value));
     assert(!memory_signed("1junk",&signed_value));
+    /* Exact profiled syscall count must exclude rejected guards. */
+    ProcessSession session={0};ProcessWriteProfile profile={0};u8 value=0x5A;
+    reset(false);
+    assert(process_session_begin(&session));
+    assert(process_session_write_profiled(&session,0x2000,&value,1,&profile));
+    fail_write=true;
+    assert(!process_session_write_profiled(&session,0x2000,&value,1,&profile));
+    assert(!process_session_write_profiled(&session,UINT64_MAX,&value,2,&profile));
+    pid=2;
+    assert(!process_session_write_profiled(&session,0x2000,&value,1,&profile));
+    assert(profile.guard_checks==4 && profile.guard_rejected==2 && profile.svc_calls==2 &&
+        profile.svc_failed==1 && profile.bytes_attempted==2 && profile.bytes_svc_success==1 && writes==2);
+    process_session_end(&session);end();
+    assert(attaches==1 && detaches==1);
+    puts("Freeze write profile: native attempts exclude guard rejection; failure and bytes verified.");
     for(int mode=0;mode<2;++mode) {
         bool binary=mode!=0;
         char* peek[]={"peekMain","0x20","2"};

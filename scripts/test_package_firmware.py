@@ -19,7 +19,7 @@ class PackageTests(unittest.TestCase):
                 verify_nsp(value)
     def test_all_modes_and_deterministic_zip(self):
         toolbox=json.dumps({"tid":"430000000000000B"}).encode()
-        for kind, modes in [("legacy-tcp",["wifi"]),("legacy-koi",["wifi","usb"]),("platform",["wifi","usb","wifi2","usb2","dual2"]),("platform-fast",["wifi-event-fast"]),("platform-usb-fast",["usb-fast"]),("latest-tcp",["wifi"]),("latest-koi",["wifi","usb"])]:
+        for kind, modes in [("legacy-tcp",["wifi"]),("legacy-koi",["wifi","usb"]),("platform",["wifi","usb","wifi2","usb2","dual2"]),("platform-fast",["wifi-event-fast"]),("platform-usb-fast",["usb-fast"]),("platform-native-freeze",["wifi2-write-freeze","usb2-write-freeze","dual2-write-freeze"]),("latest-tcp",["wifi"]),("latest-koi",["wifi","usb"])]:
             for mode in modes:
                 entries=installation_entries(kind,mode,nsp(),toolbox)
                 self.assertEqual(entries[PREFIX+"flags/boot2.flag"],b"")
@@ -59,6 +59,20 @@ class PackageTests(unittest.TestCase):
                 self.assertEqual(normal[key],fast[key])
         with self.assertRaises(ValueError):
             installation_entries("platform","usb-fast",nsp(),toolbox)
+    def test_native_freeze_separate_opt_in(self):
+        toolbox=b'{"tid":"430000000000000B"}'
+        for prefix in ("wifi2","usb2","dual2"):
+            normal=installation_entries("platform",prefix,nsp(),toolbox)
+            candidate=installation_entries("platform-native-freeze",prefix+"-write-freeze",nsp(),toolbox)
+            self.assertEqual(set(normal),set(candidate))
+            for k in normal:
+                if k!=PREFIX+"config.cfg":
+                    self.assertEqual(normal[k],candidate[k])
+            self.assertEqual(candidate[PREFIX+"config.cfg"],(prefix+"-write-freeze\n").encode())
+            with self.assertRaises(ValueError):
+                installation_entries("platform",prefix+"-write-freeze",nsp(),toolbox)
+            with self.assertRaises(ValueError):
+                installation_entries("platform-native-freeze",prefix,nsp(),toolbox)
     def test_wrong_mode_and_title(self):
         with self.assertRaises(ValueError):
             installation_entries("legacy-tcp","usb",nsp(),b'{"tid":"430000000000000B"}')

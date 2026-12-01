@@ -1,0 +1,53 @@
+name: Freeze SDK contention matrix
+on:
+  push:
+    branches: [main, 'feat/freeze-runtime-profile']
+    paths: ['firmware/botbase/**','src/**','sdk-variants/**','benchmarks/FreezeContentionBench/**','scripts/validate_freeze_contention.py','.github/workflows/freeze-contention.yml']
+  pull_request:
+    branches: [main]
+    paths: ['firmware/botbase/**','src/**','sdk-variants/**','benchmarks/FreezeContentionBench/**','scripts/validate_freeze_contention.py','.github/workflows/freeze-contention.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contention:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [modern-v26, legacy-v252, acnh-legacy-rc4, rc4-modern-diagnostic]
+        layout: [stress-contiguous, acnh-layer1, acnh-gapped, acnh-reversed]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: 10.0.x
+      - name: Build host native contention service
+        run: |
+          s=firmware/botbase/sys-botbase/source
+          cc -O2 -std=c11 -Wall -Wextra -Werror -pthread -I "$s" firmware/botbase/tests/freeze_host/freeze_contention_service.c "$s/response.c" "$s/memory_plan.c" "$s/wire.c" "$s/performance_metrics.c" "$s/freeze.c" "$s/legacy_tcp_reader.c" -o "$RUNNER_TEMP/freeze-contention-service"
+      - name: Run actual SDK against native host model
+        env:
+          PROFILE: ${{ matrix.profile }}
+          LAYOUT: ${{ matrix.layout }}
+        run: |
+          set -euo pipefail
+          flags=()
+          case "$PROFILE" in
+            modern-v26) root=src/SysBot.Base ;;
+            legacy-v252) root=sdk-variants/legacy-v252/src/SysBot.Base ;;
+            acnh-legacy-rc4) root=sdk-variants/acnh-rc4/src/SysBot.Base; flags+=(-p:AcnhLegacy=true) ;;
+            rc4-modern-diagnostic) root=sdk-variants/acnh-rc4/src/SysBot.Base ;;
+            *) exit 2 ;;
+          esac
+          mkdir -p artifacts/freeze-contention
+          dotnet run --project benchmarks/FreezeContentionBench -c Release -p:SdkProject="$PWD/$root/SysBot.Base.csproj" "${flags[@]}" -- "$PROFILE" "$RUNNER_TEMP/freeze-contention-service" artifacts/freeze-contention/report.json "$LAYOUT"
+          git rev-parse HEAD > artifacts/freeze-contention/commit.txt
+          python3 scripts/validate_freeze_contention.py artifacts/freeze-contention/report.json "$PROFILE" benchmarks/FreezeContentionBench/bin/Release/net10.0/SysBot.Base.dll "$LAYOUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: freeze-contention-${{ matrix.profile }}-${{ matrix.layout }}-${{ github.sha }}
+          path: artifacts/freeze-contention/
+          if-no-files-found: warn

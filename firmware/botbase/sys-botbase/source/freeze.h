@@ -3,21 +3,15 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#define FREEZE_DIC_LENGTH 255
+#include "freeze_table.h"
 #define FREEZE_BATCH_CAP (64u*1024u)
-
-typedef struct {
-    char state;
-    uint64_t address;
-    uint8_t* vData;
-    uint64_t size;
-    uint64_t titleId;
-} FreezeBlock;
 
 extern FreezeBlock* freezes;
 
 void initFreezes(void);
 void freeFreezes(void);
+/* After a validated transaction swaps the table under freezeMutex. */
+void freeze_reindex_live(void);
 int findAddrSlot(uint64_t addr);
 int findNextEmptySlot();
 int addToFreezeMap(uint64_t addr, uint8_t* v_data, uint64_t v_size, uint64_t tid);
@@ -45,6 +39,19 @@ typedef struct {
 void freeze_worker_reset(void);
 void freeze_worker_configure(bool enable);
 void freeze_worker_log_stats(void);
+void freeze_worker_profile_configure(bool enable);
+void freeze_worker_profile_log(void);
+/* Token read before lock acquisition; record only under the same lock/epoch. */
+uint64_t freeze_profile_dispatch_token(void);
+void freeze_profile_dispatch_record(uint64_t token,const char* line,uint64_t wait_ns,uint64_t hold_ns);
 void freeze_worker_clear_fault(void);
 bool freeze_worker_can_resume(void);
+/* Under freezeMutex, explicit pause can survive an empty map (opt-in). */
+void freeze_worker_pause_configure(bool enable);
+void freeze_worker_pause_log(void);
+void freeze_worker_pause_abandon_empty(void);
+void freeze_worker_pause(void);
+void freeze_worker_resume(void);
+void freeze_worker_after_dispatch(void);
+void freeze_worker_after_clear(void);
 #endif

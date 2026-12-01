@@ -89,6 +89,23 @@ public sealed class Sbp2ClientSession
         if(verify && (Negotiated.Capabilities&Sbp2Capability.WriteReadback)==0)throw new NotSupportedException("Write readback not negotiated.");
         return Begin(command,(uint)payload.Length,(uint)(8+4*count));
     }
+    internal Sbp2Header BeginFreeze(Sbp2Command command,ReadOnlySpan<byte> payload)
+    {
+        if(!Active)throw new InvalidOperationException("Handshake required.");
+        var (required,expected)=command switch
+        {
+            Sbp2Command.FreezeIdentity=>(Sbp2Capability.FreezeOwnership,48u),
+            Sbp2Command.FreezeOwnership=>(Sbp2Capability.FreezeOwnership,56u),
+            Sbp2Command.FreezeMapV2=>(Sbp2Capability.FreezeOwnership|Sbp2Capability.FreezeMapV2,96u),
+            Sbp2Command.GetFreezeReadback=>(Sbp2Capability.FreezeOwnership|Sbp2Capability.FreezeMapV2,48u),
+            _=>throw new NotSupportedException("Not a freeze command.")
+        };
+        required|=Sbp2Capability.DeviceIdentity|Sbp2Capability.WriteAck;
+        if((Negotiated.Capabilities&required)!=required||Negotiated.MaxPayload<expected||payload.Length>Negotiated.MaxPayload)
+            throw new NotSupportedException("Freeze capability not negotiated.");
+        // Only typed transport methods supply validated, privately owned payloads.
+        return Begin(command,(uint)payload.Length,expected);
+    }
     public Sbp2Header BeginCapabilities()
     {
         if(!Active)throw new InvalidOperationException("Handshake required.");

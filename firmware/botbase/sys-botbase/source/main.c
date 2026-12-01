@@ -18,6 +18,7 @@
 #include <time.h>
 #include "ntp.h"
 #include "transport.h"
+#include "binary_mode.h"
 
 #define TITLE_ID 0x430000000000000B
 #define HEAP_SIZE 0x00480000
@@ -29,7 +30,7 @@ void handle_disconnect(void);
 bool usb = false;
 static bool binary_v2 = false;
 static bool dual_v2 = false;
-static bool binary_writes=false,binary_hid=false;
+static bool binary_writes=false,binary_hid=false,binary_freeze=false;
 static bool usb_initialized=false, socket_initialized=false;
 static Result transport_init_result;
 int fd_count = 0;
@@ -128,7 +129,7 @@ void __appExit(void)
 int main(void)
 {
     if (!runtime_start()) return 1;
-    if (binary_v2) sbp2MainLoop(usb,dual_v2,binary_writes,binary_hid);
+    if (binary_v2) sbp2MainLoop(usb,dual_v2,binary_writes,binary_hid,binary_freeze);
     else if (usb) usbMainLoop();
     else wifiMainLoop();
     runtime_stop();
@@ -146,13 +147,11 @@ bool isUSB(void)
         if (fgets(str, sizeof(str), config)) str[strcspn(str, "\r\n")] = 0;
         fclose(config);
         strlwr(str);
-        const char* suffix=NULL;
-        if(!strncmp(str,"wifi2",5)||!strncmp(str,"dual2",5))suffix=str+5;
-        else if(!strncmp(str,"usb2",4))suffix=str+4;
-        if(suffix && (!*suffix||!strcmp(suffix,"-write")||!strcmp(suffix,"-hid")||!strcmp(suffix,"-write-hid"))){
-            binary_v2=true;binary_writes=strstr(suffix,"-write")!=NULL;binary_hid=strstr(suffix,"-hid")!=NULL;
-            dual_v2=!strncmp(str,"dual2",5);
-            return strncmp(str,"wifi2",5)!=0;
+        BinaryMode mode;
+        if(binary_mode_parse(str,&mode)){
+            binary_v2=true;binary_writes=mode.writes;binary_hid=mode.hid;binary_freeze=mode.freeze;
+            dual_v2=mode.dual;
+            return mode.usb;
         }
         if(!strcmp(str,"wifi-event") || !strcmp(str,"wifi-event-nodelay") ||
            !strcmp(str,"wifi-event-coalesce") || !strcmp(str,"wifi-event-fast")){

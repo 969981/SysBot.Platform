@@ -12,6 +12,9 @@
 #include "sbp2_write.h"
 #include "controller_session.h"
 #include "sbp2_screen.h"
+#include "freeze_wire_admission.h"
+#include "binary_mode.h"
+#include "freeze_worker_ownership.h"
 #include <fcntl.h>
 #include <arpa/inet.h>
 #include <netinet/tcp.h>
@@ -26,7 +29,7 @@ static atomic_uint_least32_t epoch_counter;
 static RequestScheduler scheduler;
 static Mutex scheduler_mutex;
 static CondVar scheduler_changed;
-static bool dual_enabled,write_enabled,hid_enabled;
+static bool dual_enabled,write_enabled,hid_enabled,freeze_enabled;
 static Mutex controller_mutex;
 static ControllerSession controller;
 static uint64_t active_sessions,total_sessions,controller_start_tick;
@@ -44,6 +47,14 @@ static bool sequence_wait(void* ignored,uint32_t ms)
 static bool runtime_backend(void* context,const Sbp2ReadPlan* plan,uint8_t* out,size_t n)
 {
     DeviceSession* device=context;
+    if(freeze_wire_size(plan->command)){
+        /* Explicit firmware mode plus negotiated capability. This is not authentication. */
+        if(!write_enabled||!freeze_enabled||!device||!(device->protocol.capabilities&freeze_wire_cap(plan->command)))return false;
+        mutexLock(&freezeMutex);
+        bool ok=freeze_worker_wire_dispatch(plan->command,plan->payload,plan->payload_length,out,n);
+        mutexUnlock(&freezeMutex);
+        return ok;
+    }
     if(plan->command==SBP2_CMD_GET_RUNTIME_METRICS){
         if(n!=SBP2_RUNTIME_METRICS_SIZE)return false;
         MemoryRuntimeStats m=memory_runtime_stats();
@@ -102,7 +113,7 @@ static bool serve(Channel c)
     uint32_t epoch;
     DeviceSession device;
     if(!device_epoch_next(&epoch_counter,&epoch) ||
-       !device_session_open(&device,c.usb?DEVICE_USB:DEVICE_TCP,epoch,SBP2_READ_CAPS|SBP2_META_CAPS|(dual_enabled?SBP2_CAP_DUAL_TRANSPORT:0)|(write_enabled?SBP2_WRITE_CAPS:0)|SBP2_CAP_RUNTIME_METRICS|SBP2_CAP_SCREENSHOT|(hid_enabled?(SBP2_CAP_HID_CONTROL|SBP2_CAP_HID_SEQUENCE):0),SBP2_MAX_PAYLOAD))return false;
+       !device_session_open(&device,c.usb?DEVICE_USB:DEVICE_TCP,epoch,SBP2_READ_CAPS|SBP2_META_CAPS|(dual_enabled?SBP2_CAP_DUAL_TRANSPORT:0)|(write_enabled?SBP2_WRITE_CAPS:0)|SBP2_CAP_RUNTIME_METRICS|SBP2_CAP_SCREENSHOT|(hid_enabled?(SBP2_CAP_HID_CONTROL|SBP2_CAP_HID_SEQUENCE):0)|binary_mode_freeze_caps(write_enabled,freeze_enabled),SBP2_MAX_PAYLOAD))return false;
     mutexLock(&scheduler_mutex);active_sessions++;total_sessions++;mutexUnlock(&scheduler_mutex);
     while(!atomic_load(&runtimeStopping)) {
         uint8_t header[SBP2_HEADER_SIZE];
@@ -204,9 +215,9 @@ static void usb_worker(void* ignored)
     serve((Channel){true,-1});
     /* Fault is isolated to USB until sysmodule restart. TCP remains available. */
 }
-void sbp2MainLoop(bool usb_mode,bool dual_mode,bool writes,bool hid)
+void sbp2MainLoop(bool usb_mode,bool dual_mode,bool writes,bool hid,bool freeze)
 {
-    dual_enabled=dual_mode;write_enabled=writes;hid_enabled=hid;
+    dual_enabled=dual_mode;write_enabled=writes;hid_enabled=hid;freeze_enabled=writes&&freeze;
     mutexInit(&controller_mutex);controller_start_tick=armGetSystemTick();
     mutexInit(&scheduler_mutex);condvarInit(&scheduler_changed);
     if(!usb_mode || dual_mode){
