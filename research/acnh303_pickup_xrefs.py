@@ -301,6 +301,11 @@ TARGETS = {
     0x03889280: "network_event_second_pool_enqueue",
     0x03889440: "network_event_single_record_copy",
     0x03889A40: "network_event_third_pool_enqueue",
+    0x03885F40: "internal_event_012_second_pool_handler",
+    0x038867A0: "internal_event_01_first_pool_handler",
+    0x038874E0: "internal_event_3_second_pool_handler",
+    0x03887AA0: "internal_event_3_first_pool_handler",
+    0x03887E88: "internal_event_5_first_pool_handler",
     0x007F1330: "transfer_small_data_consumer",
 }
 FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
@@ -327,7 +332,7 @@ FOCUS = (0x0242E2CC, 0x026738B0, 0x02673A50, 0x02332B04, 0x02673DE0, 0x02674420,
          0x0251D928, 0x0235AD50, 0x02543394, 0x02543510, 0x0254410C, 0x02543DDC, 0x02544858, 0x0242B478, 0x0242B9E8,
          0x027FA2DC, 0x0277B494, 0x027FB5C0, 0x027FB8E0, 0x02674F70, 0x01AF4104, 0x0369FE54, 0x036A0730, 0x02648C90,
          0x022BAF28, 0x022BBADC, 0x022BB6DC, 0x01392F28, 0x01398524, 0x01395654, 0x013925C4,
-         0x01391D70, 0x013922F4, 0x01392498, 0x0139208C, 0x0139534C, 0x01394080, 0x01393C20, 0x01393458, 0x01394E84, 0x01394338, 0x01391F64, 0x01396898, 0x022C8834, 0x022C89E0, 0x01A4F4BC, 0x026EED64, 0x02581B00, 0x02581A1C, 0x0250A6B0, 0x02509B80, 0x0250A000, 0x0250B014, 0x02582400, 0x00825CA0, 0x00824BE0, 0x00826090, 0x008134E0, 0x00813330, 0x00812DC0, 0x008122F0, 0x01C94F70, 0x01CAB2E0, 0x01DB0670, 0x0387E200, 0x0389DA58, 0x0388AB80, 0x038847A0, 0x0388D4F0, 0x0388DBE0, 0x0388DE70, 0x0388F4F0, 0x0388E130, 0x03894040, 0x038987C0, 0x038930B0, 0x0388EE40, 0x0388EAA0, 0x0388F180, 0x03883BA0, 0x0387EE00, 0x0387E7E0, 0x0387F604, 0x0387EF10, 0x03883970, 0x0389F3B8, 0x0388C7B0, 0x0389F540, 0x0389F100, 0x0389F20C, 0x0388E250, 0x0388F7A0, 0x0388F840, 0x03885A70, 0x0389EC60, 0x03887CA0, 0x03887EC0, 0x038880B0, 0x038882A0, 0x002BA790, 0x0027147C, 0x002753D0, 0x0389FA60, 0x0387C92C, 0x00223668, 0x0029B330, 0x0029BF00, 0x002950B4, 0x002610A0, 0x002B43EC, 0x0029C5B4, 0x002212E4, 0x0029D210, 0x00294D70, 0x0023D010, 0x0023D7EC, 0x002BA788, 0x0026C89C, 0x002B415C, 0x002415C4, 0x0029C204, 0x0387A040, 0x0387A140, 0x0029C25C, 0x0387AC90, 0x0387B7D0, 0x00299698, 0x0029C6B4, 0x002BA324, 0x00298AF4, 0x03889280, 0x03889440, 0x03889A40)
+         0x01391D70, 0x013922F4, 0x01392498, 0x0139208C, 0x0139534C, 0x01394080, 0x01393C20, 0x01393458, 0x01394E84, 0x01394338, 0x01391F64, 0x01396898, 0x022C8834, 0x022C89E0, 0x01A4F4BC, 0x026EED64, 0x02581B00, 0x02581A1C, 0x0250A6B0, 0x02509B80, 0x0250A000, 0x0250B014, 0x02582400, 0x00825CA0, 0x00824BE0, 0x00826090, 0x008134E0, 0x00813330, 0x00812DC0, 0x008122F0, 0x01C94F70, 0x01CAB2E0, 0x01DB0670, 0x0387E200, 0x0389DA58, 0x0388AB80, 0x038847A0, 0x0388D4F0, 0x0388DBE0, 0x0388DE70, 0x0388F4F0, 0x0388E130, 0x03894040, 0x038987C0, 0x038930B0, 0x0388EE40, 0x0388EAA0, 0x0388F180, 0x03883BA0, 0x0387EE00, 0x0387E7E0, 0x0387F604, 0x0387EF10, 0x03883970, 0x0389F3B8, 0x0388C7B0, 0x0389F540, 0x0389F100, 0x0389F20C, 0x0388E250, 0x0388F7A0, 0x0388F840, 0x03885A70, 0x0389EC60, 0x03887CA0, 0x03887EC0, 0x038880B0, 0x038882A0, 0x002BA790, 0x0027147C, 0x002753D0, 0x0389FA60, 0x0387C92C, 0x00223668, 0x0029B330, 0x0029BF00, 0x002950B4, 0x002610A0, 0x002B43EC, 0x0029C5B4, 0x002212E4, 0x0029D210, 0x00294D70, 0x0023D010, 0x0023D7EC, 0x002BA788, 0x0026C89C, 0x002B415C, 0x002415C4, 0x0029C204, 0x0387A040, 0x0387A140, 0x0029C25C, 0x0387AC90, 0x0387B7D0, 0x00299698, 0x0029C6B4, 0x002BA324, 0x00298AF4, 0x03889280, 0x03889440, 0x03889A40, 0x03885F40, 0x038867A0, 0x038874E0, 0x03887AA0, 0x03887E88)
 # These Ghidra data VAs share a page. Page references are candidates only.
 CACHE_PAGE_VA = 0x05502000
 CACHE_GLOBALS = (0x05502180, 0x05502188, 0x05502190, 0x05502198, 0x055021A0)
@@ -505,7 +510,7 @@ def selftest():
     assert direct(0x17ffffff, 0x100) == 0xfc
     assert direct(0xd63f0000, 0x100) is None
     assert direct(0x54000040, 0x100) is None
-    assert len(TARGETS) == 289 and len(FOCUS) == 275 and all(x % 4 == 0 for x in TARGETS)
+    assert len(TARGETS) == 294 and len(FOCUS) == 280 and all(x % 4 == 0 for x in TARGETS)
     assert set(FOCUS) <= TARGETS.keys()
     assert adrp_page(0x90000000, 0x1234) == 0x1000
     assert adrp_page(0xb0000000, 0x1234) == 0x2000
@@ -3417,6 +3422,65 @@ def run(root, out):
         "network_session_full_pool_null_path_static_verified":True,
         "network_session_queue_overflow_runtime_verified":False})
     print("V62 drain summary:",json.dumps({"stores":pool_drain_stores,"map":callback_map_values},sort_keys=True))
+    # V63: pin V62 artifact prefixes; branch-specific evidence, not a full event enum.
+    for address,expected in (
+        (0x03885F78,"8d0a40f9"),(0x03885F80,"e8a6c0a9"),(0x03885FAC,"803201f9"),
+        (0x03885FBC,"8c1640f9"),(0x03885FF0,"6b3140f9"),(0x03885FF4,"6b0540f9"),
+        (0x03886000,"807e40f9"),(0x03886008,"42008052"),(0x03886010,"080940f9"),
+        (0x03886014,"00013fd6"),(0x0388601C,"351d0094"),
+        (0x038867BC,"081440f9"),(0x038867C8,"090840f9"),(0x03886824,"88864039"),
+        (0x03886840,"09010239"),(0x03886848,"094108f8"),
+        (0x0388754C,"b37e40f9"),(0x03887554,"2b8c48f8"),(0x03887590,"8c440094"),
+        (0x03887598,"7f4600f9"),(0x0388759C,"7f220179"),(0x038875A0,"688200b9"),
+        (0x038875AC,"68320179"),(0x038875B4,"686a0239"),(0x038875C0,"7f9200f9"),
+        (0x03887AB8,"007c40f9"),(0x03887ADC,"08604239"),(0x03887AE8,"08644239"),
+        (0x03887B50,"410a40f9"),(0x03887B68,"41664039"),(0x03887B9C,"500a40b9"),
+        (0x03887EA4,"e71b0094"),(0x03887EAC,"00000012"),
+        (0x03884ABC,"681201b9"),(0x03884AC8,"758e00f9"),(0x038852EC,"6a1201b9"),
+        (0x038852F8,"698e00f9"),(0x03885390,"6a7201b9"),(0x0388539C,"69be00f9")):
+        actual=code[address-BASE-start:address-BASE-start+4].hex()
+        assert actual==expected, f"V63 anchor {address:#x}: {actual} != {expected}"
+    event_handler_rows=[
+        {"entry_va":"0x03885F40","slot":"0x278","internal_event":"0/1/2","site_va":"0x03886014",
+            "branch_effect":"when Child+28 tuple matches event or Root+60+8 key matches, call Manager+10 with requested state 2 then rebuild",
+            "full_handler_proven":False,"runtime_verified":False},
+        {"entry_va":"0x038867A0","slot":"0x280","internal_event":"0/1","site_va":"0x03886840",
+            "branch_effect":"both Child identity tuples and event tuple equal, event+21 zero, latch Root+30+80=1/+84=9 if not latched",
+            "full_handler_proven":False,"runtime_verified":False},
+        {"entry_va":"0x038874E0","slot":"0x288","internal_event":"3","site_va":"0x03887598",
+            "branch_effect":"when Child+28 tuple differs and manager local tuple matches, call 038987c0 then clear local Key/pair and write state 6",
+            "full_handler_proven":False,"runtime_verified":False},
+        {"entry_va":"0x03887AA0","slot":"0x290","internal_event":"3","site_va":"0x03887B9C",
+            "branch_effect":"nonzero identity tuple lookup including local fallback; loads matched record state",
+            "full_handler_proven":False,"runtime_verified":False},
+        {"entry_va":"0x03887E88","slot":"0x2a0","internal_event":"5","site_va":"0x03887EA4",
+            "branch_effect":"copy event tuple into stack and call 0388ee40, return bit0",
+            "full_handler_proven":True,"runtime_verified":False}]
+    pool_recycle_sites=[
+        {"pool":"second","count_store":"0x03884834","free_head_store":"0x03884840","condition":"dispatch traversal"},
+        {"pool":"first","count_store":"0x03884ABC","free_head_store":"0x03884AC8","condition":"conditional dispatch/removal"},
+        {"pool":"first","count_store":"0x038852EC","free_head_store":"0x038852F8","condition":"matching tuple except type3"},
+        {"pool":"third","count_store":"0x03885390","free_head_store":"0x0388539C","condition":"matching tuple"}]
+    for row in pool_recycle_sites: row["runtime_verified"]=False
+    handler_windows=[]
+    # Bounds are adjacent known entry candidates, not claimed function extents.
+    for entry,stop in ((0x03885F40,0x038867A0),(0x038867A0,0x038874E0),
+                       (0x038874E0,0x03887AA0),(0x03887AA0,0x03887CA0),(0x03887E88,0x03887EC0)):
+        rows=window(entry-BASE,0,stop-entry)
+        handler_windows.append({"entry_va":va(entry-BASE),"end_exclusive_va":va(stop-BASE),
+            "instructions":rows,"function_boundary_proven":False,
+            "direct_edges":[{"site_va":i["va"],"target_va":va(t),"kind":i["mnemonic"]} for i in rows
+                if (t:=direct(int.from_bytes(bytes.fromhex(i["bytes"]),"little"),int(i["rva"],16))) is not None],
+            "indirect_calls":[i for i in rows if i["mnemonic"] in ("blr","br")],
+            "store_candidates":[i for i in rows if i["mnemonic"].startswith(("str","stur","stp"))]})
+    transport.update({"network_internal_event_handler_rows":event_handler_rows,
+        "network_internal_event_handler_windows":handler_windows,
+        "network_session_pool_recycle_site_rows":pool_recycle_sites,
+        "network_session_all_three_pool_recycle_sites_static_verified":True,
+        "network_internal_event_state2_branch_static_verified":True,
+        "network_internal_event_local_state6_branch_static_verified":True,
+        "network_internal_event_airport_semantics_proven":False})
+    print("V63 internal event summary:",json.dumps({"handlers":event_handler_rows,"recycle_sites":pool_recycle_sites},sort_keys=True))
     if len(handler_rows) != 7:
         raise ValueError("handler descriptor count mismatch")
     if len(extension_append_rows) != 7:
@@ -3467,7 +3531,7 @@ def run(root, out):
             raise ValueError("pending alias candidate mismatch")
         pending_alias_candidates.append({"source_va": hex(addr), "object_alias_proven": False})
     report = {
-        "schema": "acnh303-pickup-xrefs-v62", "build_id": BUILD,
+        "schema": "acnh303-pickup-xrefs-v63", "build_id": BUILD,
         "source_commit": "6cd2e7bb29635493683c3f41d4051fad9d3eaa22",
         "elf_sha256": ELF_SHA, "nso_sha256": NSO_SHA, "matched_text_bytes": len(code),
         "targets": [{"va": va(a), "role_candidate": targets[a], "inbound": inbound[a]} for a in targets],
@@ -3863,6 +3927,13 @@ def run(root, out):
         writer=csv.DictWriter(f,fieldnames=["site_va","bytes","operands","offset","base_register","object_provenance_proven"])
         writer.writeheader()
         writer.writerows(pool_drain_stores)
+    for filename,rows in (
+        ("network_internal_event_handler_branches.csv",event_handler_rows),
+        ("network_session_pool_recycle_sites.csv",pool_recycle_sites)):
+        with (out/filename).open("w",encoding="utf-8",newline="") as f:
+            writer=csv.DictWriter(f,fieldnames=list(rows[0]))
+            writer.writeheader()
+            writer.writerows(rows)
     (out/"pickup_xrefs.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     summary = {"matched_text_bytes": len(code), "targets": len(targets),
                "direct_branch_candidates": sum(map(len, inbound.values())),
